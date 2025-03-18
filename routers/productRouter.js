@@ -1,0 +1,18 @@
+const express = require('express')
+const { addProduct, getProducts, getProductById, updateProduct, deleteProduct } = require('../controllers/productController')
+const multer = require("multer");
+const { storage } = require("../utils/cloudinary");
+const upload = multer({ storage });
+
+const userProductRouter = express.Router()
+const adminProductRouter = express.Router()
+
+adminProductRouter.post('/addProduct', upload.fields([{ name: 'image' }]),addProduct)
+userProductRouter.get('/getProducts',getProducts)
+userProductRouter.get('/getProductById/:id',getProductById)
+adminProductRouter.put('/updateProduct/:id',upload.fields([{ name: 'image' }]),updateProduct)
+adminProductRouter.delete('/deleteProduct/:id',deleteProduct)
+adminProductRouter.get('/getProducts',getProducts)
+adminProductRouter.get('/getProductById/:id',getProductById)
+
+module.exports = {userProductRouter,adminProductRouter}
