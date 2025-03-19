@@ -6,7 +6,7 @@ const Banner = require("../models/banner");
 const createBanner = async (req, res) => {
   try {
     const { category, status } = req.body;
-    const image = req.file ? req.file.path : null; 
+    const image = req.files?.image? req.files?.image[0].path : null;
  
     if (!category || !image) {
       return res.status(400).json({ success: false, message: "Category and image are required" });

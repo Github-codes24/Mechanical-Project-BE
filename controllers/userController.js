@@ -1,4 +1,5 @@
 const User = require("../models/userModel");
+const verifyLocation = require("../utils/validateLocation");
 
  
 
@@ -48,11 +49,11 @@ exports.loginUser = async (req, res) => {
 // Update User (excluding userId & mpin)
 exports.updateUser = async (req, res) => {
   const { userId } = req.params;
-  const {fullName,gender, email,address,bio} = req.body;  
-  const image = req.files ? req.files.image[0].path : null;
+  const {fullName,gender, email,address,bio,phone} = req.body;  
+  const image =   req.files?.image? req.files?.image[0].path : null;
 
   try {
-    const user = await User.findOne({ userId});
+    const user = await User.findById(userId);
     if (!user) {
       return res.status(404).json({ message: "User not found",success:false }); 
     }
@@ -62,7 +63,11 @@ exports.updateUser = async (req, res) => {
     }
 
  if(gender){
-    user.gender=gender
+  const validGender = ['male','female','other'].includes(gender.toLowerCase());
+  if(!validGender){
+    return res.status(400).json({ message : "Invalid gender",success:false });
+  }
+    user.gender=gender.toLowerCase();
  }
 
     if(email){ 
@@ -107,6 +112,14 @@ exports.updateUser = async (req, res) => {
       user.image = image;
     }   
     if(address){
+      const isValidLocation = await verifyLocation(address.trim())
+       
+      if(!isValidLocation){
+        return res.status(400).json({
+          message:'invalid location',
+          success:false,
+        })
+      }
       user.address = address;
     }
     if(bio){
@@ -116,5 +129,19 @@ exports.updateUser = async (req, res) => {
     res.status(200).json({ message: "User updated successfully", success:true, data: updatedUser });
   } catch (error) {
     res.status(500).json({success:false, message: error.message });
+  }
+};
+exports.getUserById = async (req, res) => {
+  try {
+      const { userId } = req.params;
+
+      const user = await User.findById(userId);
+      if (!user) {
+          return res.status(404).json({ message: 'User not found',success:false });
+      }
+
+      res.status(200).json({data:user,success:true,message:'User found'});
+  } catch (error) {
+      res.status(500).json({ message: 'Server error', error ,success:false});
   }
 };

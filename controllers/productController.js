@@ -6,7 +6,7 @@ const addProduct = async (req, res) => {
   try {
     const { name, price, category, description, discount } = req.body;
     console.log(req.files)
-    const image = req.files ? req.files.image[0].path : null;
+    const image = req.files?.image? req.files?.image[0].path : null;
     console.log(req.body)
  
     if (!name || !price || !category || !image) {
