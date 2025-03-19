@@ -7,9 +7,16 @@ const bannerRouter = require('./routers/bannerRouter');
 const userRouter = require('./routers/userRouter');
 const adminRouter = require('./routers/adminRouter');
 const { userAboutUsRouter, adminAboutUsRouter } = require('./routers/aboutUsRouter');
+const http = require("http");
+const { socketHandler } = require('./utils/socketHandler');
+const { userNotificationRouter, adminNotificationRouter } = require('./routers/notificationRouter');
 require('dotenv').config();
 
 const app = express();
+
+const server = http.createServer(app);
+const io =require("socket.io")(server);
+socketHandler(io)
 
 app.use(cors({ origin: '*', optionsSuccessStatus: 200 }));
 
@@ -31,11 +38,17 @@ app.get('/', (req,res)=>{
 app.use('/api/user',userRouter);
 app.use('/api/user/products',userProductRouter);
 app.use('/api/user/productReview',productReviewRouter);
+app.use('/api/user/aboutUs',userAboutUsRouter);
+app.use('/api/user/notification',userNotificationRouter)
 app.use('/api/admin',adminRouter);
 app.use('/api/admin/products',adminProductRouter);
 app.use('/api/admin/banner',bannerRouter);
 app.use('/api/admin/aboutUs',adminAboutUsRouter);
+app.use('/api/admin/notification',adminNotificationRouter)
 
-app.listen(process.env.PORT || 8000, ()=>{
+
+
+
+server.listen(process.env.PORT || 8000, ()=>{
     console.log(`server started at port ${process.env.PORT?process.env.PORT:'8000'}`);
 })

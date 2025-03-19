@@ -1,19 +1,16 @@
-const mongoose = require("mongoose");
-
-const UserSchema = new mongoose.Schema(
-  {
-    fullName: String,
-    gender: String,
-    userId: { type: String, required: true, unique: true, trim: true },
-    email: String,
+const mongoose = require('mongoose');
+ 
+const userSchema = new mongoose.Schema({
+    userId: { type: String, unique: true, required: true },
     mpin: { type: String, required: true },
-    address: { type: String, trim: true },
-    phone: { type: String, trim: true },
-    image: String,
-    bio: String,
-  },
-  { timestamps: true }
-);
-
-const User = mongoose.model("User", UserSchema);
-module.exports = User;
+    fullName: { type: String, default: null },
+    address: { type: String, default: null },
+    gender: { type: String, enum: ['male', 'female', 'other'], default: null }, 
+    phone: { type: String, unique: true, sparse: true, default: null},
+    email: { type: String, unique: true, sparse: true, default: null },
+    bio: { type: String, default: null },
+    image: { type: String, default: null } // URL to profile image
+}, { timestamps: true });
+ 
+const User= mongoose.model('User', userSchema);
+module.exports =  User 

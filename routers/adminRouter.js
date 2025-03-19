@@ -1,14 +1,17 @@
 const express = require("express");
 const adminRouter = express.Router();
 const adminController = require("../controllers/adminController");
+ const multer = require("multer");
+ const { storage } = require("../utils/cloudinary");
+ const upload = multer({ storage });
 
 // Admin Routes
-adminRouter.post("/register", adminController.register);
+adminRouter.post("/register",upload.fields([{ name: 'image' }]), adminController.register);
 adminRouter.post("/login", adminController.login);
-adminRouter.post("/verify-otp", adminController.verifyOtp);
-adminRouter.put("/update", adminController.updateAdmin);
-adminRouter.post("/send-otp", adminController.sendOtp);
-adminRouter.post("/verify-reset-otp", adminController.verifyResetOtp);
-adminRouter.post("/reset-password", adminController.resetPassword);
+adminRouter.post("/verifyOtp", adminController.verifyOtp);
+adminRouter.put("/update",upload.fields([{ name: 'image' }]), adminController.updateAdmin);
+adminRouter.post("/sendOtp", adminController.sendOtp);
+adminRouter.post("/verifyResetOtp", adminController.verifyResetOtp);
+adminRouter.put("/resetPassword", adminController.resetPassword);
 
 module.exports = adminRouter;

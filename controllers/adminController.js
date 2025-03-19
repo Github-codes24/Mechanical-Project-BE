@@ -6,30 +6,30 @@ const Admin = require("../models/adminModel");
 
 const JWT_SECRET = "your_secret_key";
 
-// Nodemailer Setup
+ 
 const transporter = nodemailer.createTransport({
   service: "gmail",
-  auth: { user: "your-email@gmail.com", pass: "your-email-password" },
+  auth: { user: "akashtikhat50@gmail.com", pass: "miue czgi imkc scrs" },
 });
-
-// Helper function to generate OTP
+ 
 const generateOTP = () => Math.floor(1000 + Math.random() * 9000).toString();
 
 exports.register = async (req, res) => {
   try {
-    const { userName, email, password, image } = req.body;
-    if (!userName || !email || !password) return res.status(400).json({ message: "All fields are required" });
+    const { userName, email, password} = req.body;
+    const image =   req.files?.image? req.files?.image[0].path : null;
+    if (!userName || !email || !password) return res.status(400).json({ message: "All fields are required",success:false });
 
     const existingAdmin = await Admin.findOne({ email });
-    if (existingAdmin) return res.status(400).json({ message: "Email already exists" });
+    if (existingAdmin) return res.status(400).json({ message: "Email already exists",success:false });
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const admin = new Admin({ userName, email, password: hashedPassword, image });
     await admin.save();
 
-    res.status(201).json({ message: "Admin created successfully" });
+    res.status(201).json({ message: "Admin created successfully",data:admin,success:true });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(500).json({message:'internal server error',error,success:false });
   }
 };
 
@@ -37,25 +37,45 @@ exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
     const admin = await Admin.findOne({ email });
-    if (!admin) return res.status(400).json({ message: "Invalid email or password" });
+
+    if (!admin) return res.status(400).json({ message: "Invalid email or password", success: false });
 
     const isMatch = await bcrypt.compare(password, admin.password);
-    if (!isMatch) return res.status(400).json({ message: "Invalid email or password" });
+    if (!isMatch) return res.status(400).json({ message: "Invalid email or password", success: false });
 
     const otp = generateOTP();
     admin.otp = otp;
     await admin.save();
 
+ 
+    const mailOptions = {
+      from: "MORE",
+      to: email,
+      subject: "Your OTP Code",
+      text: `Your OTP is: ${otp}. It is valid for 1 minute.`,
+    };
+
+    
+    transporter.sendMail(mailOptions, (error, info) => {
+      if (error) {
+        console.error("Error sending email:", error);
+        return res.status(500).json({ message: "Error sending email", error, success: false });
+      } else {
+        console.log("Email sent:", info.response);
+        return res.json({ message: "OTP sent successfully", otp, success: true });
+      }
+    });
+ 
     setTimeout(async () => {
       admin.otp = null;
       await admin.save();
     }, 60000);
 
-    res.json({ message: "OTP sent", otp });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "Internal server error", error, success: false });
   }
 };
+
 
 exports.verifyOtp = async (req, res) => {
   try {
@@ -67,22 +87,38 @@ exports.verifyOtp = async (req, res) => {
     await admin.save();
 
     const token = jwt.sign({ id: admin._id }, JWT_SECRET, { expiresIn: "1d" });
-    res.json({ message: "OTP verified", admin, token });
+    res.json({ message: "OTP verified", data:admin, token,success:true });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message:'internal server error',error,success:false });
   }
 };
 
 exports.updateAdmin = async (req, res) => {
   try {
-    const { email, userName, password, image } = req.body;
-    let updateData = { email, userName, image };
-    if (password) updateData.password = await bcrypt.hash(password, 10);
+    const { email, userName, password,} = req.body;
+    const image =   req.files?.image? req.files?.image[0].path : null;
 
-    const updatedAdmin = await Admin.findOneAndUpdate({ email }, updateData, { new: true });
-    res.json({ message: "Admin updated", updatedAdmin });
+    const admin = await Admin.findOne({email})
+
+    if(!admin){
+      return res.status(404).json({
+        message:'admin not found',
+        success:false
+      })
+    }
+
+    if(email) admin.email= email
+
+    if(userName) admin.userName=userName
+
+    if(image) admin.image= image
+    
+    if (password) admin.password = await bcrypt.hash(password, 10);
+
+    const updatedAdmin = await  admin.save()
+    res.json({ message: "Admin updated", data:updatedAdmin,success:true });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(500).json({message:'internal server error',error,success:false});
   }
 };
 
@@ -90,15 +126,39 @@ exports.sendOtp = async (req, res) => {
   try {
     const { email } = req.body;
     const admin = await Admin.findOne({ email });
-    if (!admin) return res.status(400).json({ message: "Admin not found" });
+    if (!admin) return res.status(400).json({ message: "Admin not found",success:false });
 
     const otp = generateOTP();
     admin.otp = otp;
     await admin.save();
+  
+    
+    const mailOptions = {
+      from: "MORE",
+      to: email,
+      subject: "Your OTP Code",
+      text: `Your OTP is: ${otp}. It is valid for 1 minute.`,
+    };
 
-    res.json({ message: "OTP sent", otp });
+    
+    transporter.sendMail(mailOptions, (error, info) => {
+      if (error) {
+        console.error("Error sending email:", error);
+        return res.status(500).json({ message: "Error sending email", error, success: false });
+      } else {
+        console.log("Email sent:", info.response);
+        return res.json({ message: "OTP sent successfully", otp, success: true });
+      }
+    });
+ 
+    setTimeout(async () => {
+      admin.otp = null;
+      await admin.save();
+    }, 60000);
+
+    res.json({ message: "OTP sent", otp,success:true });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(500).json({message:'internal server error',error,success:false});
   }
 };
 
@@ -106,26 +166,33 @@ exports.verifyResetOtp = async (req, res) => {
   try {
     const { email, otp } = req.body;
     const admin = await Admin.findOne({ email });
-    if (!admin || admin.otp !== otp) return res.status(400).json({ message: "Invalid OTP" });
+    if (!admin || admin.otp !== otp) return res.status(400).json({ message: "Invalid OTP",success:false });
 
     admin.otp = null;
     await admin.save();
-    res.json({ message: "OTP verified, you can now reset your password" });
+    res.json({ message: "OTP verified, you can now reset your password",success:true });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(500).json({message:'internal server error',error,success:false});
   }
 };
 
 exports.resetPassword = async (req, res) => {
   try {
     const { email, newPassword } = req.body;
+
+    if(!email || !newPassword){
+      return res.status(400).json({
+        message:"newpassword and email are required",
+        success:false
+      })
+    }
     const admin = await Admin.findOne({ email });
-    if (!admin) return res.status(400).json({ message: "Admin not found" });
+    if (!admin) return res.status(400).json({ message: "Admin not found",success:false });
 
     admin.password = await bcrypt.hash(newPassword, 10);
     await admin.save();
-    res.json({ message: "Password updated successfully" });
+    res.json({ message: "Password updated successfully",success:true });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message:'internal server error',error,success:false });
   }
 };
