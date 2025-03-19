@@ -20,11 +20,8 @@ const getAboutUs = async (req, res) => {
 // @route PUT /api/aboutUs/edit
 const editAboutUs = async (req, res) => {
   try {
-    const {content,title} = req.body;
-    let image = null
-    if(req.files){
-      image = req.files.image
-    }
+    const {content} = req.body;
+  
   
     const aboutUs = await aboutUsModel.findOne({});
 
@@ -35,11 +32,9 @@ const editAboutUs = async (req, res) => {
         .json({ message: " No About-US detail found!", status: false });
     }
 
-    if(title) aboutUs.title = title;
+  
     if(content) aboutUs.content = content;
-    if (image) {
-      aboutUs.imageUrl = image[0].path;
-    }
+    
  
     const updatedAboutUs = await aboutUs.save();
     return res.status(200).json({
