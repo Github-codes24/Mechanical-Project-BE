@@ -38,6 +38,7 @@ const addProduct = async (req, res) => {
 const getProducts = async (req, res) => {
   try {
     const products = await Product.find();
+    const {category,isTopRated}=req.query
     res.status(200).json({ success: true, data: products });
   } catch (error) {
     console.error("Error fetching products:", error);

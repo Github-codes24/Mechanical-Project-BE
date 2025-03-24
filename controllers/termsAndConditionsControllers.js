@@ -7,13 +7,13 @@ const getTermsAndConditions = async (req, res) => {
         if (!termsAndConditions) {
             return res
                 .status(404)
-                .json({ message: " No terms and conditions found!", status: false });
+                .json({ message: " No terms and conditions found!", success: false });
         }
-        return res.status(200).json({ termsAndConditions, status: true });
+        return res.status(200).json({ termsAndConditions, success: true });
     } catch (error) {
         return res
             .status(500)
-            .json({ message: `server error ${error.message}`, status: false });
+            .json({ message: `server error ${error.message}`, success: false });
     }
 };
  
@@ -25,7 +25,7 @@ const editTermsAndConditions = async (req, res) => {
         if (!termsAndConditions) {
             return res
                 .status(404)
-                .json({ message: " No terms and conditions detail found!", status: false });
+                .json({ message: " No terms and conditions detail found!", success: false });
         }
  
         if (content) termsAndConditions.content = content;

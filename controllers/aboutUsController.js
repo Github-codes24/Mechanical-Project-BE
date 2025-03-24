@@ -19,8 +19,9 @@ const getAboutUs = async (req, res) => {
 const editAboutUs = async (req, res) => {
   try {
     const {content} = req.body;
-  
-  
+   const image =  req.files?.image[0]? req.files.image[0].path:null
+
+
     const aboutUs = await aboutUsModel.findOne({});
 
 
@@ -32,7 +33,7 @@ const editAboutUs = async (req, res) => {
 
   
     if(content) aboutUs.content = content;
-    
+    if(image) aboutUs.image = image
  
     const updatedAboutUs = await aboutUs.save();
     return res.status(200).json({

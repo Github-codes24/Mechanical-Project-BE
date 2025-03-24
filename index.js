@@ -13,6 +13,7 @@ const { adminBannerRouter, userBannerRouter } = require('./routers/bannerRouter'
 const { adminPrivacyPolicyRouter, userPrivacyPolicyRouter ,} = require('./routers/privacyAndPolicyRouter');
 const cartRouter = require('./routers/cartRouter');
 const { userTermsAndConditionsRouter, adminTermsAndConditionsRouter } = require('./routers/termsAndConditionsRouter');
+const { userReferAndEarnPolicyRouter, adminReferAndEarnPolicyRouter } = require('./routers/referAndEarnPolicyRouter');
 require('dotenv').config();
 
 const app = express();
@@ -47,9 +48,10 @@ app.use('/api/user/products',userProductRouter);
 app.use('/api/user/productReview',productReviewRouter);
 app.use('/api/user/aboutUs',userAboutUsRouter);
 app.use('/api/user/notification',userNotificationRouter)
-app.use('/api/user/banner',userBannerRouter);
+app.use('/api/user/banner',userBannerRouter); 
 app.use('/api/user/privacyAndPolicy', userPrivacyPolicyRouter)
 app.use('/api/user/termsAndConditions', userTermsAndConditionsRouter)
+app.use('/api/user/referAndEarnPolicy', userReferAndEarnPolicyRouter)
 app.use('/api/user/cart',cartRouter)
 
 app.use('/api/admin',adminRouter);
@@ -59,6 +61,7 @@ app.use('/api/admin/aboutUs',adminAboutUsRouter);
 app.use('/api/admin/notification',adminNotificationRouter)
 app.use('/api/admin/privacyAndPolicy',adminPrivacyPolicyRouter)
 app.use('/api/admin/termsAndConditions',adminTermsAndConditionsRouter)
+app.use('/api/admin/referAndEarnPolicy', adminReferAndEarnPolicyRouter)
 
 
 

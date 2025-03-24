@@ -4,8 +4,12 @@ const aboutUsSchema = new mongoose.Schema(
   {
     content: {
       type: String,
+      default:null
     },
-    
+    image:{
+      type:String,
+      default:null
+    }
   },
   { timestamps: true }
 );
