@@ -4,12 +4,9 @@ const jwt = require("jsonwebtoken");
 const nodemailer = require("nodemailer");
 const Admin = require("../models/adminModel");
 
-const JWT_SECRET = "your_secret_key";
-
- 
 const transporter = nodemailer.createTransport({
   service: "gmail",
-  auth: { user: "akashtikhat50@gmail.com", pass: "miue czgi imkc scrs" },
+  auth: { user: process.env.EMAIL, pass: process.env.APP_PASSWORD },
 });
  
 const generateOTP = () => Math.floor(1000 + Math.random() * 9000).toString();
@@ -49,7 +46,7 @@ exports.login = async (req, res) => {
 
  
     const mailOptions = {
-      from: "MORE",
+      from: "mechanical-app" + process.env.COMPANY_NAME,
       to: email,
       subject: "Your OTP Code",
       text: `Your OTP is: ${otp}. It is valid for 1 minute.`,
@@ -62,7 +59,7 @@ exports.login = async (req, res) => {
         return res.status(500).json({ message: "Error sending email", error, success: false });
       } else {
         console.log("Email sent:", info.response);
-        return res.json({ message: "OTP sent successfully", otp, success: true });
+        return res.status(200).json({ message: "OTP sent successfully", otp, success: true });
       }
     });
  
@@ -81,13 +78,13 @@ exports.verifyOtp = async (req, res) => {
   try {
     const { email, otp } = req.body;
     const admin = await Admin.findOne({ email });
-    if (!admin || admin.otp !== otp) return res.status(400).json({ message: "Invalid OTP" });
+    if (!admin || admin.otp !== otp) return res.status(400).json({ message: "Invalid OTP",success:false});
 
     admin.otp = null;
     await admin.save();
 
-    const token = jwt.sign({ id: admin._id }, JWT_SECRET, { expiresIn: "1d" });
-    res.json({ message: "OTP verified", data:admin, token,success:true });
+    const token = jwt.sign({ id: admin._id }, process.env.JWT_SECRET, { expiresIn: "1d" });
+    res.status(200).json({ message: "OTP verified", data:admin, token,success:true });
   } catch (error) {
     res.status(500).json({ message:'internal server error',error,success:false });
   }
@@ -116,7 +113,7 @@ exports.updateAdmin = async (req, res) => {
     if (password) admin.password = await bcrypt.hash(password, 10);
 
     const updatedAdmin = await  admin.save()
-    res.json({ message: "Admin updated", data:updatedAdmin,success:true });
+    res.status(200).json({ message: "Admin updated", data:updatedAdmin,success:true });
   } catch (error) {
     res.status(500).json({message:'internal server error',error,success:false});
   }
@@ -147,7 +144,7 @@ exports.sendOtp = async (req, res) => {
         return res.status(500).json({ message: "Error sending email", error, success: false });
       } else {
         console.log("Email sent:", info.response);
-        return res.json({ message: "OTP sent successfully", otp, success: true });
+        return res.status(200).json({ message: "OTP sent successfully", otp, success: true });
       }
     });
  
@@ -156,7 +153,7 @@ exports.sendOtp = async (req, res) => {
       await admin.save();
     }, 60000);
 
-    res.json({ message: "OTP sent", otp,success:true });
+    res.status(200).json({ message: "OTP sent", otp,success:true });
   } catch (error) {
     res.status(500).json({message:'internal server error',error,success:false});
   }
@@ -170,7 +167,7 @@ exports.verifyResetOtp = async (req, res) => {
 
     admin.otp = null;
     await admin.save();
-    res.json({ message: "OTP verified, you can now reset your password",success:true });
+    res.status(200).json({ message: "OTP verified, you can now reset your password",success:true });
   } catch (error) {
     res.status(500).json({message:'internal server error',error,success:false});
   }
@@ -191,7 +188,7 @@ exports.resetPassword = async (req, res) => {
 
     admin.password = await bcrypt.hash(newPassword, 10);
     await admin.save();
-    res.json({ message: "Password updated successfully",success:true });
+    res.status(200).json({ message: "Password updated successfully",success:true });
   } catch (error) {
     res.status(500).json({ message:'internal server error',error,success:false });
   }

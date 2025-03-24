@@ -1,4 +1,5 @@
 const Notification = require("../models/notificationModel");
+const User = require("../models/userModel");
 const { emitNotification } = require("../utils/socketHandler");
 const mongoose = require("mongoose");
  
@@ -20,6 +21,24 @@ const sendNotification = async (req, res) => {
     if (!Array.isArray(users) || users.length === 0) {
       return res.status(400).json({ success: false, message: "Users must be an array of user IDs" });
     }
+
+       // Check if all participant IDs are valid
+       const isInvalidId = users.some((id) => !mongoose.Types.ObjectId.isValid(id));
+       if (isInvalidId) {
+         return res.status(400).json({
+           message: "Some IDs in participants are invalid",
+           success: false,
+         });
+       }
+    
+       // Validate if all participant IDs exist in the User collection
+       const existingUsers = await User.find({ _id: { $in: users } });
+       if (existingUsers.length !== users.length) {
+         return res.status(400).json({
+           message: "One or more participant IDs are invalid.",
+           status: false,
+         });
+       }
     users = users.map(user => new mongoose.Types.ObjectId(user));
  
     const notification = new Notification({ title, message, users, url, image });

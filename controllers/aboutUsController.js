@@ -1,6 +1,5 @@
 const aboutUsModel = require("../models/aboutUsModel");
-// @desc to get aboutUs
-// @route GET /api/admin/aboutUs/get
+ 
 const getAboutUs = async (req, res) => {
   try {
     const aboutUs = await aboutUsModel.findOne({});
@@ -16,8 +15,7 @@ const getAboutUs = async (req, res) => {
       .json({ message: `server error ${error.message}`, status: false });
   }
 };
-// @desc to edit aboutUs
-// @route PUT /api/aboutUs/edit
+ 
 const editAboutUs = async (req, res) => {
   try {
     const {content} = req.body;
