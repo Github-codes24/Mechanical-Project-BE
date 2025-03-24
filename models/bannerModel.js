@@ -4,7 +4,7 @@ const bannerSchema = new mongoose.Schema(
   {
     category: {
       type: String,
-      enum: ["Offer Banner", "Refer&Earn", "Discount", "Other Banner"],
+      enum: ["offer banner", "discount", "other banner"],
       required: true,
     },
     image: {
