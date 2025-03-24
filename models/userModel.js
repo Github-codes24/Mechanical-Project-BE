@@ -9,7 +9,8 @@ const userSchema = new mongoose.Schema({
     phone: { type: String, unique: true, sparse: true, default: null},
     email: { type: String, unique: true, sparse: true, default: null },
     bio: { type: String, default: null },
-    image: { type: String, default: null } // URL to profile image
+    image: { type: String, default: null }  ,
+    isBlock:{type:Boolean,default:false}
 }, { timestamps: true });
  
 const User= mongoose.model('User', userSchema);
