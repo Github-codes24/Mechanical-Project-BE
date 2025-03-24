@@ -1,4 +1,3 @@
-
  
 const mongoose = require("mongoose");
  
@@ -43,12 +42,7 @@ const SupplierSchema = new mongoose.Schema({
       },
     },
   ],
-  orders: [
-    {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Order",
-    },
-  ],
+ 
   totalAmount: {
     type: Number,
     required: true,
@@ -81,4 +75,4 @@ SupplierSchema.pre("save", function (next) {
  
 const Supplier = mongoose.model("Supplier", SupplierSchema);
  
-module.exports=  Supplier;
+module.exports= Supplier;
