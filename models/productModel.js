@@ -12,6 +12,12 @@ const productSchema = new mongoose.Schema(
       required: true,
       min: 0,
     },
+    tax: {
+      type: Number,
+      required: true,
+      min: 0,
+      default: 0,
+    },
     category: {
       type: String,
       required: true,
@@ -26,6 +32,12 @@ const productSchema = new mongoose.Schema(
     },
     discount: {
       type: Number,
+      default: 0,
+    },
+    points: {
+      type: Number,
+      required: true,
+      min: 0,
       default: 0,
     },
   },

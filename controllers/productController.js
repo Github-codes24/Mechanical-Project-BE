@@ -1,62 +1,133 @@
 const Product = require("../models/productModel");
-const mongoose = require('mongoose')
- 
+const mongoose = require("mongoose");
+const User = require("../models/userModel")
  
 const addProduct = async (req, res) => {
   try {
-    const { name, price, category, description, discount } = req.body;
-    console.log(req.files)
-    const image = req.files?.image? req.files?.image[0].path : null;
-    console.log(req.body)
+    const { name, price, tax, category, description, discount, points } =
+      req.body;
+    const image = req.files?.image ? req.files.image[0].path : null;
  
     if (!name || !price || !category || !image) {
-      return res.status(400).json({ success: false, message: "Missing required fields" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Missing required fields" });
     }
  
     const priceNumber = parseFloat(price);
+    const taxNumber = parseFloat(tax);
     const discountNumber = parseFloat(discount);
-    
+    const pointsNumber = parseFloat(points);
  
     const product = new Product({
       name,
       price: priceNumber,
+      tax: taxNumber ? taxNumber : 0,
       category,
       description,
       image,
-      discount: discountNumber?discountNumber:0,
+      discount: discountNumber ? discountNumber : 0,
+      points: pointsNumber ? pointsNumber : 0,
     });
  
     await product.save();
  
-    res.status(201).json({ success: true, message: "Product added successfully", data: product });
+    res.status(201).json({
+      success: true,
+      message: "Product added successfully",
+      data: product,
+    });
   } catch (error) {
     console.error("Error adding product:", error);
     res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
- //get all products
+ 
+// Get all products
 const getProducts = async (req, res) => {
   try {
-    const products = await Product.find();
-    const {category,isTopRated}=req.query
-    res.status(200).json({ success: true, data: products });
+    const { userId } = req.params;
+    const { category, sort, limit = 10, page = 1 } = req.query;
+    const currentPage = parseInt(page);
+ 
+    if (userId) {
+      if (!mongoose.Types.ObjectId.isValid(userId)) {
+        return res.status(400).json({ success: false, message: "Invalid userId format" });
+      }
+ 
+      const user = await User.findById(userId);
+      if (!user) {
+        return res.status(404).json({ success: false, message: "User not found" });
+      }
+    }
+ 
+    const query = [];
+ 
+    // Match category filter
+    if (category) {
+      query.push({ $match: { category } });
+    }
+ 
+    // Sorting logic
+    const sortStage = {};
+    if (sort === "lowprice") {
+      sortStage.price = 1;
+    } else if (sort === "highprice") {
+      sortStage.price = -1;
+    } else if (sort === "toprated") {
+      sortStage.rating = -1;
+    } else if (sort === "bestoffer") {
+      sortStage.discount = -1;
+    }
+ 
+    // Apply sorting if any sorting option is set
+    if (Object.keys(sortStage).length) {
+      query.push({ $sort: sortStage });
+    }
+ 
+    // Pagination: Skip and Limit
+    query.push(
+      { $skip: (currentPage - 1) * parseInt(limit) },
+      { $limit: parseInt(limit) }
+    );
+ 
+    // Fetch products using aggregation
+    const products = await Product.aggregate(query);
+ 
+    // Get total product count
+    const totalProducts = await Product.countDocuments(category ? { category } : {});
+    const totalPages = Math.ceil(totalProducts / parseInt(limit));
+ 
+    return res.status(200).json({
+      success: true,
+      data: products,
+      currentPage,
+      totalProducts,
+      totalPages,
+      hasNextPage: currentPage < totalPages,
+      hasPrevPage: currentPage > 1,
+    });
   } catch (error) {
     console.error("Error fetching products:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
  
-// get product Id
+// Get product by ID
 const getProductById = async (req, res) => {
   try {
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ success: false, message: "Invalid Product ID" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid Product ID" });
     }
  
     const product = await Product.findById(id);
     if (!product) {
-      return res.status(404).json({ success: false, message: "Product not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Product not found" });
     }
  
     res.status(200).json({ success: true, data: product });
@@ -66,50 +137,82 @@ const getProductById = async (req, res) => {
   }
 };
  
+// Update product
 const updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ success: false, message: "Invalid Product ID" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid Product ID" });
     }
  
-    const { name, price, category, description, discount } = req.body;
+    const { name, price, tax, category, description, discount, points } =
+      req.body;
     const image = req.file ? req.file.path : req.body.image;
  
     const updatedProduct = await Product.findByIdAndUpdate(
       id,
-      { name, price: parseFloat(price), category, description, image, discount: parseFloat(discount) },
+      {
+        name,
+        price: parseFloat(price),
+        tax: parseFloat(tax) || 0,
+        category,
+        description,
+        image,
+        discount: parseFloat(discount) || 0,
+        points: parseFloat(points) || 0,
+      },
       { new: true }
     );
  
     if (!updatedProduct) {
-      return res.status(404).json({ success: false, message: "Product not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Product not found" });
     }
  
-    res.status(200).json({ success: true, message: "Product updated successfully", data: updatedProduct });
+    res.status(200).json({
+      success: true,
+      message: "Product updated successfully",
+      data: updatedProduct,
+    });
   } catch (error) {
     console.error("Error updating product:", error);
     res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
  
+// Delete product
 const deleteProduct = async (req, res) => {
   try {
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ success: false, message: "Invalid Product ID" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid Product ID" });
     }
  
     const deletedProduct = await Product.findByIdAndDelete(id);
     if (!deletedProduct) {
-      return res.status(404).json({ success: false, message: "Product not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Product not found" });
     }
  
-    res.status(200).json({ success: true, message: "Product deleted successfully" });
+    res
+      .status(200)
+      .json({ success: true, message: "Product deleted successfully" });
   } catch (error) {
     console.error("Error deleting product:", error);
     res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
  
-module.exports = { addProduct, getProducts, getProductById, updateProduct, deleteProduct };
+module.exports = {
+  addProduct,
+  getProducts,
+  getProductById,
+  updateProduct,
+  deleteProduct,
+};
