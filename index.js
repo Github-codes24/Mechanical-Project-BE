@@ -15,6 +15,7 @@ const cartRouter = require('./routers/cartRouter');
 const { userTermsAndConditionsRouter, adminTermsAndConditionsRouter } = require('./routers/termsAndConditionsRouter');
 const { userReferAndEarnPolicyRouter, adminReferAndEarnPolicyRouter } = require('./routers/referAndEarnPolicyRouter');
 const userOrderRouter = require('./routers/orderRouter');
+const { adminRedeemedRouter, referralRouter } = require('./routers/referralRouter');
 require('dotenv').config();
 
 const app = express();
@@ -55,6 +56,7 @@ app.use('/api/user/termsAndConditions', userTermsAndConditionsRouter)
 app.use('/api/user/referAndEarnPolicy', userReferAndEarnPolicyRouter)
 app.use('/api/user/cart',cartRouter)
 app.use('/api/user/orders',userOrderRouter)
+app.use('/api/user/referAndEarn', referralRouter)
 
 app.use('/api/admin',adminRouter);
 app.use('/api/admin/products',adminProductRouter);
@@ -64,6 +66,7 @@ app.use('/api/admin/notification',adminNotificationRouter)
 app.use('/api/admin/privacyAndPolicy',adminPrivacyPolicyRouter)
 app.use('/api/admin/termsAndConditions',adminTermsAndConditionsRouter)
 app.use('/api/admin/referAndEarnPolicy', adminReferAndEarnPolicyRouter)
+app.use('/api/admin/referAndEarn', adminRedeemedRouter)
 
 
 
