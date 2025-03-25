@@ -1,28 +1,37 @@
 const User = require("../models/userModel");
 const verifyLocation = require("../utils/validateLocation");
+const referralCodes = require("referral-codes");
 
  
 
 // Create User
 exports.registerUser = async (req, res) => {
   const { userId, mpin } = req.body;
-
+ 
   if (!userId || !mpin) {
-    return res.status(400).json({ message: "userId and mpin are required",success:false });
+    return res.status(400).json({ message: "userId and mpin are required", success: false });
   }
-
+ 
   try {
     const existingUser = await User.findOne({ userId });
     if (existingUser) {
-      return res.status(400).json({success:false, message: "UserId already exists" ,success:false});
+      return res.status(400).json({ success: false, message: "UserId already exists", success: false });
     }
-
+    // Generate a referral code
+    const referralCode = referralCodes.generate({
+      length: 8, // Length of referral code
+      count: 1,  // Generate one code
+    })[0]; // Get the first code from the array
     const newUser = new User({ userId, mpin });
     await newUser.save();
-
-    res.status(201).json({ message: "User created successfully", data: newUser,success:true });
+ 
+    // Save referral code in ReferralModel
+    const newReferral = new Referral({ userId, referralCode });
+    await newReferral.save();
+ 
+    res.status(201).json({ message: "User created successfully", data: newUser, success: true });
   } catch (error) {
-    res.status(500).json({ success:false,message: error.message });
+    res.status(500).json({ success: false, message: error.message });
   }
 };
 
