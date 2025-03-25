@@ -209,10 +209,67 @@ const deleteProduct = async (req, res) => {
   }
 };
  
+// admin getAllProducts
+const getAdminProducts = async (req, res) => {
+  try {
+    const { searchTitle, limit = 10, page = 1 } = req.query;
+    const currentPage = parseInt(page) || 1;
+    const pageSize = parseInt(limit) || 10;
+ 
+    // Initialize aggregation pipeline
+    const query = [];
+ 
+    // Search by product name (case-insensitive)
+    if (searchTitle) {
+      query.push({
+        $match: {
+          name: { $regex: searchTitle, $options: "i" },
+        },
+      });
+    }
+ 
+    // Select only the required fields for admin
+    query.push({
+      $project: {
+        _id: 1,
+        name: 1,
+        description: 1,
+        price: 1,
+        tax: 1,
+        category:1,
+      },
+    });
+ 
+    // Pagination
+    query.push({ $skip: (currentPage - 1) * pageSize });
+    query.push({ $limit: pageSize });
+ 
+    // Fetch products
+    const products = await Product.aggregate(query);
+ 
+    // Count total products for pagination
+    const totalProducts = await Product.countDocuments({});
+    const totalPages = Math.ceil(totalProducts / pageSize);
+ 
+    res.status(200).json({
+      success: true,
+      data: products,
+      currentPage,
+      totalProducts,
+      totalPages,
+      hasNextPage: currentPage < totalPages,
+      hasPrevPage: currentPage > 1,
+    });
+  } catch (error) {
+    console.error("Error fetching admin products:", error);
+    res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
 module.exports = {
   addProduct,
   getProducts,
   getProductById,
   updateProduct,
   deleteProduct,
+  getAdminProducts
 };
