@@ -272,3 +272,59 @@ exports.deleteUser = async (req, res) => {
       res.status(500).json({ message: 'Server error', error });
   }
 };
+
+exports.submitKYC = async (req, res) => {
+  try {
+      const { location,userId,aadhaarNumber } = req.body;
+
+      // Check if the user exists
+      const user = await User.findById(userId);
+      if (!user) {
+          return res.status(404).json({ message: 'User not found' ,success:false});
+      }
+
+      // Check if KYC already exists
+      const existingKYC = await KYC.findOne({userId});
+      if (existingKYC) {
+          return res.status(400).json({ message: 'KYC already submitted for this user',success:false });
+      }
+
+      if(req.files.length < 3){
+        return res.status(400).json({ message: 'Please upload all required documents',success:false });
+      }
+
+  
+
+      const aadhaarFront = req.files['aadhaarFront'] ? req.files['aadhaarFront'][0].path : null;
+      const aadhaarBack = req.files['aadhaarBack'] ? req.files['aadhaarBack'][0].path : null;
+      const shopPhoto = req.files['shopPhoto'] ? req.files['shopPhoto'][0].path : null;
+
+      if(!aadhaarFront || !aadhaarBack || !shopPhoto){
+        return res.status(400).json({ message: 'Please upload all required documents',success:false });
+      }
+
+      
+      // Check if location is valid
+      const isValidLocation = await verifyLocation(location.trim());
+      if (!isValidLocation) {
+          return res.status(400).json({ message: 'Invalid location',success:false });
+      }
+
+
+      // Create and save new KYC record
+      const newKYC = new KYC({
+          userId,
+          aadhaarFront,
+          aadhaarBack,
+          location,
+          shopPhoto,
+          aadhaarNumber
+      });
+
+      await newKYC.save();
+      res.status(201).json({ message: 'KYC submitted successfully', kyc: newKYC,success:true });
+
+  } catch (error) {
+      res.status(500).json({ message: 'Server error', error ,success:false});
+  }
+};

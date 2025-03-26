@@ -6,6 +6,10 @@ const kycSchema = new mongoose.Schema({
         ref: 'User',
         required: true
     },
+    aadhaarNumber: {
+        type: String,
+        required: true
+    },
     aadhaarFront: {
         type: String, // URL or file path
         required: true
