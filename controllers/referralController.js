@@ -9,8 +9,8 @@ const getTotalRewardsAndHistory = async (req, res) => {
             return res.status(400).json({ message: "User ID is required", success: false });
         }
  
-        const referral = await Referral.findOne({ userId })
-            .populate("referredBy") // Populate referredBy details
+        const referral = await Referral.findById(userId)
+            .populate("userId") // Populate referredBy details
             .select("referralCode totalReward history referredBy");
  
         if (!referral) {
@@ -109,8 +109,8 @@ const getRedeemedRecords = async (req, res) => {
             return res.status(400).json({ message: "User ID is required", success: false });
         }
  
-        const referral = await Referral.findOne({ userId })
-            .populate("referredBy") // Populate referredBy details
+        const referral = await Referral.findOne({userId})
+            .populate("userId") // Populate referredBy details
             .select("redeemPoints");
  
         if (!referral) {
@@ -139,8 +139,7 @@ const getAdminRedeemRecords = async (req, res) => {
         const skip = (page - 1) * limit;
  
         const referrals = await Referral.find()
-            .populate({ path: "referrer", model: "User", select: "fullName email phone" })
-            .populate({ path: "referredBy", model: "User", select: "fullName email phone" }) // Populate referredBy details
+            .populate({ path: "userId", model: "User", select: "fullName email phone" })
             .skip(skip)
             .limit(limit)
             .lean();

@@ -224,6 +224,7 @@ const getAdminProducts = async (req, res) => {
       query.push({
         $match: {
           name: { $regex: searchTitle, $options: "i" },
+          category: { $regex: searchTitle, $options: "i" },
         },
       });
     }
