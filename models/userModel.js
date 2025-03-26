@@ -7,7 +7,7 @@ const userSchema = new mongoose.Schema({
     address: { type: String, default: null },
     gender: { type: String, enum: ['male', 'female', 'other'], default: null }, 
     phone: { type: String, unique: true, sparse: true, default: null},
-    email: { type: String, unique: true, sparse: true, default: null },
+    email: { type: String,  default: null },
     bio: { type: String, default: null },
     image: { type: String, default: null }  ,
     isBlock:{type:Boolean,default:false}

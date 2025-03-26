@@ -1,10 +1,9 @@
- 
-import Order from "../model/order.model.js";
-import Supplier from "../model/supplier.model.js";
-import generateInvoiceNumber from "../utils/generateInvoiceNumber.js";
+const { default: mongoose } = require("mongoose");
+const Supplier = require("../models/supplierModel.js");
+
  
 // Get all suppliers
-export const getAllSuppliers = async (req, res, next) => {
+const getAllSuppliers = async (req, res, next) => {
   try {
     const suppliers = await Supplier.find().sort({ createdAt: -1 });
     res
@@ -16,25 +15,36 @@ export const getAllSuppliers = async (req, res, next) => {
 };
  
 // Get supplier by ID
-export const getSupplierById = async (req, res, next) => {
+ const getSupplierById = async (req, res, next) => {
   try {
-    const supplier = await Supplier.findById(req.params.id);
+
+    const { id } = req.params;
+
+    if(!id){
+      return res.status(400).json({ success: false, message: "Supplier id required" });
+    }
+
+    if(!mongoose.Types.ObjectId.isValid(id)){
+      return res.status(400).json({ success: false, message: "Invalid Supplier id" });
+    }
+
+    const supplier = await Supplier.findById(id);
+
  
     if (!supplier) {
       return res
         .status(404)
         .json({ success: false, message: "Supplier not found" });
     }
- 
-    // Fetch related orders if needed
-    const orders = await Order.find({ supplierId: req.params.id });
- 
+    const totalTaxAmount = supplier.products.reduce((sum, product) => {
+      return sum + (product.amount * product.tax) / 100;
+  }, 0);
+
+  const totalTax = (totalTaxAmount / supplier.totalAmount) * 100;
+    const updatedSupplier = {...supplier._doc, totalTax:totalTax.toFixed(2)};
     res.status(200).json({
       success: true,
-      data: {
-        supplier,
-        orders, 
-      },
+      data: updatedSupplier,
     });
   } catch (error) {
     next(error);
@@ -43,7 +53,7 @@ export const getSupplierById = async (req, res, next) => {
  
  
 // Create new supplier with order
-export const createSupplier = async (req, res, next) => {
+ const createSupplier = async (req, res, next) => {
   try {
     const {
       name,
@@ -52,6 +62,7 @@ export const createSupplier = async (req, res, next) => {
       products, // Array of products with details
       shippingFee,
       amountPaid,
+      pendingAmount,
     } = req.body;
  
     // Validate required fields
@@ -85,40 +96,204 @@ export const createSupplier = async (req, res, next) => {
       mobile,
       products,
       totalAmount: 0, // Will be calculated in the pre-save hook
-      amountPaid: amountPaid || 0,
+      amountPaid: amountPaid?[amountPaid] : [0],
+      pendingAmount:pendingAmount || totalAmount-amountPaid,
     });
  
     // Save supplier to get ID
     const savedSupplier = await supplier.save();
  
-    // Calculate total amount (handled by the pre-save hook in the Supplier model)
-    // The pre-save hook will automatically calculate the totalAmount based on products
- 
-    // Create new order
-    const order = new Order({
-      supplier: savedSupplier._id,
-      products: savedSupplier.products, // Use the products from the supplier
-      shippingFee: shippingFee || 0,
-      totalAmount: savedSupplier.totalAmount, // Use the calculated totalAmount
-      amountPaid: amountPaid || 0,
-      outstandingAmount: savedSupplier.totalAmount - (amountPaid || 0),
-    });
- 
-    // Save the order
-    const savedOrder = await order.save();
- 
-    // Add order to supplier
-    savedSupplier.orders.push(savedOrder._id);
+     
     await savedSupplier.save();
  
     res.status(201).json({
       success: true,
       data: {
         supplier: savedSupplier,
-        order: savedOrder,
       },
     });
   } catch (error) {
     next(error);
   }
 };
+
+// Update supplier
+const updateSupplier = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { name, email, mobile, products, amountPaid,pendingAmount } = req.body;
+ 
+    // Find the supplier by ID
+    const supplier = await Supplier.findById(id);
+ 
+    if (!supplier) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Supplier not found" });
+    }
+ 
+    // Update supplier fields if provided
+    if (name) supplier.name = name;
+    if (email) supplier.email = email;
+    if (mobile) supplier.mobile = mobile;
+    if (amountPaid !== undefined){ 
+      supplier.amountPaid.push(amountPaid)
+      supplier.pendingAmount = supplier.totalAmount - supplier.amountPaid.reduce((a,b)=>a+b,0)
+    };
+    if (pendingAmount !== undefined) supplier.pendingAmount = pendingAmount;
+ 
+    // Update products if provided
+    if (products && Array.isArray(products)) {
+      // Validate each product in the products array
+      for (const product of products) {
+        if (
+          !product.product ||
+          !product.quantity ||
+          !product.tax ||
+          !product.amount
+        ) {
+          return res.status(400).json({
+            success: false,
+            message:
+              "Each product must have a productId, quantity, tax, and amount",
+          });
+        }
+      }
+ 
+      // Update or add products
+     supplier.products = products
+    }
+ 
+    // Save the updated supplier
+    const updatedSupplier = await supplier.save();
+ 
+    res.status(200).json({
+      success: true,
+      message:'supplier update successsfull',
+      data: {
+        supplier: updatedSupplier,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+ 
+ 
+// Delete supplier
+const deleteSupplier = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+ 
+    // Find the supplier by ID
+    const supplier = await Supplier.findById(id);
+ 
+    if (!supplier) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Supplier not found" });
+    }
+ 
+    // Delete the supplier
+    await Supplier.deleteOne({ _id: id });
+ 
+    res.status(200).json({
+      success: true,
+      message: "Supplier deleted successfully",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+ 
+ 
+ 
+// Get supplier list with pagination and sorting
+const getSupplierList = async (req, res, next) => {
+  try {
+    const page = parseInt(req.query.page, 10) || 1;
+    const limit = parseInt(req.query.limit, 10) || 10;
+    const skip = (page - 1) * limit;
+    let sortBy = req.query.sortBy || "createdAt";
+    const sortOrder = parseInt(req.query.sortOrder, 10) || 1; // Default to ascending order
+    const search = req.query.search || "";
+    const dateFilter = req.query.dateFilter || "";
+
+    // Debugging: Check sorting variables
+    console.log("Sorting by:", sortBy, "Order:", sortOrder);
+
+    // Build query
+    let query = {};
+
+    // Add search functionality
+    if (search) {
+      query = {
+        $or: [
+          { name: { $regex: search, $options: "i" } },
+          { email: { $regex: search, $options: "i" } },
+          { mobile: { $regex: search, $options: "i" } },
+        ],
+      };
+    }
+
+    // Fix sorting for nested fields
+    if (sortBy === "orderItem") sortBy = "products.0.product";
+    if (sortBy === "quantity") sortBy = "products.0.quantity";
+
+    // Add date filter
+    if (dateFilter === "last15Days") {
+      const date = new Date();
+      date.setDate(date.getDate() - 15);
+      query.createdAt = { $gte: date };
+    } else if (dateFilter === "last30Days") {
+      const date = new Date();
+      date.setDate(date.getDate() - 30);
+      query.createdAt = { $gte: date };
+    }
+
+    // Get total count
+    const total = await Supplier.countDocuments(query);
+
+    // Get suppliers with correct sorting
+    const suppliers = await Supplier.find(query)
+      .sort({ [sortBy]: sortOrder }) // Fixed sorting
+      .skip(skip)
+      .limit(limit);
+
+    // Format response data
+    const data = suppliers.map((supplier) => ({
+      id: supplier._id,
+      name: supplier.name,
+      email: supplier.email,
+      mobile: supplier.mobile,
+      totalAmount: supplier.totalAmount || 0,
+      amountPaid: supplier.amountPaid || [],
+      pendingAmount: supplier.pendingAmount || 0,
+      products: supplier.products || [],
+      createdAt: supplier.createdAt,
+    }));
+
+    const totalPaidAmount = suppliers.reduce((sum, supplier) => {
+      return sum + supplier.amountPaid.reduce((a, b) => a + b, 0);
+    }, 0);
+
+    const totalPendingAmount = suppliers.reduce((sum, supplier) => {
+      return sum + supplier.pendingAmount;
+    }, 0);
+
+    res.status(200).json({
+      success: true,
+      count: total,
+      pages: Math.ceil(total / limit),
+      currentPage: page,
+      data,
+      totalPaidAmount,
+      totalPendingAmount,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+
+module.exports ={createSupplier,getAllSuppliers,getSupplierById,updateSupplier,deleteSupplier,getSupplierList}

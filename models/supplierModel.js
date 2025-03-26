@@ -49,6 +49,11 @@ const SupplierSchema = new mongoose.Schema({
     default: 0,
   },
   amountPaid: {
+    type: [Number],
+    required: true,
+    default: [],
+  },
+  pendingAmount: {
     type: Number,
     required: true,
     default: 0,

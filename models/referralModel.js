@@ -28,9 +28,8 @@ const redeemPointsHistorySchema = new mongoose.Schema({
  
 const referralSchema = new mongoose.Schema(
     {
-        userId: { type: String, required: true, unique: true, index: true },
         referralCode: { type: String, required: true, unique: true, index: true },
-        referrer: { type: mongoose.Schema.Types.ObjectId, ref: "User", index: true },
+        userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", index: true },
         referredBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", index: true },
         history: [historySchema], 
         redeemPoints: [redeemPointsHistorySchema], 
