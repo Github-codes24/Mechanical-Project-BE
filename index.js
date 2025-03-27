@@ -3,7 +3,7 @@ const cors = require('cors');
 const mongoDbConnection = require('./config/mongodbConnection');
 const { userProductRouter, adminProductRouter } = require('./routers/productRouter');
 const productReviewRouter = require('./routers/productReviewRouter');
-const userRouter = require('./routers/userRouter');
+const { userRouter, adminUserRouter } = require('./routers/userRouter');
 const adminRouter = require('./routers/adminRouter');
 const { userAboutUsRouter, adminAboutUsRouter } = require('./routers/aboutUsRouter');
 const http = require("http");
@@ -61,6 +61,7 @@ app.use('/api/user/orders',userOrderRouter)
 app.use('/api/user/referAndEarn', referralRouter)
 
 app.use('/api/admin',adminRouter);
+app.use('/api/admin/users',adminUserRouter);
 app.use('/api/admin/products',adminProductRouter);
 app.use('/api/admin/banner',adminBannerRouter);
 app.use('/api/admin/aboutUs',adminAboutUsRouter);
