@@ -47,7 +47,7 @@ const addProduct = async (req, res) => {
 const getProducts = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { category, sort, limit = 10, page = 1 } = req.query;
+    const { category, sort,searchTitle, limit = 10, page = 1 } = req.query;
     const currentPage = parseInt(page);
  
     if (userId) {
@@ -67,7 +67,11 @@ const getProducts = async (req, res) => {
     if (category) {
       query.push({ $match: { category } });
     }
- 
+    
+    if(searchTitle){
+      query.push({ $match: { name: { $regex: searchTitle, $options: "i" } } });
+      query.push({ $match: { category: { $regex: searchTitle, $options: "i" } }});
+    }
     // Sorting logic
     const sortStage = {};
     if (sort === "lowprice") {
@@ -75,17 +79,42 @@ const getProducts = async (req, res) => {
     } else if (sort === "highprice") {
       sortStage.price = -1;
     } else if (sort === "toprated") {
-      sortStage.rating = -1;
+      const productRatings = await Product.aggregate([
+        {
+          $lookup: {
+            from: "ProductReview", // Assuming the collection name for reviews is 'productreviews'
+            localField: "_id",
+            foreignField: "productId",
+            as: "reviews",
+          },
+        },
+        {
+          $addFields: {
+            averageRating: { $avg: "$reviews.rating" },
+          },
+        },
+        {
+          $sort: { averageRating: -1 },
+        },
+      ]);
+
+      const sortedProductIds = productRatings.map((product) => product._id);
+      query.push({
+        $addFields: {
+          sortIndex: { $indexOfArray: [sortedProductIds, "$_id"] },
+        },
+      });
+      sortStage.sortIndex = 1;
     } else if (sort === "bestoffer") {
       sortStage.discount = -1;
     }
  
-    // Apply sorting if any sorting option is set
+ 
     if (Object.keys(sortStage).length) {
       query.push({ $sort: sortStage });
     }
  
-    // Pagination: Skip and Limit
+    
     query.push(
       { $skip: (currentPage - 1) * parseInt(limit) },
       { $limit: parseInt(limit) }

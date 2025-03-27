@@ -17,8 +17,8 @@ exports.register = async (req, res) => {
     const image =   req.files?.image? req.files?.image[0].path : null;
     if (!userName || !email || !password) return res.status(400).json({ message: "All fields are required",success:false });
 
-    const existingAdmin = await Admin.findOne({ email });
-    if (existingAdmin) return res.status(400).json({ message: "Email already exists",success:false });
+    const existingAdmin = await Admin.findOne();
+    if (existingAdmin) return res.status(400).json({ message: "Admin already exists",success:false });
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const admin = new Admin({ userName, email, password: hashedPassword, image });
