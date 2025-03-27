@@ -244,6 +244,9 @@ const getAdminProducts = async (req, res) => {
     const { searchTitle, limit = 10, page = 1 } = req.query;
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
+    const sort = req.query.sort || "createdAt";
+    const sortOrder = parseInt(req.query.sortOrder, 10) || 1;
+ 
  
     // Initialize aggregation pipeline
     const query = [];
@@ -258,6 +261,15 @@ const getAdminProducts = async (req, res) => {
       });
     }
  
+    if(sort === "category"){
+      query.push({ $sort: { category: sortOrder } });
+    }
+    if(sort === "price"){
+      query.push({ $sort: { price: sortOrder } });
+    }
+      if(sort === "name"){
+      query.push({ $sort: { name: sortOrder } });
+      }
     // Select only the required fields for admin
     query.push({
       $project: {
@@ -275,7 +287,7 @@ const getAdminProducts = async (req, res) => {
     query.push({ $limit: pageSize });
  
     // Fetch products
-    const products = await Product.aggregate(query);
+    const products = await Product.aggregate(query)
  
     // Count total products for pagination
     const totalProducts = await Product.countDocuments({});
