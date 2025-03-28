@@ -1,3 +1,4 @@
+const { default: mongoose } = require("mongoose");
 const Cart = require("../models/cartModel");
 const KYC = require("../models/kycModel");
 const Order = require("../models/orderModel");
@@ -11,13 +12,22 @@ const referralCodes = require("referral-codes");
 
 // Create User
 exports.registerUser = async (req, res) => {
-  const { userId, mpin } = req.body;
- 
-  if (!userId || !mpin) {
-    return res.status(400).json({ message: "userId and mpin are required", success: false });
-  }
- 
   try {
+
+    const { userId, mpin } = req.body;
+ 
+    if (!userId || !mpin) {
+      return res.status(400).json({ message: "userId and mpin are required", success: false });
+    }
+  
+    const userIdRegex = /^[a-zA-Z0-9]{6,}$/; // Alphanumeric and at least 6 characters
+    if (!userIdRegex.test(userId)) {
+      return res.status(400).json({ message: "userId must be alphanumeric and at least 6 characters long", success: false });
+    }
+    const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits
+    if (!mpinRegex.test(mpin)) {
+      return res.status(400).json({ message: "mpin must be exactly 4 digits", success: false });
+    }
     const existingUser = await User.findOne({ userId });
     if (existingUser) {
       return res.status(400).json({ success: false, message: "UserId already exists", success: false });
@@ -29,14 +39,21 @@ exports.registerUser = async (req, res) => {
     })[0]; // Get the first code from the array
     const newUser = new User({ userId, mpin });
     await newUser.save();
+
  
     // Save referral code in ReferralModel
     const newReferral = new Referral({ userId:newUser._id, referralCode });
     await newReferral.save();
+
+    
+    if(!newReferral){
+     const deletedUser = await User.findByIdAndDelete(newUser._id);
+      return res.status(400).json({ message: "User not created", success: false });
+    }
  
     res.status(201).json({ message: "User created successfully", data: newUser, success: true });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    res.status(500).json({ success: false, message: "Server error", error: error.message });
   }
 };
 
@@ -48,6 +65,14 @@ exports.loginUser = async (req, res) => {
 
     if (!userId || !mpin) {
       return res.status(400).json({ message: "userId and mpin are required",success:false });
+    }
+    const userIdRegex = /^[a-zA-Z0-9]{6,}$/; // Alphanumeric and at least 6 characters
+    if (!userIdRegex.test(userId)) {
+      return res.status(400).json({ message: "userId must be alphanumeric and at least 6 characters long",success:false });
+    }
+    const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits
+    if (!mpinRegex.test(mpin)) {
+      return res.status(400).json({ message: "mpin must be exactly 4 digits",success:false });
     }
 
     const kyc = await KYC.findOne({ userId });
@@ -78,6 +103,13 @@ exports.updateUser = async (req, res) => {
   const image =   req.files?.image? req.files?.image[0].path : null;
 
   try {
+    if (!userId) {
+      return res.status(400).json({ message: "userId is required",success:false });
+    }
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ message: "Invalid userId",success:false });
+    }
+
     const user = await User.findById(userId);
     if (!user) {
       return res.status(404).json({ message: "User not found",success:false }); 
@@ -153,12 +185,18 @@ exports.updateUser = async (req, res) => {
     const updatedUser = await user.save();
     res.status(200).json({ message: "User updated successfully", success:true, data: updatedUser });
   } catch (error) {
-    res.status(500).json({success:false, message: error.message });
+    res.status(500).json({success:false, message: 'Server error', error:error.message });
   }
 };
 exports.getUserById = async (req, res) => {
   try {
       const { userId } = req.params;
+      if (!userId) {
+          return res.status(400).json({ message: 'userId is required',success:false });
+      }
+      if (!mongoose.Types.ObjectId.isValid(userId)) {
+          return res.status(400).json({ message: 'Invalid userId',success:false });
+      }
 
       const user = await User.findById(userId);
       if (!user) {
@@ -167,21 +205,30 @@ exports.getUserById = async (req, res) => {
 
       res.status(200).json({data:user,success:true,message:'User found'});
   } catch (error) {
-      res.status(500).json({ message: 'Server error', error ,success:false});
+      res.status(500).json({ message: 'Server error', error:error.message ,success:false});
   }
 };
 
 // adminAddUser
 exports.adminAddUser = async (req, res) => {
   try{
-    const {name,userId,mpin,address,aadhaarNumber}= req.body;
+    const {fullName,userId,mpin,address,aadhaarNumber}= req.body;
     const image = req.files?.image ? req.files?.image[0].path : null;
-    const aadhaarFront = req.files['aadhaarFront'] ? req.files['aadhaarFront'][0].path : null;
-    const aadhaarBack = req.files['aadhaarBack'] ? req.files['aadhaarBack'][0].path : null;
-    const shopPhoto = req.files['shopPhoto'] ? req.files['shopPhoto'][0].path : null; 
+    const aadhaarFront = req.files?.aadhaarFront ? req.files.aadhaarFront[0].path : null;
+    const aadhaarBack = req.files?.aadhaarBack ? req.files.aadhaarBack[0].path : null;
+    const shopPhoto = req.files?.shopPhoto ? req.files.shopPhoto[0].path : null; 
 
-    if (!name || !userId || !mpin || !address || !aadhaarNumber  || !aadhaarFront || !aadhaarBack || !shopPhoto) {
+    if (!fullName || !userId || !mpin || !address || !aadhaarNumber  || !aadhaarFront || !aadhaarBack || !shopPhoto) {
       return res.status(400).json({ message: "All fields are  required",success:false });
+    }
+
+    const userIdRegex = /^[a-zA-Z0-9]{6,}$/; // Alphanumeric and at least 6 characters
+    if (!userIdRegex.test(userId)) {
+      return res.status(400).json({ message: "userId must be alphanumeric and at least 6 characters long",success:false });
+    }
+    const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits
+    if (!mpinRegex.test(mpin)) {
+      return res.status(400).json({ message: "mpin must be exactly 4 digits",success:false });
     }
     const user = await User.findOne({ userId });
     if (user) {
@@ -191,21 +238,28 @@ exports.adminAddUser = async (req, res) => {
     if (!validAddress) {
       return res.status(400).json({ message: "Invalid location",success:false });
     }
-    const newUser = new User({ name,userId,mpin,address,image });
+
+    const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
+    if (!aadhaarNumber || !AadhaarNumberRegex.test(aadhaarNumber)) {
+      return res.status(400).json({ message: "Aadhaar number must be exactly 12 digits",success:false });
+    }
+    const isValidAadhaar = await KYC.findOne({aadhaarNumber});
+    if(isValidAadhaar){
+      return res.status(400).json({ message: "Aadhaar number already exists",success:false });
+    }
+    const newUser = new User({ fullName,userId,mpin,address,image });
     await newUser.save();
 
     if(!newUser){
       return res.status(400).json({ message: "User not created",success:false });
     }
 
-    const isValidAadhaar = await KYC.findOne({aadhaarNumber});
-    if(isValidAadhaar){
-      return res.status(400).json({ message: "Aadhaar number already exists",success:false });
-    }
-    const newKYC = new KYC({ userId:newUser._id, aadhaarFront, aadhaarBack, shopPhoto, aadhaarNumber });
+    
+    const newKYC = new KYC({ userId:newUser._id, aadhaarFront, aadhaarBack, shopPhoto, aadhaarNumber,location:address }); 
     await newKYC.save();
 
     if(!newKYC){
+      const deletedUser = await User.findByIdAndDelete(newUser._id);
       return res.status(400).json({ message: "KYC not created",success:false });
     }
 
@@ -215,44 +269,84 @@ exports.adminAddUser = async (req, res) => {
     })[0]; // Get the first code from the array
     const newReferral = new Referral({ userId:newUser._id, referralCode });
     await newReferral.save();
-    res.status(201).json({ message: "User created successfully", data:{...newUser.doc,...newKYC.doc},success:true });
+    if(!newReferral){
+      const deletedUser = await User.findByIdAndDelete(newUser._id);
+      const deletedKYC = await KYC.findOneAndDelete({aadhaarNumber});
+      return res.status(400).json({ message: "User not created",success:false });
+    }
+    res.status(201).json({ message: "User created successfully", user:newUser,kycDetails:newKYC,success:true });
   }
-  catch{
-    consloe.log('error')
-    res.status(500).json({ message: 'Server error', error ,success:false});
+  catch(error){
+    const { userId } = req.body;
+    if(userId){
+      const deletedUser = await User.findByIdAndDelete(userId);
+    }
+    const {aadhaarNumber} = req.body;
+    if(aadhaarNumber){
+      const deletedKYC = await KYC.findOneAndDelete({aadhaarNumber});
+    }
+    console.log(error);
+    res.status(500).json({ message: 'Server error', error:error.message ,success:false});
   }
 }
 
 exports.getAllUsers = async (req, res) => {
   try {
+    console.log('run')
       const page = parseInt(req.query.page) || 1;  
       const limit = parseInt(req.query.limit) || 10; 
       const searchTitle = req.query.searchTitle || '';
+      const sort = req.query.sort || 'createdAt';
+      const sortOrder =  parseInt(req.query.sortOrder, 10) || 1;
+
       const skip = (page - 1) * limit;
 
-      const query = {};
+      const query = [];
       if (searchTitle) {
-        query.$or = [
-          { userId: { $regex: searchTitle, $options: 'i' } },
-          { fullName: { $regex: searchTitle, $options: 'i' } },
-          { email: { $regex: searchTitle, $options: 'i' } },
-          { phone: { $regex: searchTitle, $options: 'i' } },
-        ]
+        query.push({
+          $match: {
+            $or: [ 
+              { userId: { $regex: searchTitle, $options: 'i' } },
+              { fullName: { $regex: searchTitle, $options: 'i' } },
+              { phone: { $regex: searchTitle, $options: 'i' } },
+              { email: { $regex: searchTitle, $options: 'i' } },
+              { address: { $regex: searchTitle, $options: 'i' } },  
+            ]
+          }
+        });
       }
+      const sortStage = {};
+      if(sort === 'createdAt'){
+        sortStage.createdAt = sortOrder 
+      }
+      if(sort === 'fullName'){
+        sortStage.fullName = sortOrder 
+      }
+ 
+      if (Object.keys(sortStage).length) {
+        query.push({ $sort: sortStage });
+      }
+      const users = await User.aggregate(query)
+        .sort(sortStage)
+        .skip(skip)
+        .limit(limit);
+    
+      const totalUsers = (await User.aggregate(query)).length 
+      const  totalPages= Math.ceil(totalUsers / limit)
 
-      const users = await User.find(query).skip(skip).limit(limit);
-      const totalUsers = await User.countDocuments();
-
-      res.status(200).json({
-          page,
-          totalPages: Math.ceil(totalUsers / limit),
-          totalUsers,
+     return res.status(200).json({
+      success:true,
+          message:'All users fetched successfully',
           users,
           hasNextPage: page < totalPages,
           hasPrevPage: page > 1,
+          page,
+          totalPages,
+          totalUsers,
       });
   } catch (error) {
-      res.status(500).json({ message: 'Server error', error });
+    console.log(error)
+      res.status(500).json({ message: 'Server error', error:error.message ,success:false});
   }
 };
 
@@ -260,6 +354,13 @@ exports.getAllUsers = async (req, res) => {
 exports.getAdminUserById = async (req, res) => {
   try {
       const { userId } = req.params;
+      if(!userId){
+        return res.status(400).json({ message: 'userId is required',success:false });
+      }
+
+      if(!mongoose.Types.ObjectId.isValid(userId)){
+        return res.status(400).json({ message: 'Invalid userId',success:false });
+      }
 
       const user = await User.findOne({ userId });
       if (!user) {
@@ -267,11 +368,16 @@ exports.getAdminUserById = async (req, res) => {
       }
 
       const kyc = await KYC.findOne({ userId });
+
+      if (!kyc) {
+          return res.status(404).json({ message: 'KYC not found for this user',success:false });
+      }
       
 
-      res.status(200).json({ data : {...user.doc,...kyc.doc},success:true,message:'User data fetch successfull' });
+      res.status(200).json({ user,kycDetails:kyc,success:true,message:'User data fetch successfull' });
   } catch (error) {
-      res.status(500).json({ message: 'Server error', error });
+    console.log(error)
+      res.status(500).json({ message: 'Server error', error:error.message ,success:false});
   }
 };
 
@@ -295,16 +401,32 @@ exports.adminUpdateUser = async (req, res) => {
 
       const image = req.files?.image ? req.files?.image[0].path : null;
 
+      if (!userDocId) {
+          return res.status(400).json({ message: 'userDocId is required',success:false });
+      }
+
       // Create an object with only the fields that are provided in the request
       let updateFields = {};
-      if (mpin !== undefined) updateFields.mpin = mpin;
+      if (mpin !== undefined){ 
+        const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits
+        if (!mpin || !mpinRegex.test(mpin)) {
+          return res.status(400).json({ message: 'mpin must be exactly 4 digits',success:false });
+        }
+        updateFields.mpin = mpin;
+      }
       if(userId !== undefined){
+        const userIdRegex = /^[a-zA-Z0-9]{6,}$/; // Alphanumeric and at least 6 characters
+        if (!userIdRegex.test(userId)) {
+          return res.status(400).json({ message: 'userId must be alphanumeric and at least 6 characters long',success:false });
+        }
         const existingUser = await User.findOne({ userId });
         if (existingUser) {
           return res.status(400).json({ message: 'UserId already exists',success:false });
       }
         updateFields.userId = userId;
+
       } 
+
       if (fullName !== undefined) updateFields.fullName = fullName;
       if (address !== undefined) {
           const isValidLocation = await verifyLocation(address.trim());
@@ -376,8 +498,8 @@ exports.adminUpdateUser = async (req, res) => {
           if (!validKYCStatus) {
               return res.status(400).json({ message: 'Invalid KYC status',success:false });
           }
-          updatedKYC = await KYC.findOneAndUpdate(
-              { userId },
+          updatedKYC = await KYC.findByIdAndUpdate(
+              userDocId,
               { status: kycStatus, updatedAt: Date.now() },
               { new: true }
           );
@@ -390,12 +512,12 @@ exports.adminUpdateUser = async (req, res) => {
       res.status(200).json({ 
           message: 'User updated successfully', 
           user: updatedUser ,
-          kyc: updatedKYC,
+          kycDetails: updatedKYC,
           success:true
       });
 
   } catch (error) {
-      res.status(500).json({ message: 'Server error', error,success:false });
+      res.status(500).json({ message: 'Server error', error:error.message,success:false });
   }
 };
 
@@ -403,6 +525,13 @@ exports.adminUpdateUser = async (req, res) => {
 exports.deleteUser = async (req, res) => {
   try {
       const { userId } = req.params;
+
+      if (!userId) {
+          return res.status(400).json({ message: 'userId is required',success:false });
+      }
+      if (!mongoose.Types.ObjectId.isValid(userId)) {
+          return res.status(400).json({ message: 'Invalid userId',success:false });
+      }
 
       await productReviewModel.deleteMany({ userId });
       await Cart.deleteOne({ userId });
@@ -417,7 +546,7 @@ exports.deleteUser = async (req, res) => {
 
       res.status(200).json({ message: 'User deleted successfully',success:false });
   } catch (error) {
-      res.status(500).json({ message: 'Server error', error ,success:false});
+      res.status(500).json({ message: 'Server error', error:error.message ,success:false});
   }
 };
 
@@ -426,6 +555,19 @@ exports.submitKYC = async (req, res) => {
       const { location,userId,aadhaarNumber } = req.body;
 
       // Check if the user exists
+      if (!userId) {
+          return res.status(400).json({ message: 'userId is required',success:false });
+      }
+      if (!aadhaarNumber) {
+          return res.status(400).json({ message: 'Aadhaar number is required',success:false });
+      }
+      if (!mongoose.Types.ObjectId.isValid(userId)) {
+          return res.status(400).json({ message: 'Invalid userId',success:false });
+      }
+      const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
+      if (!aadhaarNumber || !AadhaarNumberRegex.test(aadhaarNumber)) {
+          return res.status(400).json({ message: 'Aadhaar number must be exactly 12 digits',success:false });
+      }
       const user = await User.findById(userId);
       if (!user) {
           return res.status(404).json({ message: 'User not found' ,success:false});
@@ -447,9 +589,9 @@ exports.submitKYC = async (req, res) => {
       }
   
 
-      const aadhaarFront = req.files['aadhaarFront'] ? req.files['aadhaarFront'][0].path : null;
-      const aadhaarBack = req.files['aadhaarBack'] ? req.files['aadhaarBack'][0].path : null;
-      const shopPhoto = req.files['shopPhoto'] ? req.files['shopPhoto'][0].path : null;
+      const aadhaarFront = req.files.aadhaarFront? req.files.aadhaarFront[0].path : null;
+      const aadhaarBack = req.files.aadhaarBack ? req.files.aadhaarBack[0].path : null;
+      const shopPhoto = req.files.shopPhoto ? req.files.shopPhoto[0].path : null;
 
       if(!aadhaarFront || !aadhaarBack || !shopPhoto){
         return res.status(400).json({ message: 'Please upload all required documents',success:false });
@@ -477,6 +619,7 @@ exports.submitKYC = async (req, res) => {
       res.status(201).json({ message: 'KYC submitted successfully', kyc: newKYC,success:true });
 
   } catch (error) {
-      res.status(500).json({ message: 'Server error', error ,success:false});
+    console.log(error);
+      res.status(500).json({ message: 'Server error', error:error.message ,success:false});
   }
 };

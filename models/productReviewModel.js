@@ -16,11 +16,12 @@ const ProductReviewSchema = new mongoose.Schema({
     required: true,
     min: 1, 
     max: 5,  
+    default: 1, // Default rating value
   },
   message: {
     type: String,
     required: true,
   },
 }, { timestamps: true }); 
- 
-module.exports = mongoose.model("ProductReview", ProductReviewSchema);
+const ProductReview=mongoose.model("ProductReview", ProductReviewSchema);
+module.exports =ProductReview

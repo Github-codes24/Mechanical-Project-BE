@@ -2,6 +2,11 @@ const mongoose = require("mongoose");
  
 const orderSchema = new mongoose.Schema(
   {
+    orderId: {
+      type: String,
+      required: true,
+      unique: true,
+    },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User", // Reference to the User model
@@ -30,10 +35,32 @@ const orderSchema = new mongoose.Schema(
         message: "Products array must contain at least one product.",
       },
     },
+    deliveryDetails: {
+      type: {
+        name: {
+          type:String
+        },
+        address: {
+          type:String
+        },
+        phone: {
+          type:String
+        },
+        email: {
+          type:String
+        },
+      },
+      required: true,
+    },
     status: {
       type: String,
       enum: ["Pending", "Completed", "Canceled"],
       required: true,
+    },
+    totalProductsAmount: {
+      type: Number,
+      required: true,
+      default: 0, // Default value for total price
     },
     totalAmount: {
       type: Number,
@@ -46,6 +73,11 @@ const orderSchema = new mongoose.Schema(
       default: 0, // Default value for total items
     },
     pendingAmount: {
+      type: Number,
+      required: true,
+      default: 0, // Default value for total items
+    },
+    deliveryCharge: {
       type: Number,
       required: true,
       default: 0, // Default value for total items

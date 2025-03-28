@@ -17,8 +17,10 @@ const { userReferAndEarnPolicyRouter, adminReferAndEarnPolicyRouter } = require(
 const userOrderRouter = require('./routers/orderRouter');
 const { adminRedeemedRouter, referralRouter } = require('./routers/referralRouter');
 const supplierRouter = require('./routers/supplierRouter');
+const paymentRouter = require('./routers/paymentRouter');
  
 require('dotenv').config();
+require("./utils/cleanup")
 
 const app = express();
 
@@ -59,6 +61,7 @@ app.use('/api/user/referAndEarnPolicy', userReferAndEarnPolicyRouter)
 app.use('/api/user/cart',cartRouter)
 app.use('/api/user/orders',userOrderRouter)
 app.use('/api/user/referAndEarn', referralRouter)
+app.use('/api/user/paymnet', paymentRouter)
 
 app.use('/api/admin',adminRouter);
 app.use('/api/admin/users',adminUserRouter);

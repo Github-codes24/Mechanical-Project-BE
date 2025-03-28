@@ -4,7 +4,7 @@ const aboutUsSchema = new mongoose.Schema(
   {
     content: {
       type: String,
-      default:null
+      default:''
     },
     image:{
       type:String,

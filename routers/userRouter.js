@@ -1,5 +1,5 @@
 const express = require("express");
-const { registerUser, loginUser, updateUser, getUserById, submitKYC, getAllUsers, getAdminUserById, adminUpdateUser, deleteUser } = require("../controllers/userController");
+const { registerUser, loginUser, updateUser, getUserById, submitKYC, getAllUsers, getAdminUserById, adminUpdateUser, deleteUser, adminAddUser } = require("../controllers/userController");
  const multer = require("multer");
  const { storage } = require("../utils/cloudinary");
  const upload = multer({ storage });
@@ -19,6 +19,11 @@ userRouter.post("/createKYC", upload.fields([
 
 adminUserRouter.get("/getAllUsers",getAllUsers);
 adminUserRouter.get("/getUserById/:userId",getAdminUserById);
+adminUserRouter.post("/addUser",upload.fields([
+    { name: 'image', maxCount: 1 },
+    { name: 'aadhaarFront', maxCount: 1 },
+    { name: 'aadhaarBack', maxCount: 1 },
+    { name: 'shopPhoto', maxCount: 1 }]), adminAddUser);
 adminUserRouter.put("/update/:userId",upload.fields([
     { name: 'image', maxCount: 1 },
     { name: 'aadhaarFront', maxCount: 1 },
