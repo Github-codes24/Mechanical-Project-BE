@@ -47,31 +47,62 @@ const addProduct = async (req, res) => {
 const getProducts = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { category, sort,searchTitle, limit = 10, page = 1 } = req.query;
+    const { category, sort, searchTitle, limit = 10, page = 1 } = req.query;
     const currentPage = parseInt(page);
- 
+
     if (userId) {
       if (!mongoose.Types.ObjectId.isValid(userId)) {
         return res.status(400).json({ success: false, message: "Invalid userId format" });
       }
- 
+
       const user = await User.findById(userId);
       if (!user) {
         return res.status(404).json({ success: false, message: "User not found" });
       }
     }
- 
+
     const query = [];
- 
+
     // Match category filter
     if (category) {
       query.push({ $match: { category } });
     }
-    
-    if(searchTitle){
-      query.push({ $match: { name: { $regex: searchTitle, $options: "i" } } });
-      query.push({ $match: { category: { $regex: searchTitle, $options: "i" } }});
+
+    // Search filter
+    if (searchTitle) {
+      query.push({
+        $match: {
+          $or: [
+            { name: { $regex: searchTitle, $options: "i" } },
+            { category: { $regex: searchTitle, $options: "i" } }
+          ]
+        }
+      });
     }
+
+    // Add ratings directly in the aggregation
+    query.push(
+      {
+        $lookup: {
+          from: "productreviews",
+          localField: "_id",
+          foreignField: "productId",
+          as: "reviews"
+        }
+      },
+      {
+        $addFields: {
+          averageRating: {
+            $cond: {
+              if: { $gt: [{ $size: "$reviews" }, 0] },
+              then: { $avg: "$reviews.rating" },
+              else: 0
+            }
+          }
+        }
+      }
+    );
+
     // Sorting logic
     const sortStage = {};
     if (sort === "lowprice") {
@@ -79,54 +110,40 @@ const getProducts = async (req, res) => {
     } else if (sort === "highprice") {
       sortStage.price = -1;
     } else if (sort === "toprated") {
-      const productRatings = await Product.aggregate([
-        {
-          $lookup: {
-            from: "ProductReview", // Assuming the collection name for reviews is 'productreviews'
-            localField: "_id",
-            foreignField: "productId",
-            as: "reviews",
-          },
-        },
-        {
-          $addFields: {
-            averageRating: { $avg: "$reviews.rating" },
-          },
-        },
-        {
-          $sort: { averageRating: -1 },
-        },
-      ]);
-
-      const sortedProductIds = productRatings.map((product) => product._id);
-      query.push({
-        $addFields: {
-          sortIndex: { $indexOfArray: [sortedProductIds, "$_id"] },
-        },
-      });
-      sortStage.sortIndex = 1;
+      sortStage.averageRating = -1;
     } else if (sort === "bestoffer") {
       sortStage.discount = -1;
     }
- 
- 
+
     if (Object.keys(sortStage).length) {
       query.push({ $sort: sortStage });
     }
- 
-    
+
+    // Pagination
     query.push(
       { $skip: (currentPage - 1) * parseInt(limit) },
       { $limit: parseInt(limit) }
     );
- 
+
+    query.push({
+      $project: {
+        _id: 1,
+        name: 1,
+        price: 1,
+        description: 1,
+        image: 1,
+        discount: 1,
+        points: 1,
+      }
+    })
+
     // Fetch products using aggregation
     const products = await Product.aggregate(query);
- 
+
     // Get total product count
     const totalProducts = await Product.countDocuments(category ? { category } : {});
     const totalPages = Math.ceil(totalProducts / parseInt(limit));
- 
+
     return res.status(200).json({
       success: true,
       data: products,
@@ -141,6 +158,7 @@ const getProducts = async (req, res) => {
     return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
+
  
 // Get product by ID
 const getProductById = async (req, res) => {
@@ -151,6 +169,12 @@ const getProductById = async (req, res) => {
         .status(400)
         .json({ success: false, message: "Invalid Product ID" });
     }
+
+    const query = {}
+
+    query.push({
+      $addFields : {discountedPrice : {}}
+    })
  
     const product = await Product.findById(id);
     if (!product) {

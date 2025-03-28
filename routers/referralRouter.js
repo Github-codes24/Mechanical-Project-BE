@@ -1,22 +1,36 @@
 const express = require('express');
-const { 
+const {
     getTotalRewardsAndHistory,
     getRedeemedRecords,
     redeemReferralReward,
     calculateRedeemedPoints,
-    getAdminRedeemRecords,
-    updateAdminRedeemRecords } = require('../controllers/referralController');
+    updateAdminRedeemRecords,
+    adminGetRedeemRecords,
+    getSingleRedeemRecord } = require('../controllers/referralController');
  
 const referralRouter = express.Router();
 const adminRedeemedRouter = express.Router();
  
-referralRouter.get("/history-points/:userId", getTotalRewardsAndHistory);
-referralRouter.post("/amount-calculate/:referralId", calculateRedeemedPoints);
-referralRouter.get("/redeemed-records/:userId", getRedeemedRecords);
+// Get total rewards and referral history (for a specific user)
+referralRouter.get("/history/:userId", getTotalRewardsAndHistory);
+ 
+// Get redeemed records for a user
+referralRouter.get("/redeemed/:userId", getRedeemedRecords);
+ 
+// Redeem referral reward
 referralRouter.post("/redeem/:referralId", redeemReferralReward);
  
-// Admin Routes
-adminRedeemedRouter.get("/redeemed-records", getAdminRedeemRecords);
-adminRedeemedRouter.put("/update-redeemed/:redeemId", updateAdminRedeemRecords);
+// Calculate redeemed points conversion
+referralRouter.post("/calculate-redeem", calculateRedeemedPoints);
  
-module.exports = {referralRouter, adminRedeemedRouter};
+// Admin Routes
+// Update Admin Redeem Records 
+adminRedeemedRouter.put("/redeem/:redeemId", updateAdminRedeemRecords);
+ 
+// Get All Redeem Records to show to Admin Panel
+adminRedeemedRouter.get("/redeemed-records", adminGetRedeemRecords);
+ 
+// Get a single redeem record by ID
+adminRedeemedRouter.get("/redeemed-records/:redeemId", getSingleRedeemRecord);
+ 
+module.exports = { referralRouter, adminRedeemedRouter };

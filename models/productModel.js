@@ -25,6 +25,7 @@ const productSchema = new mongoose.Schema(
     description: {
       type: String,
       trim: true,
+      default: "",
     },
     image: {
       type: String,
