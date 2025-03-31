@@ -140,7 +140,7 @@ const totalAmount = products.reduce((sum, product) => sum + product.amount, 0);
 const updateSupplier = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { name, email, mobile, products, amountPaid,pendingAmount } = req.body;
+    const { name, products, amountPaid,  } = req.body;
  
     // Find the supplier by ID
     const supplier = await Supplier.findById(id);
@@ -153,14 +153,26 @@ const updateSupplier = async (req, res, next) => {
  
     // Update supplier fields if provided
     if (name) supplier.name = name;
-    if (email) supplier.email = email;
-    if (mobile) supplier.mobile = mobile;
-    if (amountPaid !== undefined){ 
-      supplier.amountPaid.push(amountPaid)
-      supplier.pendingAmount = supplier.totalAmount - supplier.amountPaid.reduce((a,b)=>a+b,0)
-    };
-    if (pendingAmount !== undefined) supplier.pendingAmount = pendingAmount;
- 
+    if (amountPaid) {
+      const formattedAmountPaid = Array.isArray(amountPaid)
+      ? amountPaid.map(entry => (typeof entry === "number" ? { amount: entry } : entry))
+      : [{ amount: Number(amountPaid) || 0 }];
+      
+      const totalPaidBefore = supplier.amountPaid.reduce((sum, pay) => sum + (pay.amount || 0), 0);
+
+      if((totalPaidBefore+amountPaid)>supplier.totalAmount){
+        return res.status(400).json({
+          message:'amount is greater than total amount',
+          success:false,
+        })
+      }
+
+      supplier.amountPaid = [...supplier.amountPaid, ...formattedAmountPaid];
+      const totalPaid = supplier.amountPaid.reduce((sum, pay) => sum + (pay.amount || 0), 0);
+      supplier.pendingAmount = supplier.totalAmount - totalPaid;
+      supplier.totalAmount=totalPaid
+    }
+    
     // Update products if provided
     if (products && Array.isArray(products)) {
       // Validate each product in the products array
