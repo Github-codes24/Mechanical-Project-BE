@@ -176,12 +176,21 @@ exports.verifyResetOtp = async (req, res) => {
 
 exports.resetPassword = async (req, res) => {
   try {
-    const { email, newPassword } = req.body;
+    const { email, newPassword, confirmPassword } = req.body;
 
-    if(!email || !newPassword){
+    if(!email || !newPassword,!confirmPassword){
       return res.status(400).json({
         message:"newpassword and email are required",
         success:false
+      })
+    }
+
+    if(newPassword !== confirmPassword){
+      return res.status(400).json({
+        message:"newpassword and confirmPassword not same",
+        success:false
+
+        
       })
     }
     const admin = await Admin.findOne({ email });
