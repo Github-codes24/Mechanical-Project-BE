@@ -27,7 +27,7 @@ exports.register = async (req, res) => {
 
     res.status(201).json({ message: "Admin created successfully",data:admin,success:true });
   } catch (error) {
-    res.status(500).json({message:'internal server error',error,success:false });
+    res.status(500).json({message:'internal server error',error:error.message,success:false });
   }
 };
 
@@ -70,7 +70,7 @@ exports.login = async (req, res) => {
     }, 60000);
 
   } catch (error) {
-    res.status(500).json({ message: "Internal server error", error, success: false });
+    res.status(500).json({ message: "Internal server error", error:error.message, success: false });
   }
 };
 
@@ -87,7 +87,7 @@ exports.verifyOtp = async (req, res) => {
     const token = jwt.sign({ id: admin._id }, process.env.JWT_SECRET, { expiresIn: "1d" });
     res.status(200).json({ message: "OTP verified", data:admin, token,success:true });
   } catch (error) {
-    res.status(500).json({ message:'internal server error',error,success:false });
+    res.status(500).json({ message:'internal server error',error:error.message,success:false });
   }
 };
 
@@ -116,7 +116,7 @@ exports.updateAdmin = async (req, res) => {
     const updatedAdmin = await  admin.save()
     res.status(200).json({ message: "Admin updated", data:updatedAdmin,success:true });
   } catch (error) {
-    res.status(500).json({message:'internal server error',error,success:false});
+    res.status(500).json({message:'internal server error',error:error.message,success:false});
   }
 };
 
@@ -156,7 +156,7 @@ exports.sendOtp = async (req, res) => {
 
     res.status(200).json({ message: "OTP sent", otp,success:true });
   } catch (error) {
-    res.status(500).json({message:'internal server error',error,success:false});
+    res.status(500).json({message:'internal server error',error:error.message,success:false});
   }
 };
 
@@ -170,7 +170,7 @@ exports.verifyResetOtp = async (req, res) => {
     await admin.save();
     res.status(200).json({ message: "OTP verified, you can now reset your password",success:true });
   } catch (error) {
-    res.status(500).json({message:'internal server error',error,success:false});
+    res.status(500).json({message:'internal server error',error:error.message,success:false});
   }
 };
 
@@ -200,6 +200,6 @@ exports.resetPassword = async (req, res) => {
     await admin.save();
     res.status(200).json({ message: "Password updated successfully",success:true });
   } catch (error) {
-    res.status(500).json({ message:'internal server error',error,success:false });
+    res.status(500).json({ message:'internal server error',error:error.message,success:false });
   }
 };
