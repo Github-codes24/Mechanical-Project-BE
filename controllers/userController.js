@@ -292,7 +292,6 @@ exports.adminAddUser = async (req, res) => {
 
 exports.getAllUsers = async (req, res) => {
   try {
-    console.log('run')
       const page = parseInt(req.query.page) || 1;  
       const limit = parseInt(req.query.limit) || 10; 
       const searchTitle = req.query.searchTitle || '';
@@ -331,18 +330,18 @@ exports.getAllUsers = async (req, res) => {
         .skip(skip)
         .limit(limit);
     
-      const totalUsers = (await User.aggregate(query)).length 
+      const totalUsers = await User.countDocuments(query)
       const  totalPages= Math.ceil(totalUsers / limit)
 
      return res.status(200).json({
-      success:true,
+          success:true,
           message:'All users fetched successfully',
           users,
-          hasNextPage: page < totalPages,
-          hasPrevPage: page > 1,
-          page,
+          currentPage:page,
           totalPages,
           totalUsers,
+          hasNextPage: page < totalPages,
+          hasPrevPage: page > 1,
       });
   } catch (error) {
     console.log(error)
@@ -362,7 +361,7 @@ exports.getAdminUserById = async (req, res) => {
         return res.status(400).json({ message: 'Invalid userId',success:false });
       }
 
-      const user = await User.findOne({ userId });
+      const user = await User.findById( userId);
       if (!user) {
           return res.status(404).json({ message: 'User not found',success:false });
       }
@@ -395,11 +394,12 @@ exports.adminUpdateUser = async (req, res) => {
           phone,
           email,
           bio,
-          isBlock,
-          kycStatus // Extract KYC status separately
+          kycStatus,
+          aadhaarNumber // Extract KYC status separately
       } = req.body;
 
       const image = req.files?.image ? req.files?.image[0].path : null;
+
 
       if (!userDocId) {
           return res.status(400).json({ message: 'userDocId is required',success:false });
@@ -407,35 +407,34 @@ exports.adminUpdateUser = async (req, res) => {
 
       // Create an object with only the fields that are provided in the request
       let updateFields = {};
-      if (mpin !== undefined){ 
+      if (mpin){ 
         const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits
         if (!mpin || !mpinRegex.test(mpin)) {
           return res.status(400).json({ message: 'mpin must be exactly 4 digits',success:false });
         }
         updateFields.mpin = mpin;
       }
-      if(userId !== undefined){
+      if(userId){
         const userIdRegex = /^[a-zA-Z0-9]{6,}$/; // Alphanumeric and at least 6 characters
         if (!userIdRegex.test(userId)) {
           return res.status(400).json({ message: 'userId must be alphanumeric and at least 6 characters long',success:false });
         }
         const existingUser = await User.findOne({ userId });
-        if (existingUser) {
-          return res.status(400).json({ message: 'UserId already exists',success:false });
-      }
+        if (existingUser && existingUser._id.toString() !== userDocId) {
+          return res.status(400).json({ message: 'UserId already exists', success: false });
+        }
         updateFields.userId = userId;
-
       } 
 
-      if (fullName !== undefined) updateFields.fullName = fullName;
-      if (address !== undefined) {
+      if (fullName) updateFields.fullName = fullName;
+      if (address) {
           const isValidLocation = await verifyLocation(address.trim());
           if (!isValidLocation) {
               return res.status(400).json({ message: 'Invalid location',success:false });
           }
           updateFields.address = address;
       }
-      if (gender !== undefined){
+      if (gender){
          const validGender = ["male","female","other"].includes(gender.toLowerCase());
          if(!validGender){
            return res.status(400).json({
@@ -443,8 +442,9 @@ exports.adminUpdateUser = async (req, res) => {
             success:false,
            })
          }
+         updateFields.gender=gender
       }
-      if (phone !== undefined)  {
+      if (phone)  {
         const phoneRegex = /^[0-9]{10}$/;
         if (!phone || !phoneRegex.test(phone)) {
           return res.status(400).json({
@@ -452,14 +452,14 @@ exports.adminUpdateUser = async (req, res) => {
             message: "Phone number must be exactly 10 digits.",
           });
         }
-        const validPhone = await User
+        const existingUser = await User
         .findOne({ phone });
-        if(validPhone){
+        if(existingUser && existingUser._id.toString()!==userDocId ){
           return res.status(400).json({ message: "Phone number already exists",success:false });
         }
         updateFields.phone = phone;
       }
-      if (email !== undefined){
+      if (email){
         const catchEmail = email.split('@');
         if(catchEmail.length !== 2){
           return res.status(400).json({ message: "Invalid email address",success:false });
@@ -470,17 +470,16 @@ exports.adminUpdateUser = async (req, res) => {
             .status(400)
             .json({ success: false, message: "Invalid email format." });
         }
-         const validEmail =
+         const existingUser =
         await User
         .findOne({ email });
-        if(validEmail){
+        if(existingUser && existingUser._id.toString() !== userDocId){
           return res.status(400).json({ message: "Email already exists",success:false });
         }
         updateFields.email = email;
       }
-      if (bio !== undefined) updateFields.bio = bio;
-      if (image !== undefined) updateFields.image = image;
-      if (isBlock !== undefined) updateFields.isBlock = isBlock;
+      if (bio) updateFields.bio = bio;
+      if (image) updateFields.image = image;
 
       // Update user details only if at least one field is provided
       let updatedUser = null;
@@ -492,22 +491,35 @@ exports.adminUpdateUser = async (req, res) => {
       }
 
       // If kycStatus is provided, update KYC status
-      let updatedKYC = null;
-      if (kycStatus !== undefined) {
+      let updatedKYC = await KYC.findOne({userId:userDocId});
+      if (kycStatus) {
           const validKYCStatus = ['pending', 'approved', 'rejected'].includes(kycStatus);
           if (!validKYCStatus) {
               return res.status(400).json({ message: 'Invalid KYC status',success:false });
           }
-          updatedKYC = await KYC.findByIdAndUpdate(
-              userDocId,
-              { status: kycStatus, updatedAt: Date.now() },
-              { new: true }
-          );
+          updatedKYC.status=kycStatus
 
-          if (!updatedKYC) {
-              return res.status(404).json({ message: 'KYC record not found for this user',suceess:false });
-          }
+         
       }
+      if(aadhaarNumber){
+        const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
+        if (!aadhaarNumber || !AadhaarNumberRegex.test(aadhaarNumber)) {
+          return res.status(400).json({ message: "Aadhaar number must be exactly 12 digits",success:false });
+        }
+        const existingUser = await KYC.findOne({aadhaarNumber});
+        if(existingUser && existingUser.userId.toString() !== userDocId.toString()){
+          return res.status(400).json({ message: "Aadhaar number already exists",success:false });
+        }
+        updatedKYC.aadhaarNumber=aadhaarNumber
+    
+      }
+
+      await updatedKYC.save()
+
+      if (!updatedKYC) {
+        return res.status(404).json({ message: 'KYC record not found for this user',suceess:false });
+    }
+
 
       res.status(200).json({ 
           message: 'User updated successfully', 
@@ -544,7 +556,7 @@ exports.deleteUser = async (req, res) => {
           return res.status(404).json({ message: 'User not found',success:false });
       }
 
-      res.status(200).json({ message: 'User deleted successfully',success:false });
+      res.status(200).json({ message: 'User deleted successfully',success:true });
   } catch (error) {
       res.status(500).json({ message: 'Server error', error:error.message ,success:false});
   }
@@ -623,3 +635,42 @@ exports.submitKYC = async (req, res) => {
       res.status(500).json({ message: 'Server error', error:error.message ,success:false});
   }
 };
+
+
+exports.adminUserBlockUnblock = async (req,res)=>{
+  try{
+   const {isBlock}= req.body
+   const {userId}= req.params
+
+   if (!userId) {
+    return res.status(400).json({ message: 'userId is required',success:false });
+   }
+
+   if (!isBlock) {
+    return res.status(400).json({ message: 'isBlock is required',success:false });
+   }
+
+   const user = await User.findById(userId)
+
+   if(!user){
+    return res.status(400).json({
+      message:'user not found',
+      success:false
+    })
+   }
+   user.isBlock=isBlock
+
+   const updatedUser = await user.save()
+
+   return res.status(200).json({
+    message:`user ${isBlock?'blocked':'unblocked'} successfully`,
+    user:updatedUser,
+    success:true
+   })
+   
+  }
+  catch(error){
+    console.log(error);
+    res.status(500).json({ message: 'Server error', error:error.message ,success:false});
+  }
+}

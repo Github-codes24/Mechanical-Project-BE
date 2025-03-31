@@ -47,10 +47,10 @@ const sendNotification = async (req, res) => {
     // Emit notification
     emitNotification(users, notification);
  
-    res.status(201).json({ success: true, data: notification });
+    res.status(201).json({message:'notification send successfully', success: true, data: notification });
   } catch (error) {
     console.error("Error in sending notification:", error);
-    res.status(500).json({ success: false, message: "Internal Server Error" });
+    res.status(500).json({ success: false, message: "Internal Server Error",error:error.message });
   }
 };
  
@@ -63,10 +63,10 @@ const getAllNotifications = async (req, res) => {
       return res.status(404).json({ success: false, message: "No notifications found" });
     }
  
-    res.status(200).json({ success: true, data: notifications });
+    res.status(200).json({ success: true, data: notifications ,message:'Notifications fetch successfully'});
   } catch (error) {
     console.error("Error fetching all notifications:", error);
-    res.status(500).json({ success: false, message: "Internal Server Error" });
+    res.status(500).json({ success: false, message: "Internal Server Error",error:error.message });
   }
 };
  
@@ -85,10 +85,10 @@ const getNotificationById = async (req, res) => {
       return res.status(404).json({ success: false, message: "Notification not found" });
     }
  
-    res.status(200).json({ success: true, data: notification });
+    res.status(200).json({ success: true, data: notification,message:'Notifications fetch successfully' });
   } catch (error) {
     console.error("Error fetching notification by ID:", error);
-    res.status(500).json({ success: false, message: "Internal Server Error" });
+    res.status(500).json({ success: false, message: "Internal Server Error",error:error.message });
   }
 };
  
@@ -114,7 +114,7 @@ const markAsReadNotification = async (req, res) => {
     res.status(200).json({ success: true, message: "Notification marked as read", data: notification });
   } catch (error) {
     console.error("Error marking notification as read:", error);
-    res.status(500).json({ success: false, message: "Internal Server Error" });
+    res.status(500).json({ success: false, message: "Internal Server Error",error:error.message });
   }
 };
  
