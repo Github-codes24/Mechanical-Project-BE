@@ -34,62 +34,30 @@ exports.register = async (req, res) => {
 exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
-    const admin = await Admin.findOne({ email });
-
+    
+    const admin = await Admin.findOne({email})
+    
     if (!admin) return res.status(400).json({ message: "Invalid email or password", success: false });
 
     const isMatch = await bcrypt.compare(password, admin.password);
     if (!isMatch) return res.status(400).json({ message: "Invalid email or password", success: false });
+  
+    const token = jwt.sign({ id: admin._id }, process.env.JWT_SECRET, { expiresIn: "1d" })
 
-    const otp = generateOTP();
-    admin.otp = otp;
-    await admin.save();
-
- 
-    const mailOptions = {
-      from: "mechanical-app" + process.env.COMPANY_NAME,
-      to: email,
-      subject: "Your OTP Code",
-      text: `Your OTP is: ${otp}. It is valid for 1 minute.`,
-    };
-
-    
-    transporter.sendMail(mailOptions, (error, info) => {
-      if (error) {
-        console.error("Error sending email:", error);
-        return res.status(500).json({ message: "Error sending email", error, success: false });
-      } else {
-        console.log("Email sent:", info.response);
-        return res.status(200).json({ message: "OTP sent successfully", otp, success: true });
-      }
-    });
- 
-    setTimeout(async () => {
-      admin.otp = null;
-      await admin.save();
-    }, 60000);
-
+    return res.status(200).json({
+      message:'login successfull',
+      success:true,
+      data:admin,
+      token,
+    })
+   
   } catch (error) {
     res.status(500).json({ message: "Internal server error", error:error.message, success: false });
   }
 };
 
 
-exports.verifyOtp = async (req, res) => {
-  try {
-    const { email, otp } = req.body;
-    const admin = await Admin.findOne({ email });
-    if (!admin || admin.otp !== otp) return res.status(400).json({ message: "Invalid OTP",success:false});
-
-    admin.otp = null;
-    await admin.save();
-
-    const token = jwt.sign({ id: admin._id }, process.env.JWT_SECRET, { expiresIn: "1d" });
-    res.status(200).json({ message: "OTP verified", data:admin, token,success:true });
-  } catch (error) {
-    res.status(500).json({ message:'internal server error',error:error.message,success:false });
-  }
-};
+ 
 
 exports.updateAdmin = async (req, res) => {
   try {
