@@ -17,8 +17,7 @@ exports.register = async (req, res) => {
     const image =   req.files?.image? req.files?.image[0].path : null;
     if (!userName || !email || !password) return res.status(400).json({ message: "All fields are required",success:false });
 
-    const existingAdmin = await Admin.findOne({email
-    });
+    const existingAdmin = await Admin.findOne({email});
     if (existingAdmin) return res.status(400).json({ message: "Admin already exists",success:false });
 
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -132,7 +131,7 @@ exports.verifyResetOtp = async (req, res) => {
   try {
     const { email, otp } = req.body;
     const admin = await Admin.findOne({ email });
-    if (!admin || admin.otp !== otp) return res.status(400).json({ message: "Invalid OTP",success:false });
+    if (!admin || admin.otp !== otp) return res.status(400).json({ message: "Invalid OTP or expired",success:false });
 
     admin.otp = null;
     await admin.save();
