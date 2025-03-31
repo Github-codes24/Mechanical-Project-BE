@@ -10,7 +10,11 @@ const getAllSuppliers = async (req, res, next) => {
       .status(200)
       .json({ success: true, count: suppliers.length, data: suppliers });
   } catch (error) {
-    next(error);
+    return res.status(500).json({
+      message:'internal server error',
+      success:false,
+      error:error.message
+    })
   }
 };
  
@@ -47,7 +51,11 @@ const getAllSuppliers = async (req, res, next) => {
       data: updatedSupplier,
     });
   } catch (error) {
-    next(error);
+    return res.status(500).json({
+      message:'internal server error',
+      success:false,
+      error:error.message
+    })
   }
 };
  
@@ -59,17 +67,15 @@ const getAllSuppliers = async (req, res, next) => {
       name,
       email,
       mobile,
-      products, // Array of products with details
-      shippingFee,
+      products, 
       amountPaid,
-      pendingAmount,
     } = req.body;
  
     // Validate required fields
-    if (!name || !products || !Array.isArray(products) || products.length === 0) {
+    if (!name || !products || !Array.isArray(products) || products.length === 0 || !amountPaid) {
       return res.status(400).json({
         success: false,
-        message: "Please provide name and at least one product with details",
+        message: "Please provide All fields  and at least one product with details",
       });
     }
  
@@ -88,6 +94,14 @@ const getAllSuppliers = async (req, res, next) => {
         });
       }
     }
+
+    const formattedAmountPaid = Array.isArray(amountPaid)
+  ? amountPaid.map(entry => (typeof entry === "number" ? { amount: entry } : entry))
+  : [{ amount: Number(amountPaid) || 0 }];
+
+const totalPaid = formattedAmountPaid.reduce((sum, pay) => sum + (pay.amount || 0), 0);
+ 
+const totalAmount = products.reduce((sum, product) => sum + product.amount, 0);
  
     // Create new supplier
     const supplier = new Supplier({
@@ -95,10 +109,11 @@ const getAllSuppliers = async (req, res, next) => {
       email,
       mobile,
       products,
-      totalAmount: 0, // Will be calculated in the pre-save hook
-      amountPaid: amountPaid?[amountPaid] : [0],
-      pendingAmount:pendingAmount || totalAmount-amountPaid,
+      totalAmount, // Will be calculated in the pre-save hook
+      amountPaid: formattedAmountPaid,  // Now always an array of objects
+  pendingAmount: totalAmount - totalPaid,
     });
+    
  
     // Save supplier to get ID
     const savedSupplier = await supplier.save();
@@ -113,7 +128,11 @@ const getAllSuppliers = async (req, res, next) => {
       },
     });
   } catch (error) {
-    next(error);
+    return res.status(500).json({
+      message:'internal server error',
+      success:false,
+      error:error.message
+    })
   }
 };
 
@@ -175,7 +194,11 @@ const updateSupplier = async (req, res, next) => {
       },
     });
   } catch (error) {
-    next(error);
+    return res.status(500).json({
+      message:'internal server error',
+      success:false,
+      error:error.message
+    })
   }
 };
  
@@ -202,7 +225,11 @@ const deleteSupplier = async (req, res, next) => {
       message: "Supplier deleted successfully",
     });
   } catch (error) {
-    next(error);
+    return res.status(500).json({
+      message:'internal server error',
+      success:false,
+      error:error.message
+    })
   }
 };
  
@@ -215,12 +242,9 @@ const getSupplierList = async (req, res, next) => {
     const limit = parseInt(req.query.limit, 10) || 10;
     const skip = (page - 1) * limit;
     let sortBy = req.query.sortBy || "createdAt";
-    const sortOrder = parseInt(req.query.sortOrder, 10) || 1; // Default to ascending order
+    const sortOrder = parseInt(req.query.sortOrder, 10) || 1;  
     const search = req.query.search || "";
     const dateFilter = req.query.dateFilter || "";
-
-    // Debugging: Check sorting variables
-    console.log("Sorting by:", sortBy, "Order:", sortOrder);
 
     // Build query
     let query = {};
@@ -273,25 +297,40 @@ const getSupplierList = async (req, res, next) => {
       createdAt: supplier.createdAt,
     }));
 
-    const totalPaidAmount = suppliers.reduce((sum, supplier) => {
-      return sum + supplier.amountPaid.reduce((a, b) => a + b, 0);
-    }, 0);
+   
+const totalPaidAmount = suppliers.reduce((sum, supplier) => {
+  const supplierTotal = supplier.amountPaid.reduce((a, b) => {
+     
+    return Number(a) + Number(b.amount || 0);
+  }, 0);
+   
+  return sum + supplierTotal;
+}, 0);
 
+ 
+ 
     const totalPendingAmount = suppliers.reduce((sum, supplier) => {
       return sum + supplier.pendingAmount;
     }, 0);
 
-    res.status(200).json({
+   return res.status(200).json({
       success: true,
-      count: total,
-      pages: Math.ceil(total / limit),
-      currentPage: page,
+      message:'suppliers data fetched successfully',
       data,
       totalPaidAmount,
       totalPendingAmount,
+      countDocuments: total,
+      pages: Math.ceil(total / limit),
+      currentPage: page,
+      hasNextPage: page < Math.ceil(total / limit),
+      hasPrevPage: page > 1,
     });
   } catch (error) {
-    next(error);
+    return res.status(500).json({
+      message:'internal server error',
+      success:false,
+      error:error.message
+    })
   }
 };
 

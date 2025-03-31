@@ -1,6 +1,5 @@
- 
 const mongoose = require("mongoose");
- 
+
 const SupplierSchema = new mongoose.Schema({
   name: {
     type: String,
@@ -40,18 +39,33 @@ const SupplierSchema = new mongoose.Schema({
         required: true,
         min: 0,
       },
+      date: {
+        type: Date,
+        default: Date.now, // Corrected
+      },
     },
   ],
- 
+
   totalAmount: {
     type: Number,
     required: true,
     default: 0,
   },
   amountPaid: {
-    type: [Number],
+    type: [
+      {
+        amount: {
+          type: Number,
+          required: true,
+        },
+        date: {
+          type: Date,
+          default: Date.now, // Corrected
+        },
+      },
+    ],
+    default: [], // Corrected placement
     required: true,
-    default: [],
   },
   pendingAmount: {
     type: Number,
@@ -60,24 +74,10 @@ const SupplierSchema = new mongoose.Schema({
   },
   createdAt: {
     type: Date,
-    default: Date.now,
+    default: Date.now, // Corrected
   },
 });
- 
-// Calculate total amount before saving
-SupplierSchema.pre("save", function (next) {
-  let total = 0;
-  if (this.products && this.products.length > 0) {
-    this.products.forEach((product) => {
-      const subtotal = product.amount;
-      const taxAmount = subtotal * (product.tax / 100);
-      total += subtotal + taxAmount;
-    });
-  }
-  this.totalAmount = total;
-  next();
-});
- 
+
 const Supplier = mongoose.model("Supplier", SupplierSchema);
- 
-module.exports= Supplier;
+
+module.exports = Supplier;
