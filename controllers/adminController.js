@@ -180,7 +180,7 @@ exports.resetPassword = async (req, res) => {
 
     if(!email || !newPassword,!confirmPassword){
       return res.status(400).json({
-        message:"newpassword and email are required",
+        message:"newpassword, confirmPassword and email are required",
         success:false
       })
     }
@@ -190,7 +190,7 @@ exports.resetPassword = async (req, res) => {
         message:"newpassword and confirmPassword not same",
         success:false
 
-        
+
       })
     }
     const admin = await Admin.findOne({ email });
