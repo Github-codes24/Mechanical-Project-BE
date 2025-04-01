@@ -28,10 +28,27 @@ const productSchema = new mongoose.Schema(
       default: "",
     },
     image: {
-      type: String,
-      required: true,
+      type: [
+        {
+          type: String,
+        },
+      ],
+      default: [],
     },
+    video: {
+      type: [
+        {
+          type: String,
+        },
+      ],
+      default: [],
+    },
+ 
     discount: {
+      type: Number,
+      default: 0,
+    },
+    deliveryCharge: {
       type: Number,
       default: 0,
     },

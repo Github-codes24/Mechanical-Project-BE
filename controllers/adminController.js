@@ -18,15 +18,21 @@ exports.register = async (req, res) => {
     if (!userName || !email || !password) return res.status(400).json({ message: "All fields are required",success:false });
 
     const existingAdmin = await Admin.findOne({email});
-    if (existingAdmin) return res.status(400).json({ message: "Admin already exists",success:false });
 
+    if(existingAdmin){
+      return res.status(400).json({ message: "Admin already exists", success: false });
+    }
+    if (!/^\S+@\S+\.\S+$/.test(email)) {
+      return res.status(400).json({ message: "Invalid email format", success: false });
+    }
+ 
     const hashedPassword = await bcrypt.hash(password, 10);
     const admin = new Admin({ userName, email, password: hashedPassword, image });
     await admin.save();
-
-    res.status(201).json({ message: "Admin created successfully",data:admin,success:true });
+    const createdAdmin = await Admin.findById(admin._id).select('-password')
+   return res.status(201).json({ message: "Admin created successfully",data:createdAdmin,success:true });
   } catch (error) {
-    res.status(500).json({message:'internal server error',error:error.message,success:false });
+    return res.status(500).json({message:'internal server error',error:error.message,success:false });
   }
 };
 
@@ -40,18 +46,16 @@ exports.login = async (req, res) => {
 
     const isMatch = await bcrypt.compare(password, admin.password);
     if (!isMatch) return res.status(400).json({ message: "Invalid email or password", success: false });
-  
-    const token = jwt.sign({ id: admin._id }, process.env.JWT_SECRET, { expiresIn: "1d" })
-
+    
+    const loginAdmin = await Admin.findById(admin._id).select('-password')
     return res.status(200).json({
       message:'login successfull',
       success:true,
-      data:admin,
-      token,
+      data:loginAdmin,
     })
    
   } catch (error) {
-    res.status(500).json({ message: "Internal server error", error:error.message, success: false });
+   return res.status(500).json({ message: "Internal server error", error:error.message, success: false });
   }
 };
 
@@ -60,10 +64,11 @@ exports.login = async (req, res) => {
 
 exports.updateAdmin = async (req, res) => {
   try {
+    const {id} = req.params 
     const { email, userName, password,} = req.body;
     const image =   req.files?.image? req.files?.image[0].path : null;
 
-    const admin = await Admin.findOne({email})
+    const admin = await Admin.findById(id)
 
     if(!admin){
       return res.status(404).json({
@@ -72,7 +77,16 @@ exports.updateAdmin = async (req, res) => {
       })
     }
 
-    if(email) admin.email= email
+    if (email) {
+      if (!/^\S+@\S+\.\S+$/.test(email)) {
+      return res.status(400).json({ message: "Invalid email format", success: false });
+      }
+      const existingAdmin = await Admin.findOne({ email }) ;
+      if (existingAdmin && existingAdmin._id.toString() !== id) {
+      return res.status(400).json({ message: "Email already in use by another admin", success: false });
+      }
+      admin.email = email;
+    }
 
     if(userName) admin.userName=userName
 
@@ -80,10 +94,12 @@ exports.updateAdmin = async (req, res) => {
     
     if (password) admin.password = await bcrypt.hash(password, 10);
 
-    const updatedAdmin = await  admin.save()
-    res.status(200).json({ message: "Admin updated", data:updatedAdmin,success:true });
+    await  admin.save() 
+
+    const updatedAdmin = await Admin.findById(admin._id).select('-password')
+   return res.status(200).json({ message: "Admin updated", data:updatedAdmin,success:true });
   } catch (error) {
-    res.status(500).json({message:'internal server error',error:error.message,success:false});
+    return res.status(500).json({message:'internal server error',error:error.message,success:false});
   }
 };
 
@@ -109,7 +125,7 @@ exports.sendOtp = async (req, res) => {
     transporter.sendMail(mailOptions, (error, info) => {
       if (error) {
         console.error("Error sending email:", error);
-        return res.status(500).json({ message: "Error sending email", error, success: false });
+        return res.status(500).json({ message: "Error sending email", error:error.message, success: false });
       } else {
         console.log("Email sent:", info.response);
         return res.status(200).json({ message: "OTP sent successfully", otp, success: true });
@@ -123,7 +139,7 @@ exports.sendOtp = async (req, res) => {
 
     res.status(200).json({ message: "OTP sent", otp,success:true });
   } catch (error) {
-    res.status(500).json({message:'internal server error',error:error.message,success:false});
+    return res.status(500).json({message:'internal server error',error:error.message,success:false});
   }
 };
 
@@ -131,13 +147,20 @@ exports.verifyResetOtp = async (req, res) => {
   try {
     const { email, otp } = req.body;
     const admin = await Admin.findOne({ email });
-    if (!admin || admin.otp !== otp) return res.status(400).json({ message: "Invalid OTP or expired",success:false });
+
+    if(!admin){
+      return res.status(400).json({
+        message:'admin not found',
+        success:false
+      })
+    }
+    if ( admin.otp !== otp) return res.status(400).json({ message: "Invalid OTP or expired",success:false });
 
     admin.otp = null;
     await admin.save();
-    res.status(200).json({ message: "OTP verified, you can now reset your password",success:true });
+    return res.status(200).json({ message: "OTP verified, you can now reset your password",success:true });
   } catch (error) {
-    res.status(500).json({message:'internal server error',error:error.message,success:false});
+    return res.status(500).json({message:'internal server error',error:error.message,success:false});
   }
 };
 
@@ -156,8 +179,6 @@ exports.resetPassword = async (req, res) => {
       return res.status(400).json({
         message:"newpassword and confirmPassword not same",
         success:false
-
-
       })
     }
     const admin = await Admin.findOne({ email });
@@ -165,8 +186,8 @@ exports.resetPassword = async (req, res) => {
 
     admin.password = await bcrypt.hash(newPassword, 10);
     await admin.save();
-    res.status(200).json({ message: "Password updated successfully",success:true });
+    return res.status(200).json({ message: "Password updated successfully",success:true });
   } catch (error) {
-    res.status(500).json({ message:'internal server error',error:error.message,success:false });
+   return res.status(500).json({ message:'internal server error',error:error.message,success:false });
   }
 };
