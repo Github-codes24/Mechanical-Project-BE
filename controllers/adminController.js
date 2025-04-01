@@ -48,10 +48,12 @@ exports.login = async (req, res) => {
     if (!isMatch) return res.status(400).json({ message: "Invalid email or password", success: false });
     
     const loginAdmin = await Admin.findById(admin._id).select('-password')
+    const token = jwt.sign({ id: admin._id }, process.env.JWT_SECRET, { expiresIn: "1h" });
     return res.status(200).json({
       message:'login successfull',
       success:true,
       data:loginAdmin,
+      token
     })
    
   } catch (error) {
