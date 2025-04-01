@@ -4,11 +4,27 @@ const User = require("../models/userModel")
  
 const addProduct = async (req, res) => {
   try {
-    const { name, price, tax, category, description, discount, points } =
-      req.body;
-    const image = req.files?.image ? req.files.image[0].path : null;
+    const {
+      name,
+      price,
+      tax,
+      category,
+      description,
+      discount,
+      points,
+      deliveryCharge,
+    } = req.body;
  
-    if (!name || !price || !category || !image) {
+    let imageUrl = [];
+    if (req.files && req.files.image) {
+      imageUrl = req.files.image.map((file) => file.path);
+    }
+    let videoUrl = [];
+    if (req.files && req.files.video) {
+      videoUrl = req.files.video.map((file) => file.path);
+    }
+ 
+    if (!name || !price || !category) {
       return res
         .status(400)
         .json({ success: false, message: "Missing required fields" });
@@ -25,9 +41,11 @@ const addProduct = async (req, res) => {
       tax: taxNumber ? taxNumber : 0,
       category,
       description,
-      image,
+      image: imageUrl.length > 0 ? imageUrl : [],
+      video: videoUrl.length > 0 ? videoUrl : [],
       discount: discountNumber ? discountNumber : 0,
       points: pointsNumber ? pointsNumber : 0,
+      deliveryCharge: deliveryCharge ? parseFloat(deliveryCharge) : 0,
     });
  
     await product.save();
@@ -42,6 +60,7 @@ const addProduct = async (req, res) => {
     res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
+ 
  
 // Get all products
 const getProducts = async (req, res) => {
@@ -194,27 +213,58 @@ const getProductById = async (req, res) => {
 const updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
+ 
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res
         .status(400)
         .json({ success: false, message: "Invalid Product ID" });
     }
  
-    const { name, price, tax, category, description, discount, points } =
-      req.body;
-    const image = req.file ? req.file.path : req.body.image;
+    const {
+      name,
+      price,
+      tax,
+      category,
+      description,
+      discount,
+      points,
+      deliveryCharge,
+    } = req.body;
+ 
+    const priceNumber = isNaN(parseFloat(price)) ? 0 : parseFloat(price);
+    const taxNumber = isNaN(parseFloat(tax)) ? 0 : parseFloat(tax);
+    const discountNumber = isNaN(parseFloat(discount))
+      ? 0
+      : parseFloat(discount);
+    const pointsNumber = isNaN(parseFloat(points)) ? 0 : parseFloat(points);
+    const deliveryChargeNumber = isNaN(parseFloat(deliveryCharge))
+      ? 0
+      : parseFloat(deliveryCharge);
+ 
+    // Handle file uploads
+    let imageUrl = req.body.image || [];
+    if (req.files?.image) {
+      imageUrl = req.files.image.map((file) => file.path);
+    }
+ 
+    let videoUrl = req.body.video || [];
+    if (req.files?.video) {
+      videoUrl = req.files.video.map((file) => file.path);
+    }
  
     const updatedProduct = await Product.findByIdAndUpdate(
       id,
       {
         name,
-        price: parseFloat(price),
-        tax: parseFloat(tax) || 0,
+        price: priceNumber,
+        tax: taxNumber,
         category,
         description,
-        image,
-        discount: parseFloat(discount) || 0,
-        points: parseFloat(points) || 0,
+        image: imageUrl,
+        video: videoUrl,
+        discount: discountNumber,
+        points: pointsNumber,
+        deliveryCharge: deliveryChargeNumber,
       },
       { new: true }
     );

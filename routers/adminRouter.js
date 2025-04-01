@@ -8,7 +8,7 @@ const adminController = require("../controllers/adminController");
 // Admin Routes
 adminRouter.post("/register",upload.fields([{ name: 'image' }]), adminController.register);
 adminRouter.post("/login", adminController.login);
-adminRouter.put("/update",upload.fields([{ name: 'image' }]), adminController.updateAdmin);
+adminRouter.put("/update/:id",upload.fields([{ name: 'image' }]), adminController.updateAdmin);
 adminRouter.post("/sendOtp", adminController.sendOtp);
 adminRouter.post("/verifyResetOtp", adminController.verifyResetOtp);
 adminRouter.put("/resetPassword", adminController.resetPassword);
