@@ -114,9 +114,12 @@ exports.updateUser = async (req, res) => {
     if (!user) {
       return res.status(404).json({ message: "User not found",success:false }); 
     }
-
+    const capitalizeFirstLetter = (name) => {
+      return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+    };
  if(fullName){
-    user.fullName = fullName;
+ const updatedFullName = capitalizeFirstLetter(fullName)
+    user.fullName = updatedFullName;
     }
 
  if(gender){
@@ -220,7 +223,11 @@ exports.adminAddUser = async (req, res) => {
     if (!fullName || !userId || !mpin || !address || !aadhaarNumber  || !aadhaarFront || !aadhaarBack || !shopPhoto) {
       return res.status(400).json({ message: "All fields are  required",success:false });
     }
+  const capitalizeFirstLetter = (name) => {
+    return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+  };
 
+  const formattedFullName = capitalizeFirstLetter(fullName);
     const userIdRegex = /^[a-zA-Z0-9]{6,}$/; // Alphanumeric and at least 6 characters
     if (!userIdRegex.test(userId)) {
       return res.status(400).json({ message: "userId must be alphanumeric and at least 6 characters long",success:false });
@@ -246,7 +253,7 @@ exports.adminAddUser = async (req, res) => {
     if(isValidAadhaar){
       return res.status(400).json({ message: "Aadhaar number already exists",success:false });
     }
-    const newUser = new User({ fullName,userId,mpin,address,image });
+    const newUser = new User({ fullName:formattedFullName,userId,mpin,address,image });
     await newUser.save();
 
     if(!newUser){
@@ -291,9 +298,9 @@ exports.getAllUsers = async (req, res) => {
       const page = parseInt(req.query.page) || 1;  
       const limit = parseInt(req.query.limit) || 10; 
       const searchTitle = req.query.searchTitle || '';
-      const sort = req.query.sort || 'createdAt';
+      const sort = req.query.sort 
       const sortOrder =  parseInt(req.query.sortOrder, 10) || 1;
-
+     console.log('sort',sort)
       const skip = (page - 1) * limit;
 
       const query = [];
@@ -311,14 +318,13 @@ exports.getAllUsers = async (req, res) => {
         });
       }
       const sortStage = {};
-      if(sort === 'createdAt'){
-        sortStage.createdAt = sortOrder 
-      }
       if(sort === 'fullName'){
+        console.log('run')
         sortStage.fullName = sortOrder 
       }
  
       if (Object.keys(sortStage).length) {
+        console.log(sortStage)
         query.push({ $sort: sortStage });
       }
       const users = await User.aggregate(query)
