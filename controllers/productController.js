@@ -2,6 +2,7 @@ const Product = require("../models/productModel");
 const mongoose = require("mongoose");
 const User = require("../models/userModel");
 const ProductReview = require("../models/productReviewModel");
+const { categories } = require("../constants/categories");
  
 //Add product
 const addProduct = async (req, res) => {
@@ -514,6 +515,36 @@ const deleteProduct = async (req, res) => {
   }
 };
  
+
+ 
+// Function to get all categories or a specific category by name
+const getCategories = (req, res) => {
+  try{
+    const categoryName = req.query.name;
+  
+    if (!categoryName) {
+      return res.status(200).json({ message: "Categories fetched successfully", success: true, data: categories });
+    }
+    const category = categories.find(
+      (cat) => cat.category.toLowerCase() === categoryName.toLowerCase()
+    );
+    
+    if (!category) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Category not found" });
+    }
+   
+    return res.status(200).json({ success: true, data: category });
+  }
+  catch (error) {
+    console.error("Error deleting product:", error);
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+  };
+   
+ 
+ 
 module.exports = {
   addProduct,
   getProducts,
@@ -521,5 +552,6 @@ module.exports = {
   updateProduct,
   deleteProduct,
   getAdminProducts,
-  getAdminProductById
+  getAdminProductById,
+  getCategories
 };
