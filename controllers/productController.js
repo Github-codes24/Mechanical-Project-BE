@@ -1,7 +1,8 @@
 const Product = require("../models/productModel");
 const mongoose = require("mongoose");
-const User = require("../models/userModel")
+const User = require("../models/userModel");
  
+//Add product
 const addProduct = async (req, res) => {
   try {
     const {
@@ -12,40 +13,63 @@ const addProduct = async (req, res) => {
       description,
       discount,
       points,
+      model,
       deliveryCharge,
+      totalAmountWithTax,
+      totalAmountWithOutTax,
     } = req.body;
  
-    let imageUrl = [];
-    if (req.files && req.files.image) {
-      imageUrl = req.files.image.map((file) => file.path);
-    }
-    let videoUrl = [];
-    if (req.files && req.files.video) {
-      videoUrl = req.files.video.map((file) => file.path);
-    }
- 
-    if (!name || !price || !category) {
+    // Validate required fields
+    if (
+      !name ||
+      !price ||
+      !tax ||
+      !category ||
+      !deliveryCharge ||
+      !totalAmountWithTax ||
+      !totalAmountWithOutTax ||
+      !description ||
+      !discount
+    ) {
       return res
         .status(400)
         .json({ success: false, message: "Missing required fields" });
     }
  
-    const priceNumber = parseFloat(price);
-    const taxNumber = parseFloat(tax);
-    const discountNumber = parseFloat(discount);
-    const pointsNumber = parseFloat(points);
+    // Handle image upload
+    let imageUrl = [];
+    if (req.files && req.files.image) {
+      imageUrl = req.files.image.map((file) => file.path);
+    }
+ 
+    if (imageUrl.length === 0) {
+      return res
+        .status(400)
+        .json({ success: false, message: "At least one image is required" });
+    }
+ 
+    // Convert values to numbers safely
+    const priceNumber = parseFloat(price) || 0;
+    const taxNumber = parseFloat(tax) || 0;
+    const discountNumber = parseFloat(discount) || 0;
+    const pointsNumber = parseFloat(points) || 0;
+    const deliveryChargeNumber = parseFloat(deliveryCharge) || 0;
+    const totalAmountWithTaxNumber = parseFloat(totalAmountWithTax) || 0;
+    const totalAmountWithOutTaxNumber = parseFloat(totalAmountWithOutTax) || 0;
  
     const product = new Product({
       name,
       price: priceNumber,
-      tax: taxNumber ? taxNumber : 0,
+      tax: taxNumber,
       category,
+      model: model || "",
+      totalAmountWithOutTax: totalAmountWithOutTaxNumber,
+      totalAmountWithTax: totalAmountWithTaxNumber,
+      deliveryCharge: deliveryChargeNumber,
       description,
-      image: imageUrl.length > 0 ? imageUrl : [],
-      video: videoUrl.length > 0 ? videoUrl : [],
-      discount: discountNumber ? discountNumber : 0,
-      points: pointsNumber ? pointsNumber : 0,
-      deliveryCharge: deliveryCharge ? parseFloat(deliveryCharge) : 0,
+      image: imageUrl,
+      discount: discountNumber,
+      points: pointsNumber,
     });
  
     await product.save();
@@ -57,154 +81,6 @@ const addProduct = async (req, res) => {
     });
   } catch (error) {
     console.error("Error adding product:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
-  }
-};
- 
- 
-// Get all products
-const getProducts = async (req, res) => {
-  try {
-    const { userId } = req.params;
-    const { category, sort, searchTitle, limit = 10, page = 1 } = req.query;
-    const currentPage = parseInt(page);
-
-    if (userId) {
-      if (!mongoose.Types.ObjectId.isValid(userId)) {
-        return res.status(400).json({ success: false, message: "Invalid userId format" });
-      }
-
-      const user = await User.findById(userId);
-      if (!user) {
-        return res.status(404).json({ success: false, message: "User not found" });
-      }
-    }
-
-    const query = [];
-
-    // Match category filter
-    if (category) {
-      query.push({ $match: { category } });
-    }
-
-    // Search filter
-    if (searchTitle) {
-      query.push({
-        $match: {
-          $or: [
-            { name: { $regex: searchTitle, $options: "i" } },
-            { category: { $regex: searchTitle, $options: "i" } }
-          ]
-        }
-      });
-    }
-
-    // Add ratings directly in the aggregation
-    query.push(
-      {
-        $lookup: {
-          from: "productreviews",
-          localField: "_id",
-          foreignField: "productId",
-          as: "reviews"
-        }
-      },
-      {
-        $addFields: {
-          averageRating: {
-            $cond: {
-              if: { $gt: [{ $size: "$reviews" }, 0] },
-              then: { $avg: "$reviews.rating" },
-              else: 0
-            }
-          }
-        }
-      }
-    );
-
-    // Sorting logic
-    const sortStage = {};
-    if (sort === "lowprice") {
-      sortStage.price = 1;
-    } else if (sort === "highprice") {
-      sortStage.price = -1;
-    } else if (sort === "toprated") {
-      sortStage.averageRating = -1;
-    } else if (sort === "bestoffer") {
-      sortStage.discount = -1;
-    }
-
-    if (Object.keys(sortStage).length) {
-      query.push({ $sort: sortStage });
-    }
-
-    // Pagination
-    query.push(
-      { $skip: (currentPage - 1) * parseInt(limit) },
-      { $limit: parseInt(limit) }
-    );
-
-    query.push({
-      $project: {
-        _id: 1,
-        name: 1,
-        price: 1,
-        description: 1,
-        image: 1,
-        discount: 1,
-        points: 1,
-      }
-    })
-
-    // Fetch products using aggregation
-    const products = await Product.aggregate(query);
-
-    // Get total product count
-    const totalProducts = await Product.countDocuments(category ? { category } : {});
-    const totalPages = Math.ceil(totalProducts / parseInt(limit));
-
-    return res.status(200).json({
-      success: true,
-      data: products,
-      currentPage,
-      totalProducts,
-      totalPages,
-      hasNextPage: currentPage < totalPages,
-      hasPrevPage: currentPage > 1,
-    });
-  } catch (error) {
-    console.error("Error fetching products:", error);
-    return res.status(500).json({ success: false, message: "Internal server error" });
-  }
-};
-
- 
-// Get product by ID
-const getProductById = async (req, res) => {
-  try {
-    const { id } = req.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid Product ID" });
-    }
-
-    const query = {}
-
-    query.push({
-      $addFields : {discountedPrice : {}}
-    })
- 
-    const product = await Product.findById(id);
-    if (!product) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Product not found" });
-    }
- 
-    res.status(200).json({ success: true, data: product });
-  } catch (error) {
-    console.error("Error fetching product:", error);
     res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
@@ -225,31 +101,45 @@ const updateProduct = async (req, res) => {
       price,
       tax,
       category,
+      model,
       description,
       discount,
       points,
       deliveryCharge,
     } = req.body;
  
-    const priceNumber = isNaN(parseFloat(price)) ? 0 : parseFloat(price);
-    const taxNumber = isNaN(parseFloat(tax)) ? 0 : parseFloat(tax);
-    const discountNumber = isNaN(parseFloat(discount))
-      ? 0
-      : parseFloat(discount);
-    const pointsNumber = isNaN(parseFloat(points)) ? 0 : parseFloat(points);
-    const deliveryChargeNumber = isNaN(parseFloat(deliveryCharge))
-      ? 0
-      : parseFloat(deliveryCharge);
+    // Convert to numbers safely
+    const priceNumber = parseFloat(price) || 0;
+    const taxNumber = parseFloat(tax) || 0;
+    const discountNumber = parseFloat(discount) || 0;
+    const pointsNumber = parseFloat(points) || 0;
+    const deliveryChargeNumber = parseFloat(deliveryCharge) || 0;
  
     // Handle file uploads
     let imageUrl = req.body.image || [];
+ 
     if (req.files?.image) {
-      imageUrl = req.files.image.map((file) => file.path);
+      const uploadedImages = req.files.image.map((file) => file.path);
+      imageUrl = [...imageUrl, ...uploadedImages];
+    }
+    if (imageUrl.length === 0) {
+      return res
+        .status(400)
+        .json({ success: false, message: "At least one image is required" });
     }
  
-    let videoUrl = req.body.video || [];
-    if (req.files?.video) {
-      videoUrl = req.files.video.map((file) => file.path);
+    // Ensure required fields are not missing
+    if (
+      !name ||
+      !category ||
+      !description ||
+      !imageUrl.length ||
+      !price ||
+      !tax
+    ) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Missing required fields" });
     }
  
     const updatedProduct = await Product.findByIdAndUpdate(
@@ -259,9 +149,9 @@ const updateProduct = async (req, res) => {
         price: priceNumber,
         tax: taxNumber,
         category,
+        model,
         description,
         image: imageUrl,
-        video: videoUrl,
         discount: discountNumber,
         points: pointsNumber,
         deliveryCharge: deliveryChargeNumber,
@@ -286,6 +176,236 @@ const updateProduct = async (req, res) => {
   }
 };
  
+// User get all products
+const getProducts = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { category, sort, searchTitle, limit = 10, page = 1 } = req.query;
+    const currentPage = parseInt(page) || 1;
+    const pageSize = parseInt(limit) || 10;
+ 
+    if (userId) {
+      if (!mongoose.Types.ObjectId.isValid(userId)) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Invalid userId format" });
+      }
+ 
+      const user = await User.findById(userId);
+      if (!user) {
+        return res
+          .status(404)
+          .json({ success: false, message: "User not found" });
+      }
+    }
+ 
+    const query = [];
+ 
+    // Filter by category
+    if (category) {
+      query.push({ $match: { category } });
+    }
+    // Search by product name or category
+   if (searchTitle) {
+      query.push({
+        $match: {
+          $or: [
+            { name: { $regex: searchTitle, $options: "i" } },
+            { category: { $regex: searchTitle, $options: "i" } },
+          ],
+        },
+      });
+    }
+ 
+    //Lookup to join with product reviews
+    query.push(
+      {
+        $lookup: {
+          from: "productreviews",
+          localField: "_id",
+          foreignField: "productId",
+          as: "reviews",
+        },
+      },
+      {
+        $addFields: {
+          averageRating: { $ifNull: [{ $avg: "$reviews.rating" }, 0] },
+          reviewCount: { $size: "$reviews" },
+        },
+      }
+    );
+ 
+    // Sorting logic
+    const sortStage = {};
+    if (sort === "lowprice") {
+      sortStage.price = 1;
+    } else if (sort === "highprice") {
+      sortStage.price = -1;
+    } else if (sort === "toprated") {
+      sortStage.averageRating = -1;
+    } else if (sort === "bestoffer") {
+      sortStage.discount = -1;
+    }
+ 
+    if (Object.keys(sortStage).length) {
+      query.push({ $sort: sortStage });
+    }
+ 
+    // Pagination
+    query.push({ $skip: (currentPage - 1) * pageSize }, { $limit: pageSize });
+ 
+    // Select only required fields
+    query.push({
+      $project: {
+        _id: 1,
+        name: 1,
+        price: 1,
+        description: 1,
+        image: 1,
+        discount: 1,
+        points: 1,
+        averageRating: 1,
+        reviewCount: 1,
+      },
+    });
+ 
+    // Fetch products using aggregation
+    const products = await Product.aggregate(query);
+ 
+    // Get total product count
+    const countQuery = category ? { category } : {};
+    const totalProducts = await Product.countDocuments(countQuery);
+    const totalPages = Math.ceil(totalProducts / pageSize);
+ 
+    return res.status(200).json({
+      success: true,
+      data: products,
+      currentPage,
+      totalProducts,
+      totalPages,
+      hasNextPage: currentPage < totalPages,
+      hasPrevPage: currentPage > 1,
+    });
+  } catch (error) {
+    console.error("Error fetching products:", error);
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
+ 
+//get product by ID
+const getProductById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid Product ID" });
+    }
+ 
+    const query = [
+      { $match: { _id: new mongoose.Types.ObjectId(id) } },
+      {
+        $addFields: {
+          discountedPrice: {
+            $subtract: [
+              "$price",
+              { $multiply: ["$price", { $divide: ["$discount", 100] }] },
+            ],
+          },
+        },
+      },
+    ];
+ 
+    const product = await Product.aggregate(query);
+ 
+    if (!product.length) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Product not found" });
+    }
+ 
+    res.status(200).json({ success: true, data: product[0] });
+  } catch (error) {
+    console.error("Error fetching product:", error);
+    res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+ 
+// admin getAllProducts
+const getAdminProducts = async (req, res) => {
+  try {
+    const { searchTitle, limit = 10, page = 1 } = req.query;
+    const currentPage = parseInt(page) || 1;
+    const pageSize = parseInt(limit) || 10;
+    const sort = req.query.sort || "createdAt";
+    const sortOrder = parseInt(req.query.sortOrder, 10) || 1;
+ 
+    // Initialize aggregation pipeline
+    const query = [];
+    // Filter by search title
+    if (searchTitle) {
+      query.push({
+        $match: {
+          $or: [
+            { name: { $regex: searchTitle, $options: "i" } },
+            { category: { $regex: searchTitle, $options: "i" } },
+          ],
+        },
+      });
+    }
+ 
+    // Sorting logic
+    if (sort === "category") query.push({ $sort: { category: sortOrder } });
+    if (sort === "price") query.push({ $sort: { price: sortOrder } });
+    if (sort === "name") query.push({ $sort: { name: sortOrder } });
+ 
+    // Select only the required fields for admin
+    query.push({
+      $project: {
+        _id: 1,
+        name: 1,
+        description: 1,
+        price: 1,
+        tax: 1,
+        category: 1,
+      },
+    });
+ 
+    // Pagination
+    query.push({ $skip: (currentPage - 1) * pageSize });
+    query.push({ $limit: pageSize });
+ 
+    // Fetch products
+    const products = await Product.aggregate(query);
+ 
+    // Count total products (with same search criteria)
+    const countQuery = searchTitle
+      ? {
+          $or: [
+            { name: { $regex: searchTitle, $options: "i" } },
+            { category: { $regex: searchTitle, $options: "i" } },
+          ],
+        }
+      : {};
+    const totalProducts = await Product.countDocuments(countQuery);
+    const totalPages = Math.ceil(totalProducts / pageSize);
+ 
+    res.status(200).json({
+      success: true,
+      data: products,
+      currentPage,
+      totalProducts,
+      totalPages,
+      hasNextPage: currentPage < totalPages,
+      hasPrevPage: currentPage > 1,
+    });
+  } catch (error) {
+    console.error("Error fetching admin products:", error);
+    res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
 // Delete product
 const deleteProduct = async (req, res) => {
   try {
@@ -312,80 +432,11 @@ const deleteProduct = async (req, res) => {
   }
 };
  
-// admin getAllProducts
-const getAdminProducts = async (req, res) => {
-  try {
-    const { searchTitle, limit = 10, page = 1 } = req.query;
-    const currentPage = parseInt(page) || 1;
-    const pageSize = parseInt(limit) || 10;
-    const sort = req.query.sort || "createdAt";
-    const sortOrder = parseInt(req.query.sortOrder, 10) || 1;
- 
- 
-    // Initialize aggregation pipeline
-    const query = [];
- 
-    // Search by product name (case-insensitive)
-    if (searchTitle) {
-      query.push({
-        $match: {
-          name: { $regex: searchTitle, $options: "i" },
-          category: { $regex: searchTitle, $options: "i" },
-        },
-      });
-    }
- 
-    if(sort === "category"){
-      query.push({ $sort: { category: sortOrder } });
-    }
-    if(sort === "price"){
-      query.push({ $sort: { price: sortOrder } });
-    }
-      if(sort === "name"){
-      query.push({ $sort: { name: sortOrder } });
-      }
-    // Select only the required fields for admin
-    query.push({
-      $project: {
-        _id: 1,
-        name: 1,
-        description: 1,
-        price: 1,
-        tax: 1,
-        category:1,
-      },
-    });
- 
-    // Pagination
-    query.push({ $skip: (currentPage - 1) * pageSize });
-    query.push({ $limit: pageSize });
- 
-    // Fetch products
-    const products = await Product.aggregate(query)
- 
-    // Count total products for pagination
-    const totalProducts = await Product.countDocuments({});
-    const totalPages = Math.ceil(totalProducts / pageSize);
- 
-    res.status(200).json({
-      success: true,
-      data: products,
-      currentPage,
-      totalProducts,
-      totalPages,
-      hasNextPage: currentPage < totalPages,
-      hasPrevPage: currentPage > 1,
-    });
-  } catch (error) {
-    console.error("Error fetching admin products:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
-  }
-};
 module.exports = {
   addProduct,
   getProducts,
   getProductById,
   updateProduct,
   deleteProduct,
-  getAdminProducts
+  getAdminProducts,
 };

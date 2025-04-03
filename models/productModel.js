@@ -17,6 +17,10 @@ const productSchema = new mongoose.Schema(
       required: true,
       min: 0,
       default: 0,
+    
+    },
+    model: {
+      type: String,
     },
     category: {
       type: String,
@@ -26,6 +30,7 @@ const productSchema = new mongoose.Schema(
       type: String,
       trim: true,
       default: "",
+      requied: true,
     },
     image: {
       type: [
@@ -35,26 +40,29 @@ const productSchema = new mongoose.Schema(
       ],
       default: [],
     },
-    video: {
-      type: [
-        {
-          type: String,
-        },
-      ],
-      default: [],
-    },
- 
     discount: {
       type: Number,
       default: 0,
+      required: true,
+    },
+    totalAmountWithTax: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    totalAmountWithOutTax: {
+      type: Number,
+      required: true,
+      min: 0,
     },
     deliveryCharge: {
       type: Number,
-      default: 0,
+      required: true,
+      min: 0,
     },
+ 
     points: {
       type: Number,
-      required: true,
       min: 0,
       default: 0,
     },

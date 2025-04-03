@@ -14,10 +14,12 @@ const { adminPrivacyPolicyRouter, userPrivacyPolicyRouter ,} = require('./router
 const cartRouter = require('./routers/cartRouter');
 const { userTermsAndConditionsRouter, adminTermsAndConditionsRouter } = require('./routers/termsAndConditionsRouter');
 const { userReferAndEarnPolicyRouter, adminReferAndEarnPolicyRouter } = require('./routers/referAndEarnPolicyRouter');
-const userOrderRouter = require('./routers/orderRouter');
+ 
 const { adminRedeemedRouter, referralRouter } = require('./routers/referralRouter');
 const supplierRouter = require('./routers/supplierRouter');
 const paymentRouter = require('./routers/paymentRouter');
+const { adminOrderRouter, userOrderRouter } = require('./routers/orderRouter');
+const refferalPointsRouter = require('./routers/refferalRouter');
  
 require('dotenv').config();
 require("./utils/cleanup")
@@ -74,9 +76,8 @@ app.use('/api/admin/termsAndConditions',adminTermsAndConditionsRouter)
 app.use('/api/admin/referAndEarnPolicy', adminReferAndEarnPolicyRouter)
 app.use('/api/admin/referAndEarn', adminRedeemedRouter)
 app.use('/api/admin/supplier', supplierRouter)
-
-
-
+app.use('/api/admin/order', adminOrderRouter)
+app.use('/api/admin/refferalPoints', refferalPointsRouter)
 
 
 
