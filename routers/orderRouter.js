@@ -5,10 +5,10 @@ const adminOrderRouter = express.Router();
  
 userOrderRouter.post("/createOrder", createOrder);
 userOrderRouter.get("/orderHistory/:userId", orderHistory);
-userOrderRouter.post('confirmOrder',confirmOrder)
+userOrderRouter.post('/confirmOrder',confirmOrder)
 adminOrderRouter.post("/addOrder", addOrder);
 adminOrderRouter.put("/editOrder", editOrder);
-adminOrderRouter.put("/getAllOrders",getAllOrders);
+adminOrderRouter.get("/getAllOrders",getAllOrders);
 
  
 module.exports = {userOrderRouter,adminOrderRouter};
