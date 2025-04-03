@@ -89,6 +89,13 @@ const addProduct = async (req, res) => {
 const updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
+
+    if(!id){
+      return res.status(400).json({
+        message:'id is required',
+        success:false,
+      })
+    }
  
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res
@@ -106,15 +113,10 @@ const updateProduct = async (req, res) => {
       discount,
       points,
       deliveryCharge,
+      existingImages,
     } = req.body;
  
-    // Convert to numbers safely
-    const priceNumber = parseFloat(price) || 0;
-    const taxNumber = parseFloat(tax) || 0;
-    const discountNumber = parseFloat(discount) || 0;
-    const pointsNumber = parseFloat(points) || 0;
-    const deliveryChargeNumber = parseFloat(deliveryCharge) || 0;
- 
+    
     // Handle file uploads
     let imageUrl = req.body.image || [];
  
@@ -122,43 +124,47 @@ const updateProduct = async (req, res) => {
       const uploadedImages = req.files.image.map((file) => file.path);
       imageUrl = [...imageUrl, ...uploadedImages];
     }
-    if (imageUrl.length === 0) {
+     
+    if (!Array.isArray(existingImages)) {
       return res
-        .status(400)
-        .json({ success: false, message: "At least one image is required" });
+      .status(400)
+      .json({ success: false, message: "Existing images must be an array" });
     }
  
-    // Ensure required fields are not missing
-    if (
-      !name ||
-      !category ||
-      !description ||
-      !imageUrl.length ||
-      !price ||
-      !tax
-    ) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Missing required fields" });
+    const product = await Product.findById(id)
+
+    if(!product){
+      return res.status(400).json({
+        message:'product not found',
+        success:false
+      })
     }
+
+    if(name) product.name = name
+
+    if(price) product.price = parseInt(price)
+
+    if(tax) product.tax = parseFloat(tax)  
+    
+    if(category) product.category = category
+    
+    if(model) product.model = model
+
+    if(description) product.description=description
  
-    const updatedProduct = await Product.findByIdAndUpdate(
-      id,
-      {
-        name,
-        price: priceNumber,
-        tax: taxNumber,
-        category,
-        model,
-        description,
-        image: imageUrl,
-        discount: discountNumber,
-        points: pointsNumber,
-        deliveryCharge: deliveryChargeNumber,
-      },
-      { new: true }
-    );
- 
+    if(discount) product.discount = parseFloat(discount)
+
+    if(points) product.points = points
+    
+    if(deliveryCharge) product.deliveryCharge=deliveryCharge
+
+    if(imageUrl.length>0){
+      existingImages=[...existingImages,...imageUrl]
+    }
+
+    product.image=existingImages
+
+    const updatedProduct = await product.save()
     if (!updatedProduct) {
       return res
         .status(404)
