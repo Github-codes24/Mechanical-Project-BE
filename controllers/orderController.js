@@ -5,6 +5,7 @@ const { default: mongoose } = require("mongoose");
 const User = require("../models/userModel");
 const dummyOrder = require("../models/dummyOrder");
  
+ 
 const createOrder = async (req, res) => {
   try {
     const { userId, products, deliveryDetails } = req.body;
@@ -152,22 +153,23 @@ const confirmOrder = async (req, res) => {
       });
     }
 
-    const dummyOrder = await dummyOrder.findById(dummyOrderId)
+    const newdummyOrder = await dummyOrder.findById(dummyOrderId)
 
-    if(!dummyOrder){
+    if(!newdummyOrder){
       return res.status(400).json({
         message:'dummyOrder not found',
         success:false
       })
     }
-
+   const conuntOrder = await Order.countDocuments()
     const newOrder = new Order({
-      userId: dummyOrder.userId,
-      products: dummyOrder.products,
-      deliveryDetails: dummyOrder.deliveryDetails,
-      totalProductsAmount: dummyOrder.totalProductsAmount,
-      deliveryCharge: dummyOrder.deliveryCharge,
-      totalAmount: dummyOrder.totalPayableAmout,
+      userId: newdummyOrder.userId,
+      orderId:`ORD-MH${conuntOrder+1}`,
+      products: newdummyOrder.products,
+      deliveryDetails: newdummyOrder.deliveryDetails,
+      totalProductsAmount: newdummyOrder.totalProductsAmount,
+      deliveryCharge: newdummyOrder.deliveryCharge,
+      totalAmount: newdummyOrder.totalPayableAmout,
       status: "Pending", // Set the initial status of the order
     });
 
@@ -175,7 +177,7 @@ const confirmOrder = async (req, res) => {
     const savedOrder = await newOrder.save();
 
     // Delete the dummy order after confirmation
-    await dummyOrder.deleteOne();
+    await newdummyOrder.deleteOne();
 
     res.status(201).json({
       message: "Order confirmed successfully",
@@ -532,16 +534,56 @@ const getAllOrders = async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
     const skip = (page - 1) * limit;
-    
-    // Get total count for pagination metadata
-    const totalOrders = await Order.countDocuments();
-    
-    // Fetch paginated orders sorted by latest
-    const orders = await Order.find()
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-    
+    const searchTitle = req.query.searchTitle || '';
+
+    // Search query
+    const matchStage = {};
+    if (searchTitle) {
+      matchStage.$or = [
+        { "deliveryDetails.name": { $regex: searchTitle, $options: "i" } },
+        { "deliveryDetails.email": { $regex: searchTitle, $options: "i" } },
+        { "deliveryDetails.phone": { $regex: searchTitle, $options: "i" } },
+      ];
+    }
+
+    // Count total orders (before pagination)
+    const totalOrders = await Order.countDocuments(matchStage);
+
+    // Aggregation pipeline
+    const query = [
+      { $match: matchStage },
+      {
+        $lookup: {
+          from: "users",
+          localField: "userId",
+          foreignField: "_id",
+          as: "userDetails",
+        },
+      },
+      {
+        $addFields: {
+          isBlock: {
+            $cond: {
+              if: { $gt: [{ $size: "$userDetails" }, 0] },
+              then: { $arrayElemAt: ["$userDetails.isBlock", 0] },
+              else: false, // Default to false if user not found
+            },
+          },
+        },
+      },
+      {
+        $project: {
+          userDetails: 0, // Remove userDetails array
+        },
+      },
+      { $sort: { createdAt: -1 } },
+      { $skip: skip },
+      { $limit: limit },
+    ];
+
+    // Execute aggregation
+    const orders = await Order.aggregate(query);
+
     res.status(200).json({
       message: "Orders retrieved successfully",
       success: true,
@@ -550,16 +592,16 @@ const getAllOrders = async (req, res) => {
         totalOrders,
         totalPages: Math.ceil(totalOrders / limit),
         currentPage: page,
-        limit
-      }
+        limit,
+      },
     });
   } catch (error) {
     res.status(500).json({
       message: "Internal server error",
       error: error.message,
       success: false,
-    });
-  }
+    });
+  }
 };
 
 module.exports = {

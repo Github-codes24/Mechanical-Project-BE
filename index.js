@@ -76,7 +76,7 @@ app.use('/api/admin/termsAndConditions',adminTermsAndConditionsRouter)
 app.use('/api/admin/referAndEarnPolicy', adminReferAndEarnPolicyRouter)
 app.use('/api/admin/referAndEarn', adminRedeemedRouter)
 app.use('/api/admin/supplier', supplierRouter)
-app.use('/api/admin/order', adminOrderRouter)
+app.use('/api/admin/orders', adminOrderRouter)
 app.use('/api/admin/refferalPoints', refferalPointsRouter)
 
 

@@ -1,6 +1,7 @@
 const Product = require("../models/productModel");
 const mongoose = require("mongoose");
 const User = require("../models/userModel");
+const ProductReview = require("../models/productReviewModel");
  
 //Add product
 const addProduct = async (req, res) => {
@@ -62,7 +63,7 @@ const addProduct = async (req, res) => {
       price: priceNumber,
       tax: taxNumber,
       category,
-      model: model || "",
+      model: model  ,
       totalAmountWithOutTax: totalAmountWithOutTaxNumber,
       totalAmountWithTax: totalAmountWithTaxNumber,
       deliveryCharge: deliveryChargeNumber,
@@ -113,9 +114,10 @@ const updateProduct = async (req, res) => {
       discount,
       points,
       deliveryCharge,
-      existingImages,
+     
     } = req.body;
- 
+  
+    let  existingImages = req.body.existingImages
     
     // Handle file uploads
     let imageUrl = req.body.image || [];
@@ -125,12 +127,30 @@ const updateProduct = async (req, res) => {
       imageUrl = [...imageUrl, ...uploadedImages];
     }
      
+   if(imageUrl.length>0){
+    if(!existingImages){
+      return res.status(400).json({
+        message:'existingImages is required',
+        success:false
+      })
+    }
+    existingImages = JSON.parse(existingImages)
+
     if (!Array.isArray(existingImages)) {
       return res
       .status(400)
       .json({ success: false, message: "Existing images must be an array" });
     }
- 
+   }
+
+  if(existingImages && imageUrl.length<=0){
+    existingImages = JSON.parse(existingImages)
+    if (!Array.isArray(existingImages)) {
+      return res
+      .status(400)
+      .json({ success: false, message: "Existing images must be an array" });
+    }
+  }
     const product = await Product.findById(id)
 
     if(!product){
@@ -160,9 +180,12 @@ const updateProduct = async (req, res) => {
 
     if(imageUrl.length>0){
       existingImages=[...existingImages,...imageUrl]
+      product.image=existingImages
     }
 
-    product.image=existingImages
+    if(existingImages && imageUrl.length<=0) product.image=existingImages
+
+    
 
     const updatedProduct = await product.save()
     if (!updatedProduct) {
@@ -323,6 +346,20 @@ const getProductById = async (req, res) => {
         },
       },
     ];
+
+    query.push({
+      $project: {
+        _id: 1,
+        name: 1,
+        price: 1,
+        description: 1,
+        image: 1,
+        discount: 1,
+        points: 1,
+        averageRating: 1,
+        reviewCount: 1,
+      },
+    });
  
     const product = await Product.aggregate(query);
  
@@ -345,8 +382,7 @@ const getAdminProducts = async (req, res) => {
     const { searchTitle, limit = 10, page = 1 } = req.query;
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
-    const sort = req.query.sort || "createdAt";
-    const sortOrder = parseInt(req.query.sortOrder, 10) || 1;
+    
  
     // Initialize aggregation pipeline
     const query = [];
@@ -362,10 +398,7 @@ const getAdminProducts = async (req, res) => {
       });
     }
  
-    // Sorting logic
-    if (sort === "category") query.push({ $sort: { category: sortOrder } });
-    if (sort === "price") query.push({ $sort: { price: sortOrder } });
-    if (sort === "name") query.push({ $sort: { name: sortOrder } });
+   
  
     // Select only the required fields for admin
     query.push({
@@ -376,6 +409,9 @@ const getAdminProducts = async (req, res) => {
         price: 1,
         tax: 1,
         category: 1,
+        deliveryCharge:1,
+        image:1,
+        points:1
       },
     });
  
@@ -412,16 +448,56 @@ const getAdminProducts = async (req, res) => {
     res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
-// Delete product
-const deleteProduct = async (req, res) => {
+
+const getAdminProductById = async (req, res) => {
   try {
     const { id } = req.params;
+
+    if(!id){
+      return res.status(400).json({
+        message:'id is required',
+        success:false
+      })
+    }
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res
         .status(400)
         .json({ success: false, message: "Invalid Product ID" });
     }
  
+    const product = await Product.findById(id);
+ 
+    if (!product) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Product not found" });
+    }
+ 
+    res.status(200).json({ success: true, data: product,message:'product fetch successfull'});
+  } catch (error) {
+    console.error("Error fetching product:", error);
+    res.status(500).json({ success: false,error:error.message, message: "Internal server error" });
+  }
+};
+// Delete product
+const deleteProduct = async (req, res) => {
+  try {
+
+
+    const { id } = req.params;
+
+    if(!id){
+      return res.status(400).json({
+        message:'id is required',
+        success:false
+      })
+    }
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid Product ID" });
+    }
+    const deletedReviews = await ProductReview.deleteMany({ productId: id });
     const deletedProduct = await Product.findByIdAndDelete(id);
     if (!deletedProduct) {
       return res
@@ -429,12 +505,12 @@ const deleteProduct = async (req, res) => {
         .json({ success: false, message: "Product not found" });
     }
  
-    res
+    return res
       .status(200)
       .json({ success: true, message: "Product deleted successfully" });
   } catch (error) {
     console.error("Error deleting product:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
  
@@ -445,4 +521,5 @@ module.exports = {
   updateProduct,
   deleteProduct,
   getAdminProducts,
+  getAdminProductById
 };
