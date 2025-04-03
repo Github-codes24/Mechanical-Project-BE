@@ -9,7 +9,7 @@ const userSchema = new mongoose.Schema({
     phone: { type: String,  default: null},
     email: { type: String,  default: null },
     bio: { type: String, default: null },
-    image: { type: String, default: null }  ,
+    image: { type: String, default: null },
     isBlock:{type:Boolean,default:false}
 }, { timestamps: true });
  

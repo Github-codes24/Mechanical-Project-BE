@@ -1,36 +1,40 @@
 const mongoose = require("mongoose");
 const Referral = require("../models/referralModel");
+const RefferalPoints = require("../models/refferalpointsModel")
+const { findOne } = require("../models/productModel");
  
-// Get Total Rewards and Referral History
-const getTotalRewardsAndHistory = async (req, res) => {
+// Get Redeem Status
+const getRedeemStatus = async (req, res) => {
     try {
         const { userId } = req.params;
+ 
+        // Validate ObjectId
         if (!mongoose.Types.ObjectId.isValid(userId)) {
             return res.status(400).json({ message: "Invalid User ID", success: false });
         }
  
+        // Fetch referral data and include redeemHistory
         const referral = await Referral.findOne({ userId })
-            .select("referralCode history redeemHistory")
+            .select("earnings redeemHistory")
             .lean();
  
         if (!referral) {
             return res.status(404).json({ message: "Referral record not found", success: false });
         }
  
-        // Ensure history and redeemHistory are arrays to avoid TypeError
-        const history = referral.history || [];
-        const redeemHistory = referral.redeemHistory || [];
- 
-        referral.totalReward = history.reduce((sum, entry) => sum + entry.points, 0) -
-            redeemHistory.reduce((sum, entry) => sum + (entry.status === "Successful" ? entry.points : 0), 0);
+        // Ensure earnings object exists to prevent undefined property access
+        const earnings = referral.earnings || { totalPoints: 0, redeemPoints: 0 };
  
         return res.status(200).json({
-            message: "Total reward and referral history retrieved successfully",
-            data: referral,
+            message: "Redeem Status retrieved successfully",
+            data: {
+                totalPoints: earnings.totalPoints,
+                redeemHistory: referral.redeemHistory || [], // Ensure it's an array
+            },
             success: true,
         });
     } catch (error) {
-        console.error("Error fetching total rewards and referral history:", error);
+        console.error("Error fetching redeem status and referral history:", error);
         return res.status(500).json({ message: "Internal server error", success: false });
     }
 };
@@ -51,15 +55,20 @@ const redeemReferralReward = async (req, res) => {
             return res.status(400).json({ message: "Minimum redeemable amount is 100 points", success: false });
         }
  
-        // Fetch referral data
-        const referral = await Referral.findById(referralId);
+        // Fetch referral data with user details
+        const referral = await Referral.findById(referralId).populate("userId", "isBlock").lean();
         if (!referral) {
             return res.status(404).json({ message: "Referral not found", success: false });
         }
  
-        // Calculate total redeemable points
-        const totalReward = (referral.history || []).reduce((sum, entry) => sum + entry.points, 0) -
-            (referral.redeemHistory || []).reduce((sum, entry) => sum + (entry.status === "Successful" ? entry.points : 0), 0);
+        // Check if user is blocked
+        if (referral.userId?.isBlock) {
+            return res.status(403).json({ message: "User is blocked from redeeming rewards", success: false });
+        }
+ 
+        // Ensure earnings exist
+        const earnings = referral.earnings || { totalPoints: 0, redeemPoints: 0 };
+        const totalReward = earnings.totalPoints - earnings.redeemPoints;
  
         // Check if user has enough points to redeem
         if (totalReward < reward) {
@@ -73,32 +82,25 @@ const redeemReferralReward = async (req, res) => {
  
         // Prepare payment details
         const paymentDetails = {};
-        if (bankIfscCode) paymentDetails.bankIfscCode = bankIfscCode;
-        if (accountNumber) paymentDetails.accountNumber = accountNumber;
-        if (upiId) paymentDetails.upiId = upiId;
+        if (bankIfscCode) paymentDetails.bankDetails = { ifscCode: bankIfscCode, accountNumber };
+        if (upiId) paymentDetails.upiDetails = { upiId };
         if (cardNumber && cardHolderName && expiryDate && cvv) {
-            paymentDetails.cardNumber = cardNumber;
-            paymentDetails.cardHolderName = cardHolderName;
-            paymentDetails.expiryDate = expiryDate;
-            paymentDetails.cvv = cvv;
+            paymentDetails.cardDetails = { cardNumber, cardHolderName, expiryDate, cvv };
         }
  
         // Create redemption entry
         const redemptionEntry = {
-            type: "Redeemed Points",
+            type: "Redeemed",
             status: "Pending",
             points: reward,
             paymentDetails,
+            createdAt: new Date(),
         };
  
-        // Ensure redeemHistory exists
-        if (!Array.isArray(referral.redeemHistory)) {
-            referral.redeemHistory = [];
-        }
- 
-        // Push redemption entry and save
-        referral.redeemHistory.push(redemptionEntry);
-        await referral.save();
+        // Update referral record
+        await Referral.findByIdAndUpdate(referralId, {
+            $push: { redeemHistory: redemptionEntry }
+        });
  
         return res.status(200).json({
             message: "Reward redemption request successful",
@@ -118,8 +120,9 @@ const calculateRedeemedPoints = async (req, res) => {
         if (!points || typeof points !== "number" || points < 100) {
             return res.status(400).json({ message: "Minimum redeemable points required is 100", success: false });
         }
- 
-        const youReceiveAmount = (points / 100) * 10;
+    
+        const refferalPoints = await RefferalPoints.findOne({})
+        const youReceiveAmount = (points / refferalPoints.points) * refferalPoints.ruppes;
         return res.status(200).json({
             message: "Referral points calculated successfully",
             data: { points, youReceiveAmount },
@@ -132,45 +135,45 @@ const calculateRedeemedPoints = async (req, res) => {
 };
  
 // Get Redeemed Records for a User
-const getRedeemedRecords = async (req, res) => {
-    try {
-        const { userId } = req.params;
+// const getRedeemedRecords = async (req, res) => {
+//     try {
+//         const { userId } = req.params;
  
-        // Validate userId
-        if (!mongoose.Types.ObjectId.isValid(userId)) {
-            return res.status(400).json({ message: "Invalid User ID", success: false });
-        }
+//         // Validate userId
+//         if (!mongoose.Types.ObjectId.isValid(userId)) {
+//             return res.status(400).json({ message: "Invalid User ID", success: false });
+//         }
  
-        // Fetch referral record with redeemHistory
-        const referral = await Referral.findOne({ userId })
-            .select("redeemHistory")
-            .lean();
+//         // Fetch referral record with redeemHistory
+//         const referral = await Referral.findOne({ userId })
+//             .select("redeemHistory")
+//             .lean();
  
-        if (!referral) {
-            return res.status(404).json({ message: "Referral record not found", success: false });
-        }
+//         if (!referral) {
+//             return res.status(404).json({ message: "Referral record not found", success: false });
+//         }
  
-        // Ensure redeemHistory is an array
-        const redeemedRecords = Array.isArray(referral.redeemHistory) ? referral.redeemHistory : [];
+//         // Ensure redeemHistory is an array
+//         const redeemedRecords = Array.isArray(referral.redeemHistory) ? referral.redeemHistory : [];
  
-        if (redeemedRecords.length === 0) {
-            return res.status(404).json({
-                message: "No redeemed records found",
-                data: [],
-                success: false,
-            });
-        }
+//         if (redeemedRecords.length === 0) {
+//             return res.status(404).json({
+//                 message: "No redeemed records found",
+//                 data: [],
+//                 success: false,
+//             });
+//         }
  
-        return res.status(200).json({
-            message: "Redeemed records retrieved successfully",
-            data: redeemedRecords,
-            success: true,
-        });
-    } catch (error) {
-        console.error("Error fetching redeemed records:", error);
-        return res.status(500).json({ message: "Internal server error", success: false });
-    }
-};
+//         return res.status(200).json({
+//             message: "Redeemed records retrieved successfully",
+//             data: redeemedRecords,
+//             success: true,
+//         });
+//     } catch (error) {
+//         console.error("Error fetching redeemed records:", error);
+//         return res.status(500).json({ message: "Internal server error", success: false });
+//     }
+// };
  
 // Update Admin Redeem Records
 const updateAdminRedeemRecords = async (req, res) => {
@@ -184,33 +187,43 @@ const updateAdminRedeemRecords = async (req, res) => {
         }
  
         // Validate status
-        const validStatuses = ["Pending", "Successful", "Reject", "Approved"];
+        const validStatuses = ["Pending","Reject", "Accept"];
         if (!validStatuses.includes(status)) {
             return res.status(400).json({ message: "Invalid status", success: false });
         }
  
-        // Find the referral document that contains the redeemId
+        // Find referral that contains the redemption entry
         const referral = await Referral.findOne({ "redeemHistory._id": redeemId });
  
         if (!referral) {
             return res.status(404).json({ message: "Redeem record not found", success: false });
         }
  
-        // Update the specific redeem record inside the redeemHistory array
+        // Find the specific redemption entry and update the status
         const redeemEntry = referral.redeemHistory.id(redeemId);
         if (!redeemEntry) {
-            return res.status(404).json({ message: "Redeem entry not found", success: false });
+            return res.status(404).json({ message: "Redeem record not found in history", success: false });
         }
  
+        // Update status
         redeemEntry.status = status;
+
  
-        // Save the updated document
+        // If status is successful, update redeemPoints
+        if (status === "Accept") {
+            referral.earnings.redeemPoints = referral.redeemHistory
+                .filter(entry => entry.type === "Redeemed" && entry.status === "Accept")
+                .reduce((sum, entry) => sum + entry.points, 0);
+        }
+        console.log( referral.earnings.totalPoints)
+        console.log(redeemEntry.points)
+        referral.earnings.totalPoints= referral.earnings.totalPoints-redeemEntry.points
+ 
         await referral.save();
  
         return res.status(200).json({
             message: "Redeem record updated successfully",
             success: true,
-            data: redeemEntry,
         });
     } catch (error) {
         console.error("Error updating admin redeemed records:", error);
@@ -221,27 +234,55 @@ const updateAdminRedeemRecords = async (req, res) => {
 // Get All Redeem Records to show to Admin Panel
 const adminGetRedeemRecords = async (req, res) => {
     try {
-        // Fetch referrals that have at least one redeem history entry
-        const referrals = await Referral.find({ redeemHistory: { $exists: true, $ne: [] } })
-            .populate("userId", "fullName email phone") // Populate user details
-            .select("totalPoints redeemPoints redeemHistory") // Select relevant fields
-            .lean({ virtuals: true }); // Include virtual fields like totalReward
- 
+        const { search, sortByName, page = 1, limit = 10 } = req.query;
+    
+        let query = {};
+    
+        // Add search by name functionality
+        if (search) {
+            query["userId.fullName"] = { $regex: search, $options: "i" }; // Case-insensitive search
+        }
+    
+        // Pagination and limit
+        const skip = (page - 1) * limit;
+        let parsedLimit = parseInt(limit);
+        if (isNaN(parsedLimit) || parsedLimit <= 0) parsedLimit = 10;
+    
+        // Fetch referrals with optional sorting, pagination, and search
+        let referrals = await Referral.find(query)
+        .populate("userId", "fullName isBlock")
+            .select("earnings.redeemPoints earnings.totalPoints redeemHistory")
+            .sort(sortByName === "asc" ? { "userId.fullName": 1 } : sortByName === "desc" ? { "userId.fullName": -1 } : {})
+            .skip(skip)
+            .limit(parsedLimit)
+            .lean({ virtuals: true });
+    
+        // Modify redeemHistory to keep only the latest element
+        referrals = referrals.map(referral => {
+            referral.redeemHistory = referral.redeemHistory?.length > 0 ? [referral.redeemHistory.at(-1)] : [];
+            return referral;
+        });
+    
         if (!referrals.length) {
             return res.status(404).json({ message: "No redeem requests found", success: false });
         }
- 
+    
         return res.status(200).json({
             message: "All referral records with redeem requests retrieved successfully",
             success: true,
             data: referrals,
+            pagination: {
+                currentPage: parseInt(page),
+                limit: parsedLimit,
+            },
         });
     } catch (error) {
-        console.error("Error fetching referral records and redeem points:", error);
+        console.error("Error fetching referrals:", error);
         return res.status(500).json({ message: "Internal server error", success: false });
     }
+    
+    
 };
- 
 // Get Single Redeem Record for Admin
 const getSingleRedeemRecord = async (req, res) => {
     try {
@@ -254,27 +295,31 @@ const getSingleRedeemRecord = async (req, res) => {
  
         // Find referral containing the specific redeemHistory entry
         const referral = await Referral.findOne(
-            { "redeemHistory._id": redeemId },
+            { "redeemHistory._id": redeemId }, // Corrected field name
             {
                 userId: 1,
-                totalPoints: 1,
-                redeemPoints: 1,
-                redeemHistory: { $elemMatch: { _id: redeemId } } // Fetch only the specific redeem entry
+                "earnings.totalPoints": 1,
+                "earnings.redeemPoints": 1,
+                redeemHistory: { $elemMatch: { _id: redeemId } }, // Fetch only the specific redeem entry
             }
-        ).populate("userId", "fullName email phone").lean();
+        ).populate("userId", "fullName email phone isBlock").lean();
  
         if (!referral || !referral.redeemHistory.length) {
             return res.status(404).json({ message: "Redeem record not found", success: false });
         }
+
+        const refferalPoints = await RefferalPoints.findOne({}).select("-_id -updatedAt")
  
         return res.status(200).json({
             message: "Redeem record retrieved successfully",
             success: true,
             data: {
                 user: referral.userId, // User details
-                totalPoints: referral.totalPoints,
-                redeemPoints: referral.redeemPoints,
+                totalPoints: referral.earnings.totalPoints,
+                pointsLeft: referral.earnings.totalPoints-referral.redeemHistory[0].points,
                 redeemRecord: referral.redeemHistory[0], // Extract the single redeem entry
+                refferalPointsInfo:refferalPoints,
+                amountReceive:(referral.redeemHistory[0].points/refferalPoints.points)*refferalPoints.ruppes
             },
         });
     } catch (error) {
@@ -285,8 +330,7 @@ const getSingleRedeemRecord = async (req, res) => {
  
  
 module.exports = {
-    getTotalRewardsAndHistory,
-    getRedeemedRecords,
+    getRedeemStatus,
     redeemReferralReward,
     calculateRedeemedPoints,
     updateAdminRedeemRecords,

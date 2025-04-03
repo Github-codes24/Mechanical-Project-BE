@@ -1,7 +1,7 @@
 const express = require("express");
 const { storage } = require("../utils/cloudinary");
 const multer = require("multer");
-const { createBanner, updateBanner, getAllBanners, getBannerById, deleteBannerById, getBannersByCategory } = require("../controllers/bannerController");
+const { createBanner, updateBanner, getAllBanners, getBannerById, deleteBannerById,getBannersByTitle } = require("../controllers/bannerController");
 const upload = multer({ storage });
  
 const adminBannerRouter = express.Router();
@@ -12,6 +12,6 @@ adminBannerRouter.put("/updateBanner/:bannerId",upload.fields([{ name: 'image' }
 adminBannerRouter.get("/getAllBanners", getAllBanners);
 adminBannerRouter.get("/getBannerById/:bannerId", getBannerById);
 adminBannerRouter.delete("/deleteBannerById/:bannerId", deleteBannerById);
-userBannerRouter.get("/getBannerByCategory", getBannersByCategory);
+userBannerRouter.get("/getBannerByTitle", getBannersByTitle);
  
 module.exports = {adminBannerRouter,userBannerRouter};

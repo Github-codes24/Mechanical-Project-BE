@@ -2,19 +2,14 @@ const mongoose = require("mongoose");
  
 const bannerSchema = new mongoose.Schema(
   {
-    category: {
+    title: {
       type: String,
-      enum: ["offer banner", "discount", "other banner"],
+      enum: ["offer banner", "discount",],
       required: true,
     },
     image: {
       type: String,
       required: true,
-    },
-    status: {
-      type: String,
-      enum: ["published", "unpublished"],
-      default: "unpublished",
     },
   },
   { timestamps: true }

@@ -7,13 +7,13 @@ const upload = multer({ storage });
 const userProductRouter = express.Router()
 const adminProductRouter = express.Router()
  
-adminProductRouter.post('/addProduct', upload.fields([{ name: 'image' },{ name: 'video' }]),addProduct)
-userProductRouter.get('/getProducts/:userId',getProducts)
-userProductRouter.get('/getProductById/:id',getProductById)
-adminProductRouter.put('/updateProduct/:id',upload.fields([{ name: 'image' },{ name: 'video' }]),updateProduct)
+adminProductRouter.post('/addProduct', upload.fields([{ name: 'image' }]),addProduct)
+adminProductRouter.put('/updateProduct/:id',upload.fields([{ name: 'image' }]),updateProduct)
 adminProductRouter.delete('/deleteProduct/:id',deleteProduct)
-userProductRouter.get('/getProducts',getProducts)
 adminProductRouter.get('/getProducts',getAdminProducts)
 adminProductRouter.get('/getProductById/:id',getProductById)
+userProductRouter.get('/getProducts/:userId',getProducts)
+userProductRouter.get('/getProductById/:id',getProductById)
+userProductRouter.get('/getProducts',getProducts)
  
 module.exports = {userProductRouter,adminProductRouter}

@@ -213,11 +213,10 @@ exports.getUserById = async (req, res) => {
 exports.adminAddUser = async (req, res) => {
   try{
     const {fullName,userId,mpin,address,aadhaarNumber}= req.body;
-    const image = req.files?.image ? req.files?.image[0].path : null;
+    const image = req.files?.image? req.files?.image[0].path : null;
     const aadhaarFront = req.files?.aadhaarFront ? req.files.aadhaarFront[0].path : null;
     const aadhaarBack = req.files?.aadhaarBack ? req.files.aadhaarBack[0].path : null;
     const shopPhoto = req.files?.shopPhoto ? req.files.shopPhoto[0].path : null; 
-
     if (!fullName || !userId || !mpin || !address || !aadhaarNumber  || !aadhaarFront || !aadhaarBack || !shopPhoto) {
       return res.status(400).json({ message: "All fields are  required",success:false });
     }
@@ -253,7 +252,6 @@ exports.adminAddUser = async (req, res) => {
     if(!newUser){
       return res.status(400).json({ message: "User not created",success:false });
     }
-
     
     const newKYC = new KYC({ userId:newUser._id, aadhaarFront, aadhaarBack, shopPhoto, aadhaarNumber,location:address }); 
     await newKYC.save();
@@ -262,7 +260,6 @@ exports.adminAddUser = async (req, res) => {
       const deletedUser = await User.findByIdAndDelete(newUser._id);
       return res.status(400).json({ message: "KYC not created",success:false });
     }
-
     const referralCode = referralCodes.generate({
       length: 8, // Length of referral code
       count: 1,  // Generate one code
@@ -279,7 +276,7 @@ exports.adminAddUser = async (req, res) => {
   catch(error){
     const { userId } = req.body;
     if(userId){
-      const deletedUser = await User.findByIdAndDelete(userId);
+      const deletedUser = await User.findOneAndDelete({userId});
     }
     const {aadhaarNumber} = req.body;
     if(aadhaarNumber){
@@ -289,7 +286,6 @@ exports.adminAddUser = async (req, res) => {
     res.status(500).json({ message: 'Server error', error:error.message ,success:false});
   }
 }
-
 exports.getAllUsers = async (req, res) => {
   try {
       const page = parseInt(req.query.page) || 1;  
@@ -638,39 +634,33 @@ exports.submitKYC = async (req, res) => {
 
 
 exports.adminUserBlockUnblock = async (req,res)=>{
-  try{
-   const {isBlock}= req.body
-   const {userId}= req.params
-
-   if (!userId) {
-    return res.status(400).json({ message: 'userId is required',success:false });
-   }
-
-   if (!isBlock) {
-    return res.status(400).json({ message: 'isBlock is required',success:false });
-   }
-
-   const user = await User.findById(userId)
-
-   if(!user){
-    return res.status(400).json({
-      message:'user not found',
-      success:false
-    })
-   }
-   user.isBlock=isBlock
-
-   const updatedUser = await user.save()
-
-   return res.status(200).json({
-    message:`user ${isBlock?'blocked':'unblocked'} successfully`,
-    user:updatedUser,
-    success:true
-   })
-   
-  }
-  catch(error){
-    console.log(error);
-    res.status(500).json({ message: 'Server error', error:error.message ,success:false});
+  try {
+    const { userId } = req.params;
+ 
+    if (!userId) {
+      return res.status(400).json({ message: "User ID is required", success: false });
+    }
+ 
+    // Find the user by userId
+    const user = await User.findById( userId );
+    
+    if (!user) {
+      return res.status(404).json({ message: "User not found", success: false });
+    }
+ 
+    // Toggle the isBlock status
+    user.isBlock = !user.isBlock;
+    await user.save();
+ 
+    return res.status(200).json({ 
+      message: `User block status updated successfully`, 
+      success: true, 
+      userId: user.userId,
+      isBlock: user.isBlock
+    });
+ 
+  } catch (error) {
+    console.error("Error toggling user block status:", error);
+    return res.status(500).json({ message: "Server error", error: error.message, success: false });
   }
 }
