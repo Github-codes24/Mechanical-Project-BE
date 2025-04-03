@@ -604,6 +604,88 @@ const getAllOrders = async (req, res) => {
   }
 };
 
+const orderSummary = async (req, res) => {
+  try {
+    const { startDate, endDate, page = 1, limit = 10 } = req.query;
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+    
+    // Build date filter
+    let dateFilter = {};
+    if (startDate || endDate) {
+      dateFilter.createdAt = {};
+      if (startDate) {
+        dateFilter.createdAt.$gte = new Date(startDate);
+      }
+      if (endDate) {
+        const endDateTime = new Date(endDate);
+        endDateTime.setHours(23, 59, 59, 999);
+        dateFilter.createdAt.$lte = endDateTime;
+      }
+    }
+
+    // Get total orders count
+    const totalOrders = await Order.countDocuments(dateFilter);
+
+    // Get total amount received
+    const totalAmountReceived = await Order.aggregate([
+      { $match: dateFilter },
+      { $group: { _id: null, total: { $sum: "$paidAmount" } } }
+    ]);
+
+    // Get total tax invoice amount
+    const totalTaxInvoiceAmount = await Order.aggregate([
+      { $match: dateFilter },
+      { $group: { _id: null, total: { $sum: "$totalAmount" } } }
+    ]);
+
+    // Get total delivery memo amount
+    const totalDeliveryMemoAmount = await Order.aggregate([
+      { $match: dateFilter },
+      { $group: { _id: null, total: { $sum: "$deliveryCharge" } } }
+    ]);
+
+    // Get total pending amount
+    const totalPendingAmount = await Order.aggregate([
+      { $match: dateFilter },
+      { $group: { _id: null, total: { $sum: "$pendingAmount" } } }
+    ]);
+
+    // Get paginated orders
+    const orders = await Order.find(dateFilter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(parseInt(limit))
+
+    res.status(200).json({
+      message: "Order summary retrieved successfully",
+      success: true,
+      summary: {
+        totalOrdersProcessed: totalOrders,
+        totalAmountReceived: totalAmountReceived[0]?.total || 0,
+        totalTaxInvoiceAmount: totalTaxInvoiceAmount[0]?.total || 0,
+        totalDeliveryMemoAmount: totalDeliveryMemoAmount[0]?.total || 0,
+        totalPendingAmount: totalPendingAmount[0]?.total || 0,
+        dateRange: {
+          startDate: startDate || null,
+          endDate: endDate || null
+        }
+      },
+      orders,
+      pagination: {
+        totalOrders,
+        totalPages: Math.ceil(totalOrders / parseInt(limit)),
+        currentPage: parseInt(page),
+        limit: parseInt(limit)
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
 module.exports = {
   createOrder,
   orderHistory,
@@ -612,4 +694,5 @@ module.exports = {
   addOrder,
   editOrder,
   getAllOrders,
+  orderSummary,
 };
