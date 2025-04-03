@@ -298,9 +298,8 @@ exports.getAllUsers = async (req, res) => {
       const page = parseInt(req.query.page) || 1;  
       const limit = parseInt(req.query.limit) || 10; 
       const searchTitle = req.query.searchTitle || '';
-      const sort = req.query.sort 
-      const sortOrder =  parseInt(req.query.sortOrder, 10) || 1;
-     console.log('sort',sort)
+      
+     
       const skip = (page - 1) * limit;
 
       const query = [];
@@ -317,18 +316,10 @@ exports.getAllUsers = async (req, res) => {
           }
         });
       }
-      const sortStage = {};
-      if(sort === 'fullName'){
-        console.log('run')
-        sortStage.fullName = sortOrder 
-      }
+     
  
-      if (Object.keys(sortStage).length) {
-        console.log(sortStage)
-        query.push({ $sort: sortStage });
-      }
+     
       const users = await User.aggregate(query)
-        .sort(sortStage)
         .skip(skip)
         .limit(limit);
     

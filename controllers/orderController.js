@@ -525,6 +525,43 @@ const editOrder = async (req, res) => {
     });
   }
 };
+
+const getAllOrders = async (req, res) => {
+  try {
+    // Pagination parameters with defaults
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+    
+    // Get total count for pagination metadata
+    const totalOrders = await Order.countDocuments();
+    
+    // Fetch paginated orders sorted by latest
+    const orders = await Order.find()
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+    
+    res.status(200).json({
+      message: "Orders retrieved successfully",
+      success: true,
+      orders,
+      pagination: {
+        totalOrders,
+        totalPages: Math.ceil(totalOrders / limit),
+        currentPage: page,
+        limit
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
 module.exports = {
   createOrder,
   orderHistory,
@@ -532,4 +569,5 @@ module.exports = {
   confirmOrder,
   addOrder,
   editOrder,
+  getAllOrders,
 };
