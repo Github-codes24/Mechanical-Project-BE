@@ -326,7 +326,8 @@ exports.getAllUsers = async (req, res) => {
         .skip(skip)
         .limit(limit);
     
-      const totalUsers = await User.countDocuments(query)
+      const totalUsersResult = await User.aggregate([...query, { $count: "total" }]);
+      const totalUsers = totalUsersResult.length > 0 ? totalUsersResult[0].total : 0;
       const  totalPages= Math.ceil(totalUsers / limit)
 
      return res.status(200).json({
