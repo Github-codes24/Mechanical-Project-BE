@@ -1,4 +1,5 @@
 const aboutUsModel = require("../models/aboutUsModel");
+const { cloudinary } = require("../utils/cloudinary");
  
 const getAboutUs = async (req, res) => {
   try {
@@ -33,7 +34,12 @@ const editAboutUs = async (req, res) => {
 
   
     if(content) aboutUs.content = content;
-    if(image) aboutUs.image = image
+    if(image){
+
+      const publicId = aboutUs.image.split('/').pop().split('.')[0];
+      const result = await cloudinary.uploader.destroy(publicId);
+      aboutUs.image = image
+    } 
  
     const updatedAboutUs = await aboutUs.save();
     return res.status(200).json({

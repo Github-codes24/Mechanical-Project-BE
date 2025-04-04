@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const User = require("../models/userModel");
 const ProductReview = require("../models/productReviewModel");
 const { categories } = require("../constants/categories");
+const cloudinary = require("cloudinary").v2;
  
 //Add product
 const addProduct = async (req, res) => {
@@ -179,12 +180,45 @@ const updateProduct = async (req, res) => {
     
     if(deliveryCharge) product.deliveryCharge=deliveryCharge
 
-    if(imageUrl.length>0){
-      existingImages=[...existingImages,...imageUrl]
-      product.image=existingImages
+    if (imageUrl.length > 0) {
+      const filteredImages = product.image.filter(
+        (img) => !existingImages.includes(img)
+      );
+      // Delete filtered images from Cloudinary
+      for (const image of filteredImages) {
+        const publicId = image.split("/").pop().split(".")[0]; // Extract public ID from the URL
+        await cloudinary.uploader.destroy(publicId, (error, result) => {
+          if (error) {
+            console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+          } else {
+            console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+          }
+        });
+      }
+      existingImages = [...existingImages, ...imageUrl];
+      product.image = existingImages;
     }
 
-    if(existingImages && imageUrl.length<=0) product.image=existingImages
+    // Get filteredImages that are in product.image but not in existingImages
+    
+
+    if(existingImages && imageUrl.length<=0){
+      const filteredImages = product.image.filter(
+        (img) => !existingImages.includes(img)
+      );
+      // Delete filtered images from Cloudinary
+      for (const image of filteredImages) {
+        const publicId = image.split("/").pop().split(".")[0]; // Extract public ID from the URL
+        await cloudinary.uploader.destroy(publicId, (error, result) => {
+          if (error) {
+            console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+          } else {
+            console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+          }
+        });
+      }
+      product.image=existingImages
+    } 
 
     
 
@@ -484,7 +518,6 @@ const getAdminProductById = async (req, res) => {
 const deleteProduct = async (req, res) => {
   try {
 
-
     const { id } = req.params;
 
     if(!id){
@@ -498,8 +531,22 @@ const deleteProduct = async (req, res) => {
         .status(400)
         .json({ success: false, message: "Invalid Product ID" });
     }
+
     const deletedReviews = await ProductReview.deleteMany({ productId: id });
     const deletedProduct = await Product.findByIdAndDelete(id);
+    // Delete images from Cloudinary
+    if (deletedProduct.image && deletedProduct.image.length > 0) {
+      for (const image of deletedProduct.image) {
+      const publicId = image.split("/").pop().split(".")[0]; // Extract public ID from the URL
+      await cloudinary.uploader.destroy(publicId, (error, result) => {
+        if (error) {
+        console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+        } else {
+        console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+        }
+      });
+      }
+    }
     if (!deletedProduct) {
       return res
         .status(404)

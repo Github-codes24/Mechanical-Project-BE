@@ -1,4 +1,5 @@
 const ReferAndEarnPolicy = require("../models/referAndEarnPolicyModel");
+const { cloudinary } = require("../utils/cloudinary");
  
  
 const getReferAndEarnPolicy = async (req, res) => {
@@ -34,7 +35,11 @@ const editReferAndEarnPolicy = async (req, res) => {
 
   
     if(content) referAndEarnPolicy.content = content;
-    if(image) referAndEarnPolicy.image = image
+    if(image){
+       const publicId = referAndEarnPolicy.image.split('/').pop().split('.')[0];
+            const result = await cloudinary.uploader.destroy(publicId);
+            referAndEarnPolicy.image = image
+    } 
  
     const updatedreferAndEarnPolicy = await referAndEarnPolicy.save();
     return res.status(200).json({

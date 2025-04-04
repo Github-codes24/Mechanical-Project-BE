@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const Banner = require("../models/bannerModel");
+const { cloudinary } = require("../utils/cloudinary");
  
 // Create Banner
 const createBanner = async (req, res) => {
@@ -60,6 +61,18 @@ const updateBanner = async (req, res) => {
           .json({ success: false, message: "Invalid title" });
       }
       title = title.toLowerCase();
+    }
+ 
+    const banner = await Banner.findById(bannerId)
+    if(!banner){
+      return res.status(400).json({
+        message:'banner not found',
+        success:false
+      })
+    }
+    if(image){
+      const publicId = banner.image.split('/').pop().split('.')[0];
+      const result = await cloudinary.uploader.destroy(publicId);
     }
  
     const updatedBanner = await Banner.findByIdAndUpdate(
@@ -161,6 +174,9 @@ const deleteBannerById = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Banner not found" });
     }
+
+     const publicId = deletedBanner.image.split('/').pop().split('.')[0];
+                const result = await cloudinary.uploader.destroy(publicId);
  
     res
       .status(200)

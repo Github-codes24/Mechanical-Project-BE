@@ -3,6 +3,7 @@ const jwt = require("jsonwebtoken");
  
 const nodemailer = require("nodemailer");
 const Admin = require("../models/adminModel");
+const { cloudinary } = require("../utils/cloudinary");
 
 const transporter = nodemailer.createTransport({
   service: "gmail",
@@ -92,7 +93,11 @@ exports.updateAdmin = async (req, res) => {
 
     if(userName) admin.userName=userName
 
-    if(image) admin.image= image
+    if(image) {
+         const publicId = admin.image.split('/').pop().split('.')[0];
+            const result = await cloudinary.uploader.destroy(publicId);
+            admin.image= image
+    }
     
     if (password) admin.password = await bcrypt.hash(password, 10);
 
