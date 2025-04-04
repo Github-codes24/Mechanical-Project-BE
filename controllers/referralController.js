@@ -235,50 +235,64 @@ const adminGetRedeemRecords = async (req, res) => {
     try {
         const { search, sortByName, page = 1, limit = 10 } = req.query;
  
-        let query = {};
- 
-        // Add search by name functionality (will still work after populate)
-        if (search) {
-            query["userId.fullName"] = { $regex: search, $options: "i" };
-        }
- 
-        // Pagination and limit
         const skip = (page - 1) * limit;
         let parsedLimit = parseInt(limit);
         if (isNaN(parsedLimit) || parsedLimit <= 0) parsedLimit = 10;
  
-        // Fetch referrals with optional sorting, pagination, and search
-        let referrals = await Referral.find(query)
+        // Fetch all referrals with populated user
+        let referrals = await Referral.find()
             .populate("userId", "fullName isBlock")
             .select("earnings.redeemPoints earnings.totalPoints redeemHistory")
-            .sort(
-                sortByName === "asc"
-                    ? { "userId.fullName": 1 }
-                    : sortByName === "desc"
-                    ? { "userId.fullName": -1 }
-                    : {}
-            )
-            .skip(skip)
-            .limit(parsedLimit)
             .lean({ virtuals: true });
  
-        // OPTIONAL: Only include users with at least one redeemHistory entry
-        referrals = referrals.filter(ref => Array.isArray(ref.redeemHistory) && ref.redeemHistory.length > 0);
+        // Apply search filter
+        if (search) {
+            referrals = referrals.filter(ref =>
+                ref.userId?.fullName?.toLowerCase().includes(search.toLowerCase())
+            );
+        }
  
-        if (!referrals.length) {
-            return res.status(404).json({
-                message: "No redeem requests found",
-                success: false,
-            });
+        // Flatten redeemHistory into individual records
+        let flattened = [];
+        for (const ref of referrals) {
+            if (Array.isArray(ref.redeemHistory)) {
+                for (const entry of ref.redeemHistory) {
+                    if (entry.type === "Redeemed") {
+                        flattened.push({
+                            fullName: ref.userId?.fullName,
+                            isBlock: ref.userId?.isBlock,
+                            userId: ref.userId?._id,
+                            totalPoints: ref.earnings.totalPoints,
+                            // redeemPoints: ref.earnings.redeemPoints,
+                            redeemRequest: entry,
+                        });
+                    }
+                }
+            }
+        }
+ 
+        // Sort by fullName if requested
+        if (sortByName === "asc") {
+            flattened.sort((a, b) => a.fullName.localeCompare(b.fullName));
+        } else if (sortByName === "desc") {
+            flattened.sort((a, b) => b.fullName.localeCompare(a.fullName));
+        }
+ 
+        // Paginate the flattened results
+        const paginatedData = flattened.slice(skip, skip + parsedLimit);
+ 
+        if (!paginatedData.length) {
+            return res.status(404).json({ message: "No redeem records found", success: false });
         }
  
         return res.status(200).json({
-            message: "All referral records with redeem requests retrieved successfully",
+            message: "Redeem history records retrieved successfully",
             success: true,
-            data: referrals,
+            data: paginatedData,
             pagination: {
                 currentPage: parseInt(page),
                 limit: parsedLimit,
+                totalResults: flattened.length,
             },
         });
     } catch (error) {
@@ -322,7 +336,7 @@ const getSingleRedeemRecord = async (req, res) => {
                 pointsLeft: referral.earnings.totalPoints-referral.redeemHistory[0].points,
                 redeemRecord: referral.redeemHistory[0], // Extract the single redeem entry
                 refferalPointsInfo:refferalPoints,
-                amountReceive:(referral.redeemHistory[0].points/refferalPoints.points)*refferalPoints.ruppes
+                amountReceive:(referral.redeemHistory[0].points/100)*refferalPoints.amount
             },
         });
     } catch (error) {
