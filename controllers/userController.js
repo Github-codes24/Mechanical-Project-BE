@@ -7,6 +7,7 @@ const Referral = require("../models/referralModel");
 const User = require("../models/userModel");
 const verifyLocation = require("../utils/validateLocation");
 const referralCodes = require("referral-codes");
+const { cloudinary } = require("../utils/cloudinary");
 
  
 
@@ -398,6 +399,11 @@ exports.adminUpdateUser = async (req, res) => {
       if (!userDocId) {
           return res.status(400).json({ message: 'userDocId is required',success:false });
       }
+if (!mongoose.Types.ObjectId.isValid(userDocId)) {
+    return res.status(400).json({ message: 'Invalid Id', success: false });
+}
+
+     
 
       // Create an object with only the fields that are provided in the request
       let updateFields = {};
@@ -414,6 +420,7 @@ exports.adminUpdateUser = async (req, res) => {
           return res.status(400).json({ message: 'userId must be alphanumeric and at least 6 characters long',success:false });
         }
         const existingUser = await User.findOne({ userId });
+
         if (existingUser && existingUser._id.toString() !== userDocId) {
           return res.status(400).json({ message: 'UserId already exists', success: false });
         }
@@ -473,8 +480,22 @@ exports.adminUpdateUser = async (req, res) => {
         updateFields.email = email;
       }
       if (bio) updateFields.bio = bio;
-      if (image) updateFields.image = image;
-
+      if (image){
+        const existingUser = await User.findById(userDocId );
+        if( existingUser.image){
+          const publicId = existingUser.image?.split("/").pop().split(".")[0]; // Extract public ID from the URL
+          await cloudinary.uploader.destroy(publicId, (error, result) => {
+            if (error) {
+              console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+            } else {
+              console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+            }
+          });
+        }
+       
+        updateFields.image = image;
+ 
+      } 
       // Update user details only if at least one field is provided
       let updatedUser = null;
       if (Object.keys(updateFields).length > 0) {
@@ -541,10 +562,41 @@ exports.deleteUser = async (req, res) => {
 
       await productReviewModel.deleteMany({ userId });
       await Cart.deleteOne({ userId });
-      await KYC.findOneAndDelete({ userId });
+     const kycDetails= await KYC.findOneAndDelete({ userId });
+    if (kycDetails) {
+      const { aadhaarFront, aadhaarBack, shopPhoto } = kycDetails;
+
+      const deleteImageFromCloudinary = async (imageUrl) => {
+        if (imageUrl) {
+          const publicId = imageUrl.split("/").pop().split(".")[0]; // Extract public ID from the URL
+          await cloudinary.uploader.destroy(publicId, (error, result) => {
+            if (error) {
+              console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+            } else {
+              console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+            }
+          });
+        }
+      };
+
+      await deleteImageFromCloudinary(aadhaarFront);
+      await deleteImageFromCloudinary(aadhaarBack);
+      await deleteImageFromCloudinary(shopPhoto);
+    }
       await Referral.findOneAndDelete({ userId });
       await Order.deleteMany({ userId });
       const deletedUser = await User.findByIdAndDelete(userId);
+
+      if(deletedUser.image){
+        const publicId = deletedUser.image.split("/").pop().split(".")[0]; // Extract public ID from the URL
+        await cloudinary.uploader.destroy(publicId, (error, result) => {
+          if (error) {
+            console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+          } else {
+            console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+          }
+        });
+      }
     
       if (!deletedUser) {
           return res.status(404).json({ message: 'User not found',success:false });
