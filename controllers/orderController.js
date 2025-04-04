@@ -405,7 +405,11 @@ const addOrder = async (req, res) => {
       paidAmount,
       pendingAmount:totalPayableAmount-paidAmount,
       deliveryCharge,
+      invoiceNo:"677864230",
     });
+    newOrder.payments.push({
+      amount:paidAmount
+    })
  
     // Save the order to the database
     const savedOrder = await newOrder.save();
@@ -507,8 +511,11 @@ const editOrder = async (req, res) => {
     // Update paid amount if provided
     if (pA) {
       const paidAmount = Number(pA);
-      order.paidAmount = paidAmount;
-      order.pendingAmount = order.totalAmount - paidAmount;
+      order.paidAmount += paidAmount;
+      order.pendingAmount = order.totalAmount - order.paidAmount;
+      order.payments.push({
+        amount:paidAmount
+      })
     }
  
     // Save the updated order

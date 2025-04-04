@@ -82,8 +82,31 @@ const orderSchema = new mongoose.Schema(
       required: true,
       default: 0, // Default value for total items
     },
+  invoiceNo: {
+    type: String,
+    required: true, 
   },
-  { timestamps: true }
+  payments: {
+    type: [
+      {
+        amount: {
+          type: Number,
+          required: true,
+        },
+        date: {
+          type: Date,
+          required: true,
+          default:Date.now
+        },
+      },
+    ],
+    default: [], // Default to an empty array
+    },
+  },
+  {
+    timestamps: true, // Automatically manage createdAt and updatedAt fields
+  }
+  
 );
  
 const Order = mongoose.model("Order", orderSchema);

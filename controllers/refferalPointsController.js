@@ -5,7 +5,7 @@ const ReferralPoints = require("../models/refferalpointsModel");
 // Get referral points
 const getReferralPoints = async (req, res) => {
     try {
-        const points = await ReferralPoints.find();
+        const points = await ReferralPoints.findOne({});
         res.status(200).json(points);
     } catch (error) {
         res.status(500).json({ message: error.message });
