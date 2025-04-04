@@ -170,7 +170,7 @@ const updateSupplier = async (req, res, next) => {
       supplier.amountPaid = [...supplier.amountPaid, ...formattedAmountPaid];
       const totalPaid = supplier.amountPaid.reduce((sum, pay) => sum + (pay.amount || 0), 0);
       supplier.pendingAmount = supplier.totalAmount - totalPaid;
-      supplier.totalAmount=totalPaid
+     
     }
     
     // Update products if provided
@@ -190,8 +190,14 @@ const updateSupplier = async (req, res, next) => {
           });
         }
       }
- 
-      // Update or add products
+
+      supplier.totalAmount = products.reduce((sum, product) => sum + product.amount, 0);
+      const totalPaid = supplier.amountPaid.reduce((sum, pay) => sum + (pay.amount || 0), 0);
+      supplier.pendingAmount = supplier.totalAmount - totalPaid;
+      
+
+      //filter removed products
+      
      supplier.products = products
     }
  
@@ -250,51 +256,30 @@ const deleteSupplier = async (req, res, next) => {
 // Get supplier list with pagination and sorting
 const getSupplierList = async (req, res, next) => {
   try {
-    const page = parseInt(req.query.page, 10) || 1;
-    const limit = parseInt(req.query.limit, 10) || 10;
-    const skip = (page - 1) * limit;
-    let sortBy = req.query.sortBy || "createdAt";
-    const sortOrder = parseInt(req.query.sortOrder, 10) || 1;  
-    const search = req.query.search || "";
-    const dateFilter = req.query.dateFilter || "";
-
+    
+    const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
+    const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
+   
+    
+    
     // Build query
     let query = {};
 
-    // Add search functionality
-    if (search) {
-      query = {
-        $or: [
-          { name: { $regex: search, $options: "i" } },
-          { email: { $regex: search, $options: "i" } },
-          { mobile: { $regex: search, $options: "i" } },
-        ],
+    if(startDate && endDate) {
+      query.createdAt = {
+        $gte: startDate,
+        $lte: endDate,
       };
     }
 
-    // Fix sorting for nested fields
-    if (sortBy === "orderItem") sortBy = "products.0.product";
-    if (sortBy === "quantity") sortBy = "products.0.quantity";
-
-    // Add date filter
-    if (dateFilter === "last15Days") {
-      const date = new Date();
-      date.setDate(date.getDate() - 15);
-      query.createdAt = { $gte: date };
-    } else if (dateFilter === "last30Days") {
-      const date = new Date();
-      date.setDate(date.getDate() - 30);
-      query.createdAt = { $gte: date };
-    }
-
+    
+    
     // Get total count
     const total = await Supplier.countDocuments(query);
 
     // Get suppliers with correct sorting
     const suppliers = await Supplier.find(query)
-      .sort({ [sortBy]: sortOrder }) // Fixed sorting
-      .skip(skip)
-      .limit(limit);
+      .sort({ createdAt: -1 })  
 
     // Format response data
     const data = suppliers.map((supplier) => ({
@@ -332,10 +317,6 @@ const totalPaidAmount = suppliers.reduce((sum, supplier) => {
       totalPaidAmount,
       totalPendingAmount,
       countDocuments: total,
-      pages: Math.ceil(total / limit),
-      currentPage: page,
-      hasNextPage: page < Math.ceil(total / limit),
-      hasPrevPage: page > 1,
     });
   } catch (error) {
     return res.status(500).json({

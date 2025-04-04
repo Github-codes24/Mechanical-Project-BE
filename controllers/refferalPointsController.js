@@ -15,7 +15,7 @@ const getReferralPoints = async (req, res) => {
 // Update referral points
 const updateReferralPoints = async (req, res) => {
     try {
-        const { points, ruppes } = req.body;
+        const { amount } = req.body;
 
        
 
@@ -23,9 +23,8 @@ const updateReferralPoints = async (req, res) => {
 
      
 
-       if(points) refferalPoints.points=points
-
-       if(ruppes) refferalPoints.ruppes=ruppes
+       
+       if(amount) refferalPoints.amount=amount
 
        await refferalPoints.save()
 

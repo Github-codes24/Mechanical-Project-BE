@@ -2,13 +2,12 @@ const mongoose = require("mongoose");
  
 const paymentDetailsSchema = new mongoose.Schema({
   bankDetails: {
-    accountHolderName: { type: String, trim: true },
+    bankName: { type: String, trim: true },
     accountNumber: { type: String, trim: true, match: [/^\d{9,18}$/, "Invalid Account Number"], },
     ifscCode: {
       type: String, trim: true,
       match: [/^[A-Z]{4}0[A-Z0-9]{6}$/, "Invalid IFSC Code"],
     },
-    bankName: { type: String, trim: true }
   },
   upiDetails: {
     upiId: { type: String, trim: true, match: [/^[\w.-]+@[\w.-]+$/, "Invalid UPI ID format"], }

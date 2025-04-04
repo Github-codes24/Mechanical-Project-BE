@@ -20,7 +20,7 @@ const getAboutUs = async (req, res) => {
 const editAboutUs = async (req, res) => {
   try {
     const {content} = req.body;
-   const image =  req.files?.image[0]? req.files.image[0].path:null
+   const image =  req.files?.image? req.files.image[0].path:null
 
 
     const aboutUs = await aboutUsModel.findOne({});
@@ -48,6 +48,7 @@ const editAboutUs = async (req, res) => {
       success: true,
     });
   } catch (error) {
+    console.log(error);
     return res
       .status(500)
       .json({ message: `server error ${error.message}`, success: false });

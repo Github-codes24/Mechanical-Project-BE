@@ -60,7 +60,7 @@ const SupplierSchema = new mongoose.Schema({
         },
         date: {
           type: Date,
-          default: Date.now, // Corrected
+          default: Date.now,  
         },
       },
     ],

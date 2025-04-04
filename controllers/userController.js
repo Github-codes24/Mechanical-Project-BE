@@ -714,3 +714,16 @@ exports.adminUserBlockUnblock = async (req,res)=>{
     return res.status(500).json({ message: "Server error", error: error.message, success: false });
   }
 }
+
+exports.getAllUsersList = async (req, res) => {
+  try {
+    const users = await User.find({}, { _id: 1, fullName: 1 });
+    
+    return res.status(200).json({ message: "Users list fetched successfully", data: users, success: true });
+
+  }
+  catch (error) {
+    console.error("Error getting users list:", error);
+    return res.status(500).json({ message: "Server error", error: error.message, success: false });
+  }
+}

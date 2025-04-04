@@ -6,8 +6,7 @@ const mongoose = require("mongoose");
 // Send Notification 
 const sendNotification = async (req, res) => {
   try {
-    let { title, message, users, url } = req.body;
-       const image = req.files && req.files["image"] ? req.files["image"][0].path : null;
+    let { title, message, users, } = req.body;
  
     if (!title || !message || !users) {
       return res.status(400).json({ success: false, message: "Missing required fields" });
@@ -21,7 +20,7 @@ const sendNotification = async (req, res) => {
     if (!Array.isArray(users) || users.length === 0) {
       return res.status(400).json({ success: false, message: "Users must be an array of user IDs" });
     }
-
+ 
        // Check if all participant IDs are valid
        const isInvalidId = users.some((id) => !mongoose.Types.ObjectId.isValid(id));
        if (isInvalidId) {
@@ -41,7 +40,7 @@ const sendNotification = async (req, res) => {
        }
     users = users.map(user => new mongoose.Types.ObjectId(user));
  
-    const notification = new Notification({ title, message, users, url, image });
+    const notification = new Notification({ title, message, users });
     await notification.save();
  
     // Emit notification

@@ -21,7 +21,7 @@ const getReferAndEarnPolicy = async (req, res) => {
 const editReferAndEarnPolicy = async (req, res) => {
   try {
     const {content} = req.body;
-   const image =  req.files?.image[0]? req.files.image[0].path:null
+   const image =  req.files?.image? req.files.image[0].path:null
 
 
     const referAndEarnPolicy = await ReferAndEarnPolicy.findOne({});
