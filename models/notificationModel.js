@@ -10,14 +10,6 @@ const notificationSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
-    url: {
-      type: String,
-      default: null,
-    },
-    image: {
-      type: String,
-      default: null,
-    },
     users: [
       {
         type: mongoose.Schema.Types.ObjectId,

@@ -1,5 +1,5 @@
 const express = require("express");
-const { registerUser, loginUser, updateUser, getUserById, submitKYC, getAllUsers, getAdminUserById, adminUpdateUser, deleteUser, adminAddUser, adminUserBlockUnblock } = require("../controllers/userController");
+const { registerUser, loginUser, updateUser, getUserById, submitKYC, getAllUsers, getAdminUserById, adminUpdateUser, deleteUser, adminAddUser, adminUserBlockUnblock, getAllUsersList } = require("../controllers/userController");
  const multer = require("multer");
  const { storage } = require("../utils/cloudinary");
  const upload = multer({ storage });
@@ -28,6 +28,7 @@ adminUserRouter.put("/update/:userDocId",upload.fields([
     { name: 'image', maxCount: 1 }]),adminUpdateUser);
 adminUserRouter.delete("/delete/:userId",deleteUser);    
 adminUserRouter.put("/blockUnblock/:userId",adminUserBlockUnblock);  
+adminUserRouter.get("/getAllUsersList",getAllUsersList);
 
 
 module.exports = {userRouter,adminUserRouter};

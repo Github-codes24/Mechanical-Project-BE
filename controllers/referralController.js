@@ -43,8 +43,7 @@ const getRedeemStatus = async (req, res) => {
 const redeemReferralReward = async (req, res) => {
     try {
         const { referralId } = req.params;
-        const { reward, bankIfscCode, accountNumber, upiId, cardNumber, cardHolderName, expiryDate, cvv } = req.body;
- 
+        const { reward, bankIfscCode, accountNumber, BankName, upiId, cardNumber, cardHolderName, expiryDate, cvv } = req.body;
         // Validate referralId
         if (!mongoose.Types.ObjectId.isValid(referralId)) {
             return res.status(400).json({ message: "Invalid Referral ID", success: false });
@@ -82,7 +81,7 @@ const redeemReferralReward = async (req, res) => {
  
         // Prepare payment details
         const paymentDetails = {};
-        if (bankIfscCode) paymentDetails.bankDetails = { ifscCode: bankIfscCode, accountNumber };
+        if (bankIfscCode) paymentDetails.bankDetails = { ifscCode: bankIfscCode, accountNumber, BankName };
         if (upiId) paymentDetails.upiDetails = { upiId };
         if (cardNumber && cardHolderName && expiryDate && cvv) {
             paymentDetails.cardDetails = { cardNumber, cardHolderName, expiryDate, cvv };
@@ -235,38 +234,44 @@ const updateAdminRedeemRecords = async (req, res) => {
 const adminGetRedeemRecords = async (req, res) => {
     try {
         const { search, sortByName, page = 1, limit = 10 } = req.query;
-    
+ 
         let query = {};
-    
-        // Add search by name functionality
+ 
+        // Add search by name functionality (will still work after populate)
         if (search) {
-            query["userId.fullName"] = { $regex: search, $options: "i" }; // Case-insensitive search
+            query["userId.fullName"] = { $regex: search, $options: "i" };
         }
-    
+ 
         // Pagination and limit
         const skip = (page - 1) * limit;
         let parsedLimit = parseInt(limit);
         if (isNaN(parsedLimit) || parsedLimit <= 0) parsedLimit = 10;
-    
+ 
         // Fetch referrals with optional sorting, pagination, and search
         let referrals = await Referral.find(query)
-        .populate("userId", "fullName isBlock")
+            .populate("userId", "fullName isBlock")
             .select("earnings.redeemPoints earnings.totalPoints redeemHistory")
-            .sort(sortByName === "asc" ? { "userId.fullName": 1 } : sortByName === "desc" ? { "userId.fullName": -1 } : {})
+            .sort(
+                sortByName === "asc"
+                    ? { "userId.fullName": 1 }
+                    : sortByName === "desc"
+                    ? { "userId.fullName": -1 }
+                    : {}
+            )
             .skip(skip)
             .limit(parsedLimit)
             .lean({ virtuals: true });
-    
-        // Modify redeemHistory to keep only the latest element
-        referrals = referrals.map(referral => {
-            referral.redeemHistory = referral.redeemHistory?.length > 0 ? [referral.redeemHistory.at(-1)] : [];
-            return referral;
-        });
-    
+ 
+        // OPTIONAL: Only include users with at least one redeemHistory entry
+        referrals = referrals.filter(ref => Array.isArray(ref.redeemHistory) && ref.redeemHistory.length > 0);
+ 
         if (!referrals.length) {
-            return res.status(404).json({ message: "No redeem requests found", success: false });
+            return res.status(404).json({
+                message: "No redeem requests found",
+                success: false,
+            });
         }
-    
+ 
         return res.status(200).json({
             message: "All referral records with redeem requests retrieved successfully",
             success: true,
@@ -280,8 +285,6 @@ const adminGetRedeemRecords = async (req, res) => {
         console.error("Error fetching referrals:", error);
         return res.status(500).json({ message: "Internal server error", success: false });
     }
-    
-    
 };
 // Get Single Redeem Record for Admin
 const getSingleRedeemRecord = async (req, res) => {

@@ -1,11 +1,7 @@
 const mongoose = require('mongoose');
  
 const referralPointsSchema = new mongoose.Schema({
-    points: {
-        type: Number,
-        required: true,
-    },
-    ruppes:{
+    amount:{
         type:Number,
         required : true
     }
