@@ -233,7 +233,7 @@ const updateAdminRedeemRecords = async (req, res) => {
 // Get All Redeem Records to show to Admin Panel
 const adminGetRedeemRecords = async (req, res) => {
     try {
-        const { search, sortByName, page = 1, limit = 10 } = req.query;
+        const { search,   page = 1, limit = 10 } = req.query;
  
         const skip = (page - 1) * limit;
         let parsedLimit = parseInt(limit);
@@ -271,29 +271,22 @@ const adminGetRedeemRecords = async (req, res) => {
             }
         }
  
-        // Sort by fullName if requested
-        if (sortByName === "asc") {
-            flattened.sort((a, b) => a.fullName.localeCompare(b.fullName));
-        } else if (sortByName === "desc") {
-            flattened.sort((a, b) => b.fullName.localeCompare(a.fullName));
-        }
- 
+        
         // Paginate the flattened results
         const paginatedData = flattened.slice(skip, skip + parsedLimit);
  
-        if (!paginatedData.length) {
-            return res.status(404).json({ message: "No redeem records found", success: false });
-        }
+    
  
         return res.status(200).json({
             message: "Redeem history records retrieved successfully",
             success: true,
             data: paginatedData,
-            pagination: {
-                currentPage: parseInt(page),
-                limit: parsedLimit,
-                totalResults: flattened.length,
-            },
+            currentPage: parseInt(page),
+            limit: parsedLimit,
+            totalResults: flattened.length,
+            totalPages: Math.ceil(flattened.length / parsedLimit),
+            isNext: skip + parsedLimit < flattened.length,
+            isPrev: skip > 0 && flattened.length > parsedLimit,
         });
     } catch (error) {
         console.error("Error fetching referrals:", error);
