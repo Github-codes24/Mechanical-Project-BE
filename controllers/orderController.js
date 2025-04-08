@@ -4,6 +4,24 @@ const Order = require("../models/orderModel");
 const { default: mongoose } = require("mongoose");
 const User = require("../models/userModel");
 const dummyOrder = require("../models/dummyOrder");
+
+
+const generateInvoiceNo = async () => {
+  try{
+    const lastOrder = await Order.findOne({}, null, { sort: { _id: -1 } });
+    if (lastOrder) {
+      const invoiceNo = parseInt(lastOrder.invoiceNo.slice(4)) + 1;
+      return `${invoiceNo.toString().padStart(5, "0")}`;
+    } else {
+      return "00001";
+    }
+
+  } catch (error) {
+    console.error("Error generating invoice number:", error);
+    return null;
+  }
+}
+
  
  
 const createOrder = async (req, res) => {
@@ -305,7 +323,7 @@ const getAllPendingPayments = async (req, res) => {
 
 const addOrder = async (req, res) => {
   try {
-    const { userId, products, deliveryDetails, paidAmount:pA } = req.body;
+    const { userId, products, deliveryDetails, paidAmount:pA,withoutTax } = req.body;
     const deliveryCharge =100
     const paidAmount = Number(pA)
     
@@ -351,6 +369,13 @@ const addOrder = async (req, res) => {
           if(!deliveryDetails.phone)  finalDeliveryDetails.phone=userExists.phone
           if(!deliveryDetails.email)  finalDeliveryDetails.email=userExists.email
     }
+
+    for (let key in deliveryDetails) {
+      if(key ==="phone"){
+        const validPhone = /^\d{10}$/.test(deliveryDetails[key]);
+        if(!validPhone) return res.status(400).json({message: "Invalid phone number", success: false});
+    }
+  }
  
     // Calculate total amount
     let totalAmount = 0;
@@ -377,7 +402,8 @@ const addOrder = async (req, res) => {
       }
  
       // Calculate total price for the product
-      const productTotal = productDetails.price * quantity;
+      const productFinalPrice = withoutTax?productDetails.totalAmountWithOutTax:productDetails.totalAmountWithTax
+      const productTotal = productFinalPrice * quantity;
       totalAmount += productTotal;
  
       // Add product details to the items array
@@ -392,10 +418,11 @@ const addOrder = async (req, res) => {
  
     // Calculate total payable amount
     const totalPayableAmount = totalAmount + deliveryCharge;
- 
+    const orderCount = await Order.countDocuments();
+    const newOrderId = `ORD-MH${orderCount+1}`; // Generate a new order ID based on the count of existing orders
     // Create a new order
     const newOrder = new Order({
-      orderId:123,
+      orderId:newOrderId,
       userId,
       products,
       deliveryDetails:finalDeliveryDetails,
@@ -405,7 +432,8 @@ const addOrder = async (req, res) => {
       paidAmount,
       pendingAmount:totalPayableAmount-paidAmount,
       deliveryCharge,
-      invoiceNo:"677864230",
+      invoiceNo: await generateInvoiceNo(),
+      isTaxApplied:withoutTax?false:true,
     });
     newOrder.payments.push({
       amount:paidAmount
@@ -431,7 +459,8 @@ const addOrder = async (req, res) => {
  
 const editOrder = async (req, res) => {
   try {
-    const { orderId, products, deliveryDetails, status, paidAmount:pA } = req.body;
+    const { orderId } = req.params; // Extract orderId from request parameters
+    let {  products, deliveryDetails, status, paidAmount:pA, withoutTax} = req.body;
     const deliveryCharge = 100;
  
     // Validate MongoDB ObjectId for orderId
@@ -453,10 +482,12 @@ const editOrder = async (req, res) => {
  
     // Update the order fields
     // Update products if provided
-    if (products && Array.isArray(products) && products.length > 0) {
+    if (products && Array.isArray(products) && products.length > 0 || withoutTax != undefined) {
       let totalAmount = 0;
       const items = [];
- 
+      if(!products){
+        products = order.products
+      }
       for (const product of products) {
         const { productId, quantity } = product;
  
@@ -477,9 +508,11 @@ const editOrder = async (req, res) => {
           });
         }
  
+        
         // Calculate total price for the product
-        const productTotal = productDetails.price * quantity;
-        totalAmount += productTotal;
+      const productFinalPrice = withoutTax?productDetails.totalAmountWithOutTax:productDetails.totalAmountWithTax
+      const productTotal = productFinalPrice * quantity;
+      totalAmount += productTotal;
  
         // Add product details to the items array
         items.push({
@@ -491,13 +524,30 @@ const editOrder = async (req, res) => {
         });
       }
  
+
+      
+      const totalPaidBefore = order.payments.reduce((sum, pay) => sum + (pay.amount || 0), 0);
+
+      if((totalPaidBefore+pA)>order.totalAmount){
+        return res.status(400).json({
+          message:'amount is greater than total amount',
+          success:false,
+        })
+      }
       // Update products and total amount
       order.products = items;
       order.totalProductsAmount = totalAmount;
       order.totalAmount = totalAmount+deliveryCharge;
-      order.pendingAmount = order.totalAmount;
+      order.pendingAmount = order.totalAmount-order.paidAmount;
     }
     // Update delivery details if provided
+
+    for (let key in deliveryDetails) {
+      if(key ==="phone"){
+        const validPhone = /^\d{10}$/.test(deliveryDetails[key]);
+        if(!validPhone) return res.status(400).json({message: "Invalid phone number", success: false});
+    }
+  }
     if (deliveryDetails) {
       order.deliveryDetails = {
         ...order.deliveryDetails,
@@ -510,12 +560,16 @@ const editOrder = async (req, res) => {
     }
     // Update paid amount if provided
     if (pA) {
+      const totalPaidBefore = order.payments.reduce((sum, pay) => sum + (pay.amount || 0), 0);
       const paidAmount = Number(pA);
-      order.paidAmount += paidAmount;
+      order.paidAmount =totalPaidBefore+ paidAmount;
       order.pendingAmount = order.totalAmount - order.paidAmount;
       order.payments.push({
         amount:paidAmount
       })
+    }
+    if(withoutTax!= undefined && withoutTax!==null){
+      order.isTaxApplied = withoutTax;
     }
  
     // Save the updated order
@@ -595,12 +649,13 @@ const getAllOrders = async (req, res) => {
       message: "Orders retrieved successfully",
       success: true,
       orders,
-      pagination: {
         totalOrders,
         totalPages: Math.ceil(totalOrders / limit),
         currentPage: page,
         limit,
-      },
+        isNextPage: page * limit < totalOrders,
+        isPreviousPage: page > 1,
+  
     });
   } catch (error) {
     res.status(500).json({
@@ -630,6 +685,14 @@ const orderSummary = async (req, res) => {
       }
     }
 
+    //validate date filter
+    if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
+      return res.status(400).json({
+        message: "Invalid date range",
+        success: false,
+      });
+    }
+
     // Get total orders count
     const totalOrders = await Order.countDocuments(dateFilter);
 
@@ -642,14 +705,48 @@ const orderSummary = async (req, res) => {
     // Get total tax invoice amount
     const totalTaxInvoiceAmount = await Order.aggregate([
       { $match: dateFilter },
-      { $group: { _id: null, total: { $sum: "$totalAmount" } } }
+      {
+        $lookup: {
+          from: "products",
+          localField: "products.productId",
+          foreignField: "_id",
+          as: "productDetails"
+        }
+      },
+      { $unwind: "$productDetails" },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: "$productDetails.tax" }
+        }
+      }
     ]);
 
     // Get total delivery memo amount
     const totalDeliveryMemoAmount = await Order.aggregate([
-      { $match: dateFilter },
-      { $group: { _id: null, total: { $sum: "$deliveryCharge" } } }
+      {
+        $match: {
+          ...dateFilter,
+          isTaxApplied: { $ne: false }
+        }
+      },
+      {
+        $lookup: {
+          from: "products",
+          localField: "products.productId",
+          foreignField: "_id",
+          as: "productDetails"
+        }
+      },
+      { $unwind: "$productDetails" },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: "$productDetails.tax" }
+        }
+      }
     ]);
+    
 
     // Get total pending amount
     const totalPendingAmount = await Order.aggregate([
@@ -678,20 +775,169 @@ const orderSummary = async (req, res) => {
         }
       },
       orders,
-      pagination: {
         totalOrders,
         totalPages: Math.ceil(totalOrders / parseInt(limit)),
         currentPage: parseInt(page),
-        limit: parseInt(limit)
-      }
+        limit: parseInt(limit),
+        isNextPage: page * parseInt(limit) < totalOrders,
+        isPreviousPage: page > 1,
     });
   } catch (error) {
+    console.log("Error in order summary:", error);
     res.status(500).json({
       message: "Internal server error",
       error: error.message,
       success: false,
     });
   }
+};
+
+// get orderSummaryById 
+const viewOrderSummary = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    if (!orderId) {
+      return res.status(400).json({
+        message: "Order ID is required",
+        success: false,
+      });
+    }
+
+    const orderDetail = await Order.findById(orderId).populate({
+      path: "products.productId",
+      select: "name category price",
+    });
+
+    if (!orderDetail) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+
+    console.log("Order detail:", orderDetail);
+
+    // Format the response to match the UI
+    const formattedResponse = {
+      customerName: orderDetail.deliveryDetails.name,
+      phoneNumber: orderDetail.deliveryDetails.phone,
+      address: orderDetail.deliveryDetails.address,
+      productDetails: orderDetail.products.map((product, index) => {
+        return {
+          srNo: index + 1,
+          category: product.productId.category,
+          productName: product.productId.name,
+          totalAmount: `₹${(product.productId.price * product.quantity).toFixed(0)}`,
+        };
+      }),
+      totalWithTaxAmount: orderDetail.totalAmount
+        ? `₹${orderDetail.totalAmount.toFixed(0)}`
+        : "NA",
+      totalWithoutTaxAmount: orderDetail.totalProductsAmount
+        ? `₹${orderDetail.totalProductsAmount.toFixed(0)}`
+        : "NA",
+    };
+
+    return res.status(200).json({
+      message: "Order fetched successfully",
+      success: true,
+      data: formattedResponse,
+    });
+  } catch (error) {
+    console.error("Error in viewOrderSummary:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      success: false,
+      error: error.message,
+    });
+  }
+};
+
+const invoice = async (req, res) => {
+  try {
+    const { orderId } = req.params; // Extract orderId from request parameters
+    const { withoutTax=false } = req.query;
+    console.log('orderId', orderId)
+    // Validate MongoDB ObjectId for orderId
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+ 
+    // Fetch the order details from the database
+    const order = await Order.findById(orderId).populate("products.productId");
+ 
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+ 
+    let totalAmount = 0,
+      taxAmount = 0;
+ 
+ 
+    let products=[]
+    for (const product of order.products) {
+      const { productId: productData, quantity } = product;
+ 
+      // Calculate total price for the product
+      const productFinalPrice = withoutTax==="true"
+        ? productData.totalAmountWithOutTax
+        : productData.totalAmountWithTax;
+      const productTotal = productFinalPrice * quantity;
+      totalAmount += productTotal;
+ 
+      // tax Amount
+      taxAmount+=productData.tax * quantity
+      products.push({
+        productId: productData._id,
+        productName:productData.name,
+        totalAmount: productFinalPrice * quantity,
+        category:productData.category
+      })
+    }
+    let result = withoutTax === "true"?{
+      finalPrice: order.totalAmount,
+      totalAmount,
+      amountPaid: order.paidAmount,
+      pendingAmount: order.pendingAmount,
+      products,
+      userDetails:order.deliveryDetails,
+      invoiceNo:order.invoiceNo,
+      invoiceDate:order.createdAt
+      
+    }:{
+      finalPrice: order.totalAmount,
+      taxAmount,
+      totalAmount,
+      amountPaid: order.paidAmount,
+      pendingAmount: order.pendingAmount,
+      products,
+      userDetails:order.deliveryDetails,
+      invoiceNo: order.invoiceNo,
+      invoiceDate: order.createdAt
+    }
+ 
+    console.log(result.userDetails)
+ 
+    // Return the order details
+    res.status(200).json({
+      message: "Order details retrieved successfully",
+      result,
+      success: true,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
 };
 module.exports = {
   createOrder,
@@ -702,4 +948,6 @@ module.exports = {
   editOrder,
   getAllOrders,
   orderSummary,
+  viewOrderSummary,
+  invoice
 };
