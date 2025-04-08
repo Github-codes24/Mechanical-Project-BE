@@ -102,7 +102,11 @@ const orderSchema = new mongoose.Schema(
     ],
     default: [], // Default to an empty array
     },
+isTaxApplied: {
+  type: Boolean,
+  default: true,
   },
+},
   {
     timestamps: true, // Automatically manage createdAt and updatedAt fields
   }

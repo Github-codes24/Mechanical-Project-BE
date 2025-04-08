@@ -111,7 +111,7 @@ const getAllReviewsByProductId = async (req, res) => {
 
        
         if (!reviews.length) {
-            return res.status(404).json({
+            return res.status(200).json({
                 success: false,
                 message: "No reviews found for this product",
                 reviews:[]
@@ -127,6 +127,7 @@ const getAllReviewsByProductId = async (req, res) => {
         });
         
         res.status(200).json({
+            message: "Reviews fetched successfully",
             success: true,
             reviews:formattedReviews,
         });
