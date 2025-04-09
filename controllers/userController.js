@@ -241,10 +241,7 @@ exports.adminAddUser = async (req, res) => {
     if (user) {
       return res.status(400).json({ message: "UserId already exists",success:false });
     }
-    const validAddress = await verifyLocation(address.trim());
-    if (!validAddress) {
-      return res.status(400).json({ message: "Invalid location",success:false });
-    }
+   
 
     const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
     if (!aadhaarNumber || !AadhaarNumberRegex.test(aadhaarNumber)) {
@@ -322,7 +319,8 @@ exports.getAllUsers = async (req, res) => {
      
       const users = await User.aggregate(query)
         .skip(skip)
-        .limit(limit);
+        .limit(limit)
+        .sort({ createdAt: -1 }); // Sort by createdAt in descending order
     
       const totalUsersResult = await User.aggregate([...query, { $count: "total" }]);
       const totalUsers = totalUsersResult.length > 0 ? totalUsersResult[0].total : 0;
@@ -429,10 +427,7 @@ if (!mongoose.Types.ObjectId.isValid(userDocId)) {
 
       if (fullName) updateFields.fullName = fullName;
       if (address) {
-          const isValidLocation = await verifyLocation(address.trim());
-          if (!isValidLocation) {
-              return res.status(400).json({ message: 'Invalid location',success:false });
-          }
+          
           updateFields.address = address;
       }
       if (gender){
@@ -656,12 +651,7 @@ exports.submitKYC = async (req, res) => {
       }
 
       
-      // Check if location is valid
-      const isValidLocation = await verifyLocation(location.trim());
-      if (!isValidLocation) {
-          return res.status(400).json({ message: 'Invalid location',success:false });
-      }
-
+      
 
       // Create and save new KYC record
       const newKYC = new KYC({
