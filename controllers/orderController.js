@@ -793,66 +793,80 @@ const orderSummary = async (req, res) => {
 };
 
 // get orderSummaryById 
-const viewOrderSummary = async (req, res) => {
+const viewOrderSummaryDetails = async (req, res) => {
   try {
     const { orderId } = req.params;
-
-    if (!orderId) {
+ 
+    // Validate order ID
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
       return res.status(400).json({
-        message: "Order ID is required",
+        message: "Valid Order ID is required",
         success: false,
       });
     }
-
-    const orderDetail = await Order.findById(orderId).populate({
+ 
+    // Fetch the order with product population
+    const order = await Order.findById(orderId).populate({
       path: "products.productId",
-      select: "name category price",
+      select: "name price category", 
     });
-
-    if (!orderDetail) {
+ 
+    if (!order) {
       return res.status(404).json({
         message: "Order not found",
         success: false,
       });
     }
-
-    console.log("Order detail:", orderDetail);
-
-    // Format the response to match the UI
-    const formattedResponse = {
-      customerName: orderDetail.deliveryDetails.name,
-      phoneNumber: orderDetail.deliveryDetails.phone,
-      address: orderDetail.deliveryDetails.address,
-      productDetails: orderDetail.products.map((product, index) => {
-        return {
-          srNo: index + 1,
-          category: product.productId.category,
-          productName: product.productId.name,
-          totalAmount: `₹${(product.productId.price * product.quantity).toFixed(0)}`,
-        };
-      }),
-      totalWithTaxAmount: orderDetail.totalAmount
-        ? `₹${orderDetail.totalAmount.toFixed(0)}`
-        : "NA",
-      totalWithoutTaxAmount: orderDetail.totalProductsAmount
-        ? `₹${orderDetail.totalProductsAmount.toFixed(0)}`
-        : "NA",
+ 
+    // Prepare product details
+    const productDetails = [];
+    let totalWithoutTax = 0;
+ 
+    order.products.forEach((item, index) => {
+      const product = item.productId;
+      if (!product) return; 
+ 
+      const productTotal = product.price * item.quantity;
+      totalWithoutTax += productTotal;
+ 
+      productDetails.push({
+        "SR.No": index + 1,
+        "Category": product.category || "Uncategorized",
+        "Product Name": product.name || "Unknown Product",
+        "Quantity": item.quantity,
+        "Unit Price": product.price.toFixed(2),
+        "Total Amount": productTotal.toFixed(2),
+      });
+    });
+ 
+    const totalWithTax = order.totalAmount || totalWithoutTax;
+ 
+    // Response formatting
+    const response = {
+      "Customer Name": order.deliveryDetails?.name || "Not provided",
+      "Phone Number": order.deliveryDetails?.phone || "Not provided",
+      "Address": order.deliveryDetails?.address || "Not provided",
+      "Product Details": productDetails,
+      "Total With Tax Amount": totalWithTax.toFixed(2),
+      "Total Without Tax Amount": totalWithoutTax.toFixed(2),
     };
-
+ 
     return res.status(200).json({
-      message: "Order fetched successfully",
+      message: "Order summary retrieved successfully",
+      data: response,
       success: true,
-      data: formattedResponse,
     });
   } catch (error) {
-    console.error("Error in viewOrderSummary:", error);
+    console.error("Error fetching order summary:", error);
     return res.status(500).json({
       message: "Internal server error",
-      success: false,
       error: error.message,
+      success: false,
     });
   }
 };
+ 
+ 
 
 const invoice = async (req, res) => {
   try {
@@ -948,6 +962,6 @@ module.exports = {
   editOrder,
   getAllOrders,
   orderSummary,
-  viewOrderSummary,
+  viewOrderSummaryDetails,
   invoice
 };

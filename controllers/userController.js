@@ -367,12 +367,8 @@ exports.adminUpdateUser = async (req, res) => {
           mpin,
           fullName,
           address,
-          gender,
-          phone,
-          email,
-          bio,
           kycStatus,
-          aadhaarNumber // Extract KYC status separately
+          aadhaarNumber  
       } = req.body;
 
       const image = req.files?.image ? req.files?.image[0].path : null;
@@ -414,51 +410,9 @@ if (!mongoose.Types.ObjectId.isValid(userDocId)) {
           
           updateFields.address = address;
       }
-      if (gender){
-         const validGender = ["male","female","other"].includes(gender.toLowerCase());
-         if(!validGender){
-           return res.status(400).json({
-            message:'invalid gender',
-            success:false,
-           })
-         }
-         updateFields.gender=gender
-      }
-      if (phone)  {
-        const phoneRegex = /^[0-9]{10}$/;
-        if (!phone || !phoneRegex.test(phone)) {
-          return res.status(400).json({
-            success: false,
-            message: "Phone number must be exactly 10 digits.",
-          });
-        }
-        const existingUser = await User
-        .findOne({ phone });
-        if(existingUser && existingUser._id.toString()!==userDocId ){
-          return res.status(400).json({ message: "Phone number already exists",success:false });
-        }
-        updateFields.phone = phone;
-      }
-      if (email){
-        const catchEmail = email.split('@');
-        if(catchEmail.length !== 2){
-          return res.status(400).json({ message: "Invalid email address",success:false });
-        }
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (!email || !emailRegex.test(email)) {
-          return res
-            .status(400)
-            .json({ success: false, message: "Invalid email format." });
-        }
-         const existingUser =
-        await User
-        .findOne({ email });
-        if(existingUser && existingUser._id.toString() !== userDocId){
-          return res.status(400).json({ message: "Email already exists",success:false });
-        }
-        updateFields.email = email;
-      }
-      if (bio) updateFields.bio = bio;
+       
+     
+     
       if (image){
         const existingUser = await User.findById(userDocId );
         if( existingUser.image){
