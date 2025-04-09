@@ -301,6 +301,9 @@ exports.getAllUsers = async (req, res) => {
       const skip = (page - 1) * limit;
 
       const query = [];
+
+      query.push({ $sort: { createdAt: -1 } }); // Sort by createdAt in descending order
+
       if (searchTitle) {
         query.push({
           $match: {
@@ -319,8 +322,7 @@ exports.getAllUsers = async (req, res) => {
      
       const users = await User.aggregate(query)
         .skip(skip)
-        .limit(limit)
-        .sort({ createdAt: -1 }); // Sort by createdAt in descending order
+        .limit(limit) // Sort by createdAt in descending order
     
       const totalUsersResult = await User.aggregate([...query, { $count: "total" }]);
       const totalUsers = totalUsersResult.length > 0 ? totalUsersResult[0].total : 0;
