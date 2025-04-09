@@ -100,7 +100,7 @@ exports.loginUser = async (req, res) => {
 // Update User (excluding userId & mpin)
 exports.updateUser = async (req, res) => {
   const { userId } = req.params;
-  const {fullName,gender, email,address,bio,phone} = req.body;  
+  const {fullName,gender, email,address,phone} = req.body;  
   const image =   req.files?.image? req.files?.image[0].path : null;
 
   try {
@@ -153,22 +153,6 @@ exports.updateUser = async (req, res) => {
 
     }
 
- if(phone){
-    const phoneRegex = /^[0-9]{10}$/;
-    if (!phone || !phoneRegex.test(phone)) {
-      return res.status(400).json({
-        success: false,
-        message: "Phone number must be exactly 10 digits.",
-      });
-    }
-    const validPhone = await User
-    .findOne({ phone });
-    if(validPhone){
-      return res.status(400).json({ message: "Phone number already exists",success:false });
-    }
-    user.phone = phone;
-    }
-
     if(image){
       user.image = image;
     }   
@@ -183,9 +167,7 @@ exports.updateUser = async (req, res) => {
       }
       user.address = address;
     }
-    if(bio){
-      user.bio = bio;
-    }
+    
     const updatedUser = await user.save();
     res.status(200).json({ message: "User updated successfully", success:true, data: updatedUser });
   } catch (error) {
