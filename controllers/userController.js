@@ -100,9 +100,9 @@ exports.loginUser = async (req, res) => {
 // Update User (excluding userId & mpin)
 exports.updateUser = async (req, res) => {
   const { userId } = req.params;
-  const {fullName,gender, email,address,phone} = req.body;  
+  const {fullName,gender, email,address,bio,phone} = req.body;  
   const image =   req.files?.image? req.files?.image[0].path : null;
-
+ 
   try {
     if (!userId) {
       return res.status(400).json({ message: "userId is required",success:false });
@@ -110,19 +110,16 @@ exports.updateUser = async (req, res) => {
     if (!mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({ message: "Invalid userId",success:false });
     }
-
+ 
     const user = await User.findById(userId);
     if (!user) {
       return res.status(404).json({ message: "User not found",success:false }); 
     }
-    const capitalizeFirstLetter = (name) => {
-      return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
-    };
+ 
  if(fullName){
- const updatedFullName = capitalizeFirstLetter(fullName)
-    user.fullName = updatedFullName;
+    user.fullName = fullName;
     }
-
+ 
  if(gender){
   const validGender = ['male','female','other'].includes(gender.toLowerCase());
   if(!validGender){
@@ -130,29 +127,51 @@ exports.updateUser = async (req, res) => {
   }
     user.gender=gender.toLowerCase();
  }
-
-    if(email){ 
-
-    const catchEmail = email.split('@');
-    if(catchEmail.length !== 2){
-      return res.status(400).json({ message: "Invalid email address",success:false });
-    }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!email || !emailRegex.test(email)) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid email format." });
-    }
-     const validEmail =
-    await User
-    .findOne({ email });
-    if(validEmail){
-      return res.status(400).json({ message: "Email already exists",success:false });
-    }
-      user.email = email;
-
-    }
-
+ //
+ if (email) {
+  const catchEmail = email.split('@');
+  if (catchEmail.length !== 2) {
+    return res.status(400).json({ message: "Invalid email address", success: false });
+  }
+ 
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(email)) {
+    return res.status(400).json({ success: false, message: "Invalid email format." });
+  }
+ 
+  // Only check for duplicate email in other users
+  const existingEmail = await User.findOne({ email, _id: { $ne: userId } });
+  if (existingEmail) {
+    return res.status(400).json({ message: "Email already exists", success: false });
+  }
+ 
+  user.email = email;
+}
+ 
+ ///
+ 
+    
+if (phone) {
+  const phoneRegex = /^[0-9]{10}$/;
+  if (!phoneRegex.test(phone)) {
+    return res.status(400).json({
+      success: false,
+      message: "Phone number must be exactly 10 digits.",
+    });
+  }
+ 
+  // Only check for duplicate phone in other users
+  const existingPhone = await User.findOne({ phone, _id: { $ne: userId } });
+  if (existingPhone) {
+    return res.status(400).json({ message: "Phone number already exists", success: false });
+  }
+ 
+  user.phone = phone;
+}
+ 
+ 
+ 
+ 
     if(image){
       user.image = image;
     }   
@@ -167,7 +186,9 @@ exports.updateUser = async (req, res) => {
       }
       user.address = address;
     }
-    
+    if(bio){
+      user.bio = bio;
+    }
     const updatedUser = await user.save();
     res.status(200).json({ message: "User updated successfully", success:true, data: updatedUser });
   } catch (error) {
