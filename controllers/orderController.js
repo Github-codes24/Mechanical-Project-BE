@@ -188,7 +188,9 @@ const confirmOrder = async (req, res) => {
       totalProductsAmount: newdummyOrder.totalProductsAmount,
       deliveryCharge: newdummyOrder.deliveryCharge,
       totalAmount: newdummyOrder.totalPayableAmout,
-      status: "Pending", // Set the initial status of the order
+      status: "Pending",
+      invoiceNo: await generateInvoiceNo(),
+
     });
 
     // Save the new order to the database
@@ -824,7 +826,7 @@ const viewOrderSummaryDetails = async (req, res) => {
  
     order.products.forEach((item, index) => {
       const product = item.productId;
-      if (!product) return; 
+      if (!product) return;
  
       const productTotal = product.price * item.quantity;
       totalWithoutTax += productTotal;
@@ -840,6 +842,8 @@ const viewOrderSummaryDetails = async (req, res) => {
     });
  
     const totalWithTax = order.totalAmount || totalWithoutTax;
+    const paidAmount = order.paidAmount || 0; 
+    const pendingAmount = totalWithTax - paidAmount;
  
     // Response formatting
     const response = {
@@ -849,6 +853,9 @@ const viewOrderSummaryDetails = async (req, res) => {
       "Product Details": productDetails,
       "Total With Tax Amount": totalWithTax.toFixed(2),
       "Total Without Tax Amount": totalWithoutTax.toFixed(2),
+      "Total Product's Price": totalWithTax.toFixed(2),
+      "Paid Amount": paidAmount.toFixed(2),
+      "Pending Amount": pendingAmount.toFixed(2),
     };
  
     return res.status(200).json({
