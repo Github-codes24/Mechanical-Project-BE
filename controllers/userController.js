@@ -368,12 +368,8 @@ exports.getAdminUserById = async (req, res) => {
 
       const kyc = await KYC.findOne({ userId });
 
-      if (!kyc) {
-          return res.status(404).json({ message: 'KYC not found for this user',success:false });
-      }
-      
 
-      res.status(200).json({ user,kycDetails:kyc,success:true,message:'User data fetch successfull' });
+      res.status(200).json({ user,kycDetails:kyc?kyc:[],success:true,message:'User data fetch successfull' });
   } catch (error) {
     console.log(error)
       res.status(500).json({ message: 'Server error', error:error.message ,success:false});
@@ -434,7 +430,7 @@ if (!mongoose.Types.ObjectId.isValid(userDocId)) {
       if (image){
         const existingUser = await User.findById(userDocId );
         if( existingUser.image){
-          const publicId = existingUser.image?.split("/").pop().split(".")[0]; // Extract public ID from the URL
+          const publicId = existingUser.image?.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
           await cloudinary.uploader.destroy(publicId, (error, result) => {
             if (error) {
               console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
@@ -479,12 +475,12 @@ if (!mongoose.Types.ObjectId.isValid(userDocId)) {
 
       if (aadhaarFront){
         if( updatedKYC.aadhaarFront){
-          const publicId = updatedKYC.aadhaarFront?.split("/").pop().split(".")[0]; // Extract public ID from the URL
+          const publicId = updatedKYC.aadhaarFront?.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
           await cloudinary.uploader.destroy(publicId, (error, result) => {
             if (error) {
               console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
             } else {
-              console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+              console.log(`aadhaarFront ${publicId} deleted from Cloudinary:`, result);
             }
           });
         }
@@ -495,12 +491,12 @@ if (!mongoose.Types.ObjectId.isValid(userDocId)) {
 
       if (aadhaarBack){
         if( updatedKYC.aadhaarBack){
-          const publicId = updatedKYC.aadhaarBack?.split("/").pop().split(".")[0]; // Extract public ID from the URL
+          const publicId = updatedKYC.aadhaarBack?.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
           await cloudinary.uploader.destroy(publicId, (error, result) => {
             if (error) {
               console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
             } else {
-              console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+              console.log(`aadhaarBack ${publicId} deleted from Cloudinary:`, result);
             }
           });
         }
@@ -510,12 +506,12 @@ if (!mongoose.Types.ObjectId.isValid(userDocId)) {
 
       if (shopPhoto){
         if( updatedKYC.shopPhoto){
-          const publicId = updatedKYC.shopPhoto?.split("/").pop().split(".")[0]; // Extract public ID from the URL
+          const publicId = updatedKYC.shopPhoto?.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
           await cloudinary.uploader.destroy(publicId, (error, result) => {
             if (error) {
               console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
             } else {
-              console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+              console.log(`shopPhoto ${publicId} deleted from Cloudinary:`, result);
             }
           });
         }
