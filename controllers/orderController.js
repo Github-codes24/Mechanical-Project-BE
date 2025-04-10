@@ -1057,6 +1057,7 @@ const paymentSlip = async (req, res) => {
         name: item.productId?.name || "Unknown Product",
         model: item.productId?.model || "Unknown Model",
         quantity: item.quantity,
+        image: item.productId?.image || [],
       })),
       contactInfo:order.deliveryDetails,
       totalProductsAmount: order.totalProductsAmount,
@@ -1076,6 +1077,170 @@ const paymentSlip = async (req, res) => {
     });
   }
 };
+
+
+const getProductFromOrderHistory = async (req, res) => {
+  try {
+    const { orderId, productId } = req.params;
+ 
+    if (!orderId || !productId) {
+      return res
+        .status(400)
+        .json({ message: "Order ID and Product ID are required." });
+    }
+    if (
+      !mongoose.Types.ObjectId.isValid(orderId) ||
+      !mongoose.Types.ObjectId.isValid(productId)
+    ) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid Product ID and order ID" });
+    }
+ 
+    // Find the order
+    const order = await Order.findById(orderId).lean();
+    if (!order) {
+      return res.status(404).json({ message: "Order not found." });
+    }
+ 
+    // Check if product exists in order
+    const productInOrder = order.products.find(
+      (p) => p.productId.toString() === productId
+    );
+    if (!productInOrder) {
+      return res
+        .status(404)
+        .json({ message: "Product not found in the specified order." });
+    }
+ 
+    // Fetch full product details
+    const product = await Product.findById(productId).lean();
+    if (!product) {
+      return res.status(404).json({ message: "Product not found." });
+    }
+ 
+    // Calculate discounted price
+    const discountedPrice =
+      product.price - (product.price * product.discount) / 100;
+ 
+    // Prepare response
+    const data = {
+      name: product.name,
+      description: product.description,
+      originalPrice: product.price,
+      discountedPrice: discountedPrice,
+      Total: discountedPrice,
+      discountPercentage: product.discount,
+      deliveryCharge: product.deliveryCharge,
+      image: product.image?.[0] || null,
+      points: product.points,
+      orderDeliveryDetails: order.deliveryDetails,
+      orderDate: order.createdAt,
+    };
+ 
+    return res.status(200).json({
+      success: true,
+      message: "Order History",
+      productDetails: data,
+    });
+  } catch (error) {
+    console.error("Error fetching product from order history:", error);
+    return res.status(500).json({
+      success: false,
+      error: true,
+      message: error.message,
+    });
+  }
+};
+
+const userOrderSummary = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+ 
+    // Validate Order ID
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Valid Order ID is required",
+        success: false,
+      });
+    }
+ 
+    // Get order with populated product details
+    const order = await Order.findById(orderId).populate({
+      path: "products.productId",
+      select: "name price description image points discount deliveryCharge", 
+    });
+ 
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+ 
+    // Initialize required fields
+    let totalProductPrice = 0;
+    let totalItems = 0;
+    const productDetails = [];
+ 
+    order.products.forEach((item) => {
+      const product = item.productId;
+      if (!product) return;
+ 
+      const quantity = item.quantity;
+      const unitPrice = product.price;
+      const total = unitPrice * quantity;
+ 
+      totalProductPrice += total;
+      totalItems += quantity;
+ 
+      productDetails.push({
+        name: product.name || "Unknown Product",
+        description: product.description || "",
+        quantity,
+        price: unitPrice,
+        total,
+        image: product.image || null, 
+        points: product.points || 0,
+        discountPercentage: product.discount || 0,
+      });
+    });
+ 
+    // Set delivery charges (optional: from DB or fixed)
+    const deliveryCharges = order.products.reduce((sum, item) => {
+      return sum + item.productId.deliveryCharge;
+    }, 0);
+    // Prepare response
+    const response = {
+      orderId: order._id,
+      orderDate: order.createdAt.toDateString(),
+      productDetails,
+      totalItems,
+      totalProductPrice,
+      deliveryCharges,
+      orderTotal: totalProductPrice + deliveryCharges,
+      deliveryDetails: {
+        name: order.deliveryDetails?.name || "Not provided",
+        phone: order.deliveryDetails?.phone || "Not provided",
+        address: order.deliveryDetails?.address || "Not provided",
+        deliveryId: order.deliveryDetails?.id || "Not provided",
+      },
+    };
+ 
+    return res.status(200).json({
+      message: "Order summary retrieved successfully",
+      data: response,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching order summary:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      success: false,
+      error: error.message,
+    });
+  }
+};
 module.exports = {
   createOrder,
   orderHistory,
@@ -1088,5 +1253,7 @@ module.exports = {
   viewOrderSummaryDetails,
   invoice,
   paymentSlip,
-  paymentHistory
+  paymentHistory,
+  getProductFromOrderHistory,
+  userOrderSummary
 };
