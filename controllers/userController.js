@@ -100,101 +100,76 @@ exports.loginUser = async (req, res) => {
 };
 
 // Update User (excluding userId & mpin)
+// Update User (excluding userId & mpin)
 exports.updateUser = async (req, res) => {
   const { userId } = req.params;
-  const {fullName,gender, email,address,bio,phone} = req.body;  
-  const image =   req.files?.image? req.files?.image[0].path : null;
+  const { gender, phone } = req.body;
+  const cleanPhone = phone?.trim();
+  const image = req.files?.image
+    ? Array.isArray(req.files.image)
+      ? req.files.image[0].path
+      : req.files.image.path
+    : null;
+ 
+  // Basic validation
+  if (!userId) {
+    return res.status(400).json({ success: false, message: "userId is required" });
+  }
+ 
+  if (!mongoose.Types.ObjectId.isValid(userId)) {
+    return res.status(400).json({ success: false, message: "Invalid userId" });
+  }
  
   try {
-    if (!userId) {
-      return res.status(400).json({ message: "userId is required",success:false });
-    }
-    if (!mongoose.Types.ObjectId.isValid(userId)) {
-      return res.status(400).json({ message: "Invalid userId",success:false });
-    }
- 
     const user = await User.findById(userId);
     if (!user) {
-      return res.status(404).json({ message: "User not found",success:false }); 
+      return res.status(404).json({ success: false, message: "User not found" });
     }
  
- if(fullName){
-    user.fullName = fullName;
-    }
- 
- if(gender){
-  const validGender = ['male','female','other'].includes(gender.toLowerCase());
-  if(!validGender){
-    return res.status(400).json({ message : "Invalid gender",success:false });
-  }
-    user.gender=gender.toLowerCase();
- }
- //
- if (email) {
-  const catchEmail = email.split('@');
-  if (catchEmail.length !== 2) {
-    return res.status(400).json({ message: "Invalid email address", success: false });
-  }
- 
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(email)) {
-    return res.status(400).json({ success: false, message: "Invalid email format." });
-  }
- 
-  // Only check for duplicate email in other users
-  const existingEmail = await User.findOne({ email, _id: { $ne: userId } });
-  if (existingEmail) {
-    return res.status(400).json({ message: "Email already exists", success: false });
-  }
- 
-  user.email = email;
-}
- 
- ///
- 
-    
-if (phone) {
-  const phoneRegex = /^[0-9]{10}$/;
-  if (!phoneRegex.test(phone)) {
-    return res.status(400).json({
-      success: false,
-      message: "Phone number must be exactly 10 digits.",
-    });
-  }
- 
-  // Only check for duplicate phone in other users
-  const existingPhone = await User.findOne({ phone, _id: { $ne: userId } });
-  if (existingPhone) {
-    return res.status(400).json({ message: "Phone number already exists", success: false });
-  }
- 
-  user.phone = phone;
-}
- 
- 
- 
- 
-    if(image){
-      user.image = image;
-    }   
-    if(address){
-      const isValidLocation = await verifyLocation(address.trim())
-       
-      if(!isValidLocation){
-        return res.status(400).json({
-          message:'invalid location',
-          success:false,
-        })
+    // Validate and update gender
+    if (gender) {
+      const allowedGenders = ['male', 'female', 'other'];
+      if (!allowedGenders.includes(gender.toLowerCase())) {
+        return res.status(400).json({ success: false, message: "Invalid gender" });
       }
-      user.address = address;
+      user.gender = gender.toLowerCase();
     }
-    if(bio){
-      user.bio = bio;
+ 
+    // Validate and update phone
+    if (cleanPhone) {
+      const phoneRegex = /^[0-9]{10}$/;
+      if (!phoneRegex.test(cleanPhone)) {
+        return res.status(400).json({ success: false, message: "Phone number must be exactly 10 digits." });
+      }
+ 
+      const existingUser = await User.findOne({ phone: cleanPhone, _id: { $ne: userId } });
+      if (existingUser) {
+        return res.status(400).json({ success: false, message: "Phone number already exists" });
+      }
+ 
+      user.phone = cleanPhone;
     }
+ 
+    // Update image if provided
+    if (image) {
+      user.image = image;
+    }
+ 
+    // Save updated user
     const updatedUser = await user.save();
-    res.status(200).json({ message: "User updated successfully", success:true, data: updatedUser });
+ 
+    res.status(200).json({
+      success: true,
+      message: "User updated successfully",
+      data: updatedUser,
+    });
   } catch (error) {
-    res.status(500).json({success:false, message: 'Server error', error:error.message });
+    console.error("Update User Error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message,
+    });
   }
 };
 exports.getUserById = async (req, res) => {
