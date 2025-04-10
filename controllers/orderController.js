@@ -329,6 +329,12 @@ const addOrder = async (req, res) => {
     const deliveryCharge =100
     const paidAmount = Number(pA)
     
+
+    if(paidAmount<=0) return res.status(400).json({
+        message: 'paidAmount is required and should be a positive number',
+        success: false
+    }
+    )
  
     // Validate required fields
     if (!userId || !products || !Array.isArray(products) || products.length === 0||!paidAmount) {
@@ -403,10 +409,20 @@ const addOrder = async (req, res) => {
         });
       }
  
+
+   
       // Calculate total price for the product
       const productFinalPrice = withoutTax?productDetails.totalAmountWithOutTax:productDetails.totalAmountWithTax
       const productTotal = productFinalPrice * quantity;
       totalAmount += productTotal;
+
+       
+      if(totalAmount<paidAmount){
+        return res.status(400).json({
+          message:'amount is greater than total amount',
+          success:false,
+        })
+      }
  
       // Add product details to the items array
       items.push({
@@ -417,6 +433,9 @@ const addOrder = async (req, res) => {
         total: productTotal,
       });
     }
+
+
+   
  
     // Calculate total payable amount
     const totalPayableAmount = totalAmount + deliveryCharge;
@@ -464,6 +483,12 @@ const editOrder = async (req, res) => {
     const { orderId } = req.params; // Extract orderId from request parameters
     let {  products, deliveryDetails, status, paidAmount:pA, withoutTax} = req.body;
     const deliveryCharge = 100;
+    const paidAmount = Number(pA)
+
+    if(paidAmount<=0) return res.status(400).json({
+      message: 'paidAmount is required and should be a positive number',
+      success: false
+  })
  
     // Validate MongoDB ObjectId for orderId
     if (!mongoose.Types.ObjectId.isValid(orderId)) {
@@ -960,6 +985,97 @@ const invoice = async (req, res) => {
     });
   }
 };
+
+const paymentHistory = async (req, res) => {
+  try {
+    const { userId } = req.params;
+ 
+    // Validate MongoDB ObjectId for userId
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        message: "Invalid userId",
+        success: false,
+      });
+    }
+ 
+    // Check if the user exists
+    const userExists = await User.findById(userId);
+    if (!userExists) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+ 
+    // Fetch all orders for the user
+    const orders = await Order.find({ userId });
+ 
+    // Add isPaymentCompleted field to each order
+    const updatedOrders = orders.map(order => ({
+      ...order.toObject(),
+      isPaymentCompleted: order.pendingAmount === 0,
+    }));
+    res.status(200).json({
+      message: "Order history retrieved successfully",
+      orders:updatedOrders,
+      success: true,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const paymentSlip = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+ 
+    // Validate MongoDB ObjectId for userId
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+ 
+ 
+    // Fetch all orders for the user
+    const order = await Order.findById( orderId ).populate("products.productId");
+ 
+    if(!order){
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+        });
+    }
+ 
+    const data={
+      products:order.products.map((item) => ({
+        name: item.productId?.name || "Unknown Product",
+        model: item.productId?.model || "Unknown Model",
+        quantity: item.quantity,
+      })),
+      contactInfo:order.deliveryDetails,
+      totalProductsAmount: order.totalProductsAmount,
+      totalAmount: order.totalAmount,
+      shippingFee: order.deliveryCharge,
+    }
+    res.status(200).json({
+      message: "Order history retrieved successfully",
+      data,
+      success: true,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
 module.exports = {
   createOrder,
   orderHistory,
@@ -970,5 +1086,7 @@ module.exports = {
   getAllOrders,
   orderSummary,
   viewOrderSummaryDetails,
-  invoice
+  invoice,
+  paymentSlip,
+  paymentHistory
 };
