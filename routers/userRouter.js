@@ -25,7 +25,10 @@ adminUserRouter.post("/addUser",upload.fields([
     { name: 'aadhaarBack', maxCount: 1 },
     { name: 'shopPhoto', maxCount: 1 }]), adminAddUser);
 adminUserRouter.put("/update/:userDocId",upload.fields([
-    { name: 'image', maxCount: 1 }]),adminUpdateUser);
+    { name: 'image', maxCount: 1 },
+    { name: 'aadhaarFront', maxCount: 1 },
+    { name: 'aadhaarBack', maxCount: 1 },
+    { name: 'shopPhoto', maxCount: 1 }]),adminUpdateUser);
 adminUserRouter.delete("/delete/:userId",deleteUser);    
 adminUserRouter.put("/blockUnblock/:userId",adminUserBlockUnblock);  
 adminUserRouter.get("/getAllUsersList",getAllUsersList);
