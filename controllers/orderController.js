@@ -944,6 +944,53 @@ const viewOrderSummaryDetails = async (req, res) => {
   }
 };
  
+
+// delete order by id
+const deleteOrder = async (req, res) => {
+  try {
+    const { orderId } = req.params; // Extract orderId from request parameters
+    // Validate MongoDB ObjectId for orderId
+  if(!orderId){
+    return res.status(400).json({
+        message: "OrderId is required",
+        success: false,
+      });
+  }
+
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+
+ 
+    // Delete the order from the database
+    const deletedOrder = await Order.findByIdAndDelete(orderId);
+
+    if (!deletedOrder) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+ 
+    return res.status(200).json({
+      message: "Order deleted successfully",
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error deleting order:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+ 
+
  
 
 const invoice = async (req, res) => {
@@ -1305,5 +1352,6 @@ module.exports = {
   paymentHistory,
   getProductFromOrderHistory,
   userOrderSummary,
-  getOrderById
+  getOrderById,
+  deleteOrder
 };
