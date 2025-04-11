@@ -693,6 +693,51 @@ const getAllOrders = async (req, res) => {
   }
 };
 
+const getOrderById = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+
+    const order = await Order.findById(orderId);
+
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+
+    let data ={}
+
+    data._id = order._id
+    data.basicInfo = order.deliveryDetails
+    data.status = order.status
+    data.totalAmount = order.totalAmount
+    data.paidAmount = order.paidAmount
+    data.padingAmount = order.pendingAmount
+
+    res.status(200).json({
+      message: "Order retrieved successfully",
+      success: true,
+      data,
+    })
+
+
+}
+catch (error) {
+  res.status(500).json({
+    message: "Internal server error",
+    error: error.message,
+    success: false,
+  });
+}
+}
 const orderSummary = async (req, res) => {
   try {
     const { startDate, endDate, page = 1, limit = 10 } = req.query;
@@ -1255,5 +1300,6 @@ module.exports = {
   paymentSlip,
   paymentHistory,
   getProductFromOrderHistory,
-  userOrderSummary
+  userOrderSummary,
+  getOrderById
 };
