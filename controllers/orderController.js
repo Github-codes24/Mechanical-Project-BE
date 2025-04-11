@@ -600,7 +600,9 @@ const editOrder = async (req, res) => {
     }
  
     // Save the updated order
-    const updatedOrder = await order.save();
+   await order.save();
+
+   const updatedOrder = await Order.findById(orderId).populate('products.productId', 'name price');
  
     res.status(200).json({
       message: "Order updated successfully",
@@ -704,7 +706,7 @@ const getOrderById = async (req, res) => {
       });
     }
 
-    const order = await Order.findById(orderId);
+    const order = await Order.findById(orderId).populate('products.productId', 'name price');
 
     if (!order) {
       return res.status(404).json({
@@ -713,19 +715,12 @@ const getOrderById = async (req, res) => {
       });
     }
 
-    let data ={}
-
-    data._id = order._id
-    data.basicInfo = order.deliveryDetails
-    data.status = order.status
-    data.totalAmount = order.totalAmount
-    data.paidAmount = order.paidAmount
-    data.padingAmount = order.pendingAmount
+   
 
     res.status(200).json({
       message: "Order retrieved successfully",
       success: true,
-      data,
+      order,
     })
 
 
