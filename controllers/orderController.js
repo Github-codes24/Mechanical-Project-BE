@@ -880,7 +880,7 @@ const viewOrderSummaryDetails = async (req, res) => {
     // Fetch the order with product population
     const order = await Order.findById(orderId).populate({
       path: "products.productId",
-      select: "name price category", 
+      select: "name price category tax", 
     });
  
     if (!order) {
@@ -893,13 +893,14 @@ const viewOrderSummaryDetails = async (req, res) => {
     // Prepare product details
     const productDetails = [];
     let totalWithoutTax = 0;
- 
+ console.log(order.products);
     order.products.forEach((item, index) => {
       const product = item.productId;
       if (!product) return;
  
       const productTotal = product.price * item.quantity;
-      totalWithoutTax += productTotal;
+    
+      totalWithoutTax += productTotal-product.tax;
  
       productDetails.push({
         "SR.No": index + 1,
@@ -949,7 +950,6 @@ const invoice = async (req, res) => {
   try {
     const { orderId } = req.params; // Extract orderId from request parameters
     const { withoutTax=false } = req.query;
-    console.log('orderId', orderId)
     // Validate MongoDB ObjectId for orderId
     if (!mongoose.Types.ObjectId.isValid(orderId)) {
       return res.status(400).json({
@@ -970,11 +970,14 @@ const invoice = async (req, res) => {
  
     let totalAmount = 0,
       taxAmount = 0;
- 
+ console.log(order.products);
  
     let products=[]
     for (const product of order.products) {
+    
       const { productId: productData, quantity } = product;
+
+      
  
       // Calculate total price for the product
       const productFinalPrice = withoutTax==="true"
@@ -1014,7 +1017,7 @@ const invoice = async (req, res) => {
       invoiceDate: order.createdAt
     }
  
-    console.log(result.userDetails)
+     
  
     // Return the order details
     res.status(200).json({
@@ -1023,6 +1026,7 @@ const invoice = async (req, res) => {
       success: true,
     });
   } catch (error) {
+    console.error("Error fetching order details:", error);
     res.status(500).json({
       message: "Internal server error",
       error: error.message,
