@@ -4,6 +4,9 @@ const Order = require("../models/orderModel");
 const { default: mongoose } = require("mongoose");
 const User = require("../models/userModel");
 const dummyOrder = require("../models/dummyOrder");
+const adminNotification = require("../models/adminNotificationModel");
+const { createNotificationForAdmin } = require("../utils/socketHandler");
+const getDateByName = require("../utils/getDateByName");
 
 
 const generateInvoiceNo = async () => {
@@ -154,57 +157,82 @@ const createOrder = async (req, res) => {
 };
 const confirmOrder = async (req, res) => {
   try {
-  
-    const {dummyOrderId}=req.body
-
-    if(!dummyOrderId){
+    const { dummyOrderId } = req.body;
+ 
+    if (!dummyOrderId) {
       return res.status(400).json({
-        message:'dummyOrderId is required',
-        success:false
-      })
+        message: "dummyOrderId is required",
+        success: false,
+      });
     }
-
+ 
     if (!mongoose.Types.ObjectId.isValid(dummyOrderId)) {
       return res.status(400).json({
         message: "Invalid dummyOrderId",
         success: false,
       });
     }
-
-    const newdummyOrder = await dummyOrder.findById(dummyOrderId)
-
-    if(!newdummyOrder){
+ 
+    const newdummyOrder = await dummyOrder.findById(dummyOrderId);
+ 
+    if (!newdummyOrder) {
       return res.status(400).json({
-        message:'dummyOrder not found',
-        success:false
-      })
+        message: "dummyOrder not found",
+        success: false,
+      });
     }
-   const conuntOrder = await Order.countDocuments()
+    const conuntOrder = await Order.countDocuments();
     const newOrder = new Order({
       userId: newdummyOrder.userId,
-      orderId:`ORD-MH${conuntOrder+1}`,
+      orderId: `ORD-MH${conuntOrder + 1}`,
       products: newdummyOrder.products,
       deliveryDetails: newdummyOrder.deliveryDetails,
       totalProductsAmount: newdummyOrder.totalProductsAmount,
       deliveryCharge: newdummyOrder.deliveryCharge,
       totalAmount: newdummyOrder.totalPayableAmout,
-      status: "Pending",
+      status: "Pending", // Set the initial status of the order
       invoiceNo: await generateInvoiceNo(),
-
     });
-
+ 
     // Save the new order to the database
     const savedOrder = await newOrder.save();
-
+ 
     // Delete the dummy order after confirmation
     await newdummyOrder.deleteOne();
-
+ 
+    const orderData = await Order.findById(savedOrder._id).populate(
+      "products.productId"
+    );
+ 
+    const products = [];
+    orderData.products.forEach((product) => {
+      products.push({
+        productId: product.productId._id,
+        name: product.productId.name,
+        price: product.productId.price,
+        quantity: product.quantity,
+      });
+    });
+ 
+    const totalQuantity = orderData.products.reduce(
+      (sum, product) => sum + product.quantity,
+      0
+    );
+ 
+    const notification = new adminNotification({
+      orderId: orderData._id,
+      products,
+      totalPrice: orderData.totalAmount,
+      totalQuantity,
+    });
+    await notification.save()
+    
+    createNotificationForAdmin(notification);
     res.status(201).json({
       message: "Order confirmed successfully",
       order: savedOrder,
       success: true,
     });
- 
   } catch (error) {
     res.status(500).json({
       message: "Internal server error",
