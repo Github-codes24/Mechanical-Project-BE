@@ -998,7 +998,7 @@ const invoice = async (req, res) => {
     let result = withoutTax === "true"?{
       finalPrice: order.totalAmount,
       totalAmount,
-      amountPaid: order.paidAmount,
+      amountPaid: order.payments,
       pendingAmount: order.pendingAmount,
       products,
       userDetails:order.deliveryDetails,
