@@ -532,7 +532,7 @@ exports.deleteUser = async (req, res) => {
 
       const deleteImageFromCloudinary = async (imageUrl) => {
         if (imageUrl) {
-          const publicId = imageUrl.split("/").pop().split(".")[0]; // Extract public ID from the URL
+          const publicId = imageUrl?.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/"); // Extract public ID from the URL
           await cloudinary.uploader.destroy(publicId, (error, result) => {
             if (error) {
               console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
@@ -552,7 +552,7 @@ exports.deleteUser = async (req, res) => {
       const deletedUser = await User.findByIdAndDelete(userId);
 
       if(deletedUser.image){
-        const publicId = deletedUser.image.split("/").pop().split(".")[0]; // Extract public ID from the URL
+        const publicId = deletedUser.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");  // Extract public ID from the URL
         await cloudinary.uploader.destroy(publicId, (error, result) => {
           if (error) {
             console.error(`Error deleting image ${publicId} from Cloudinary:`, error);

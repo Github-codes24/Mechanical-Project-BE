@@ -36,7 +36,7 @@ const editReferAndEarnPolicy = async (req, res) => {
   
     if(content) referAndEarnPolicy.content = content;
     if(image){
-       const publicId = referAndEarnPolicy.image.split('/').pop().split('.')[0];
+       const publicId = referAndEarnPolicy.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/"); 
             const result = await cloudinary.uploader.destroy(publicId);
             referAndEarnPolicy.image = image
     } 

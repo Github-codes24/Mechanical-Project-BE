@@ -36,7 +36,7 @@ const editAboutUs = async (req, res) => {
     if(content) aboutUs.content = content;
     if(image){
 
-      const publicId = aboutUs.image.split('/').pop().split('.')[0];
+      const publicId = aboutUs.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/"); 
       const result = await cloudinary.uploader.destroy(publicId);
       aboutUs.image = image
     } 

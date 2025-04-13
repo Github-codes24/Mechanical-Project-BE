@@ -94,7 +94,7 @@ exports.updateAdmin = async (req, res) => {
     if(userName) admin.userName=userName
 
     if(image) {
-         const publicId = admin.image.split('/').pop().split('.')[0];
+         const publicId = admin.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/"); 
             const result = await cloudinary.uploader.destroy(publicId);
             admin.image= image
     }
