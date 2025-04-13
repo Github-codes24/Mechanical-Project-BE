@@ -186,7 +186,7 @@ const updateProduct = async (req, res) => {
       );
       // Delete filtered images from Cloudinary
       for (const image of filteredImages) {
-        const publicId = image.split("/").pop().split(".")[0]; // Extract public ID from the URL
+        const publicId = image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/"); // Extract public ID from the URL
         await cloudinary.uploader.destroy(publicId, (error, result) => {
           if (error) {
             console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
@@ -208,7 +208,7 @@ const updateProduct = async (req, res) => {
       );
       // Delete filtered images from Cloudinary
       for (const image of filteredImages) {
-        const publicId = image.split("/").pop().split(".")[0]; // Extract public ID from the URL
+        const publicId = image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");  // Extract public ID from the URL
         await cloudinary.uploader.destroy(publicId, (error, result) => {
           if (error) {
             console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
@@ -537,7 +537,7 @@ const deleteProduct = async (req, res) => {
     // Delete images from Cloudinary
     if (deletedProduct.image && deletedProduct.image.length > 0) {
       for (const image of deletedProduct.image) {
-      const publicId = image.split("/").pop().split(".")[0]; // Extract public ID from the URL
+      const publicId = image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");  // Extract public ID from the URL
       await cloudinary.uploader.destroy(publicId, (error, result) => {
         if (error) {
         console.error(`Error deleting image ${publicId} from Cloudinary:`, error);

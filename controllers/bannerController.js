@@ -71,7 +71,7 @@ const updateBanner = async (req, res) => {
       })
     }
     if(image){
-      const publicId = banner.image.split('/').pop().split('.')[0];
+      const publicId = banner.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/"); 
       const result = await cloudinary.uploader.destroy(publicId);
     }
  
@@ -175,7 +175,7 @@ const deleteBannerById = async (req, res) => {
         .json({ success: false, message: "Banner not found" });
     }
 
-     const publicId = deletedBanner.image.split('/').pop().split('.')[0];
+     const publicId = deletedBanner.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/"); 
                 const result = await cloudinary.uploader.destroy(publicId);
  
     res
