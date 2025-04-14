@@ -494,12 +494,12 @@ if (!mongoose.Types.ObjectId.isValid(userDocId)) {
         updatedKYC.shopPhoto = shopPhoto;
       } 
 
-
+     if(updatedKYC){
       await updatedKYC.save()
+     }
+   
 
-      if (!updatedKYC) {
-        return res.status(404).json({ message: 'KYC record not found for this user',suceess:false });
-    }
+       
       res.status(200).json({ 
           message: 'User updated successfully', 
           user: updatedUser ,
@@ -508,6 +508,7 @@ if (!mongoose.Types.ObjectId.isValid(userDocId)) {
       });
 
   } catch (error) {
+    console.log(error)
       res.status(500).json({ message: 'Server error', error:error.message,success:false });
   }
 };
