@@ -285,6 +285,8 @@ const getSupplierList = async (req, res, next) => {
       .sort({ createdAt: -1 })  
 
     // Format response data
+    // Pagination details
+    const hasNextPage = (page * limit) < total;
     const data = suppliers.map((supplier) => ({
       id: supplier._id,
       name: supplier.name,
