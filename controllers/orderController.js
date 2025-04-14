@@ -1197,6 +1197,50 @@ const paymentSlip = async (req, res) => {
   }
 };
 
+const getAllPaymentSlips = async (req, res) => {
+  try{
+    const {limit = 10, page = 1 } = req.query;
+    const userId = req.params.userId;
+    const skip = (page - 1) * limit;
+
+    if(!userId){
+      return res.status(400).json({
+        message: "UserId is required",
+        success: false,
+      });
+    }
+
+    if(!mongoose.Types.ObjectId.isValid(userId)){
+      return res.status(400).json({
+        message: "Invalid userId",
+        success: false,
+      });
+    }
+    const paymentSlips = await Order.find({userId}).select("invoiceNo createdAt").skip(skip).limit(limit).lean();
+   
+    res.status(200).json({
+      message: "Payment slips retrieved successfully",
+      paymentSlips,
+      totalCount: await Order.countDocuments({userId}),
+      success: true,
+      currentPage: page,
+      limit: limit,
+      totalPages: Math.ceil(await Order.countDocuments({userId}) / limit),
+      isNextPage: page * limit < await Order.countDocuments({userId}),
+      isPreviousPage: page > 1,
+      success: true,
+    });
+  }
+  catch (error) {
+    console.error("Error fetching payment slips:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  
+}
+}
 
 const getProductFromOrderHistory = async (req, res) => {
   try {
@@ -1376,5 +1420,6 @@ module.exports = {
   getProductFromOrderHistory,
   userOrderSummary,
   getOrderById,
-  deleteOrder
+  deleteOrder,
+  getAllPaymentSlips
 };
