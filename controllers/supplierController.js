@@ -259,7 +259,9 @@ const getSupplierList = async (req, res, next) => {
     
     const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
     const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
-   
+    const limit = parseInt(req.query.limit) || 10;
+    const page = parseInt(req.query.page) || 1;
+    const skip = (page - 1) * limit;
     
     
     // Build query
@@ -272,13 +274,14 @@ const getSupplierList = async (req, res, next) => {
       };
     }
 
+
     
     
     // Get total count
-    const total = await Supplier.countDocuments(query);
+    const total = await Supplier.countDocuments(query)
 
     // Get suppliers with correct sorting
-    const suppliers = await Supplier.find(query)
+    const suppliers = await Supplier.find(query).skip(skip).limit(limit)
       .sort({ createdAt: -1 })  
 
     // Format response data
@@ -317,6 +320,11 @@ const totalPaidAmount = suppliers.reduce((sum, supplier) => {
       totalPaidAmount,
       totalPendingAmount,
       countDocuments: total,
+      currentPage: page,
+      limit: limit,
+      totalPages: Math.ceil(total / limit),
+      hasNextPage: (page * limit) < total,
+      hasPreviousPage: page > 1,
     });
   } catch (error) {
     return res.status(500).json({
