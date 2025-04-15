@@ -15,7 +15,10 @@ const paymentDetailsSchema = new mongoose.Schema({
   cardDetails: {
     cardHolderName: { type: String, trim: true, match: [/^[a-zA-Z\s]+$/, "Invalid Card Holder Name"], },
     cardNumber: { type: String, trim: true, match: [/^\d{16}$/, "Invalid Card Number"], },
-    expiryDate: { type: String, trim: true, match: [/^(0[1-9]|1[0-2])\/\d{2}$/, "Invalid Expiry Date (MM/YY)"], },
+    expiryDate: {
+      type: String,
+      trim: true,
+    },
     cvv: { type: String, trim: true, match: [/^\d{3,4}$/, "Invalid CVV"], }
   }
 });
