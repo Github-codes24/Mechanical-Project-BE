@@ -499,10 +499,10 @@ if (!mongoose.Types.ObjectId.isValid(userDocId)) {
      }
    
 
-       
+       const newUser= await User.findById(userDocId);
       res.status(200).json({ 
           message: 'User updated successfully', 
-          user: updatedUser ,
+          user: newUser ,
           kycDetails: updatedKYC,
           success:true
       });
