@@ -290,7 +290,7 @@ const adminGetRedeemRecords = async (req, res) => {
         });
     } catch (error) {
         console.error("Error fetching referrals:", error);
-        return res.status(500).json({ message: "Internal server error", success: false });
+        return res.status(500).json({ message: "Internal server error",error:error.message, success: false });
     }
 };
 // Get Single Redeem Record for Admin
