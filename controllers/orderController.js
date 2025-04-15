@@ -1040,29 +1040,29 @@ const invoice = async (req, res) => {
  
     let totalAmount = 0,
       taxAmount = 0;
- console.log(order.products);
+  
  
     let products=[]
     for (const product of order.products) {
     
-      const { productId: productData, quantity } = product;
+      const {  productId, quantity } = product;
 
-      
+      console.log(product.productId);
  
       // Calculate total price for the product
       const productFinalPrice = withoutTax==="true"
-        ? productData.totalAmountWithOutTax
-        : productData.totalAmountWithTax;
+        ? productId?productId.totalAmountWithOutTax:0
+        : productId?productId.totalAmountWithTax:0;
       const productTotal = productFinalPrice * quantity;
       totalAmount += productTotal;
  
       // tax Amount
-      taxAmount+=productData.tax * quantity
+      taxAmount+=productId?productId.tax:0 * quantity
       products.push({
-        productId: productData._id,
-        productName:productData.name,
+        productId: productId?productId._id:'productId not found',
+        productName:productId?productId.name:'product not found',
         totalAmount: productFinalPrice * quantity,
-        category:productData.category
+        category:productId?productId.category:'not found',
       })
     }
     let result = withoutTax === "true"?{
