@@ -14,14 +14,9 @@ const createBanner = async (req, res) => {
         .json({ success: false, message: "Title and image are required" });
     }
  
-    const isValidTitle = ["offer banner", "discount", ].includes(
-      title.toLowerCase()
-    );
-    if (!isValidTitle) {
-      return res.status(400).json({ success: false, message: "Invalid title" });
-    }
+    
  
-    const newBanner = new Banner({ title: title.toLowerCase(), image });
+    const newBanner = new Banner({ title, image });
     await newBanner.save();
  
     res
@@ -50,18 +45,7 @@ const updateBanner = async (req, res) => {
         .json({ success: false, message: "Invalid banner ID" });
     }
  
-    if (title) {
-      const isValidTitle = [
-        "offer banner",
-        "discount",
-      ].includes(title.toLowerCase());
-      if (!isValidTitle) {
-        return res
-          .status(400)
-          .json({ success: false, message: "Invalid title" });
-      }
-      title = title.toLowerCase();
-    }
+    
  
     const banner = await Banner.findById(bannerId)
     if(!banner){

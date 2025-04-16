@@ -4,7 +4,6 @@ const bannerSchema = new mongoose.Schema(
   {
     title: {
       type: String,
-      enum: ["offer banner", "discount",],
       required: true,
     },
     image: {
