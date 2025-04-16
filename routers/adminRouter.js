@@ -12,5 +12,6 @@ adminRouter.put("/update/:id",upload.fields([{ name: 'image' }]), adminControlle
 adminRouter.post("/sendOtp", adminController.sendOtp);
 adminRouter.post("/verifyResetOtp", adminController.verifyResetOtp);
 adminRouter.put("/resetPassword", adminController.resetPassword);
+adminRouter.get("/getAdminById/:id",adminController.getAdminById); 
 
 module.exports = adminRouter;
