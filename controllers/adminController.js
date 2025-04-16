@@ -63,12 +63,22 @@ exports.login = async (req, res) => {
 };
 
 
+exports.getAdminById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const admin = await Admin.findById(id).select('-password');
+    if (!admin) return res.status(404).json({ message: "Admin not found", success: false });
+    return res.status(200).json({ message: "Admin found", data: admin, success: true });
+  } catch (error) {
+    return res.status(500).json({ message: "Internal server error", error: error.message, success: false });
+  }
+}
  
 
 exports.updateAdmin = async (req, res) => {
   try {
     const {id} = req.params 
-    const { email, userName, password,} = req.body;
+    const { email, userName,newPassword, confirmPassword } = req.body;
     const image =   req.files?.image? req.files?.image[0].path : null;
 
     const admin = await Admin.findById(id)
@@ -99,7 +109,17 @@ exports.updateAdmin = async (req, res) => {
             admin.image= image
     }
     
-    if (password) admin.password = await bcrypt.hash(password, 10);
+    if(newPassword && confirmPassword) {
+      if(newPassword !== confirmPassword){
+        return res.status(400).json({
+          message:"newpassword and confirmPassword not same",
+          success:false
+        })
+      }
+      const hashedPassword = await bcrypt.hash(newPassword, 10);
+      admin.password = hashedPassword;
+    }
+     
 
     await  admin.save() 
 
