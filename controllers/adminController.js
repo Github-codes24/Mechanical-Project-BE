@@ -191,6 +191,13 @@ exports.verifyResetOtp = async (req, res) => {
   }
 };
 
+
+
+
+
+
+
+
 exports.resetPassword = async (req, res) => {
   try {
     const { email, newPassword, confirmPassword } = req.body;
