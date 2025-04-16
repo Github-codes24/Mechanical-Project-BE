@@ -42,73 +42,101 @@ const getRedeemStatus = async (req, res) => {
 // Redeem Referral Reward
 const redeemReferralReward = async (req, res) => {
     try {
-        const { referralId } = req.params;
-        const { reward, bankIfscCode, accountNumber, BankName, upiId, cardNumber, cardHolderName, expiryDate, cvv } = req.body;
-        // Validate referralId
-        if (!mongoose.Types.ObjectId.isValid(referralId)) {
-            return res.status(400).json({ message: "Invalid Referral ID", success: false });
+      const { referralId } = req.params;
+      const { reward, bankIfscCode, accountNumber, bankName, upiId } = req.body;
+  
+      // Validate referralId
+      if (!mongoose.Types.ObjectId.isValid(referralId)) {
+        return res.status(400).json({ message: "Invalid Referral ID", success: false });
+      }
+  
+      // Validate reward
+      if (!reward || typeof reward !== "number" || reward < 100) {
+        return res.status(400).json({ message: "Minimum redeemable amount is 100 points", success: false });
+      }
+  
+      // Fetch referral
+      const referral = await Referral.findById(referralId).populate("userId", "isBlock").lean();
+      if (!referral) {
+        return res.status(404).json({ message: "Referral not found", success: false });
+      }
+  
+      // Check block status
+      if (referral.userId?.isBlock) {
+        return res.status(403).json({ message: "User is blocked from redeeming rewards", success: false });
+      }
+  
+      // Calculate available points
+      const earnings = referral.earnings || { totalPoints: 0, redeemPoints: 0 };
+      const availablePoints = earnings.totalPoints - earnings.redeemPoints;
+  
+      if (availablePoints < reward) {
+        return res.status(400).json({ message: "Insufficient reward balance", success: false });
+      }
+  
+      // Ensure at least one payment method
+      if (!bankIfscCode && !accountNumber && !upiId && !bankName) {
+        return res.status(400).json({ message: "At least one payment method is required", success: false });
+      }
+  
+      const paymentDetails = {};
+  
+      // Bank details validation
+      if (bankIfscCode || accountNumber || bankName) {
+        if (!bankIfscCode || !accountNumber || !bankName) {
+          return res.status(400).json({ message: "Incomplete bank details", success: false });
         }
- 
-        // Validate reward amount (minimum 100 points)
-        if (!reward || typeof reward !== "number" || reward < 100) {
-            return res.status(400).json({ message: "Minimum redeemable amount is 100 points", success: false });
+  
+        const ifscRegex = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+        const accountRegex = /^\d{9,18}$/;
+  
+        if (!ifscRegex.test(bankIfscCode)) {
+          return res.status(400).json({ message: "Invalid IFSC Code", success: false });
         }
- 
-        // Fetch referral data with user details
-        const referral = await Referral.findById(referralId).populate("userId", "isBlock").lean();
-        if (!referral) {
-            return res.status(404).json({ message: "Referral not found", success: false });
+  
+        if (!accountRegex.test(accountNumber)) {
+          return res.status(400).json({ message: "Invalid Account Number", success: false });
         }
- 
-        // Check if user is blocked
-        if (referral.userId?.isBlock) {
-            return res.status(403).json({ message: "User is blocked from redeeming rewards", success: false });
-        }
- 
-        // Ensure earnings exist
-        const earnings = referral.earnings || { totalPoints: 0, redeemPoints: 0 };
-        const totalReward = earnings.totalPoints - earnings.redeemPoints;
- 
-        // Check if user has enough points to redeem
-        if (totalReward < reward) {
-            return res.status(400).json({ message: "Insufficient reward balance", success: false });
-        }
- 
-        // Validate at least one payment method
-        if (!bankIfscCode && !accountNumber && !upiId && !cardNumber) {
-            return res.status(400).json({ message: "At least one payment method is required", success: false });
-        }
- 
-        // Prepare payment details
-        const paymentDetails = {};
-        if (bankIfscCode) paymentDetails.bankDetails = { ifscCode: bankIfscCode, accountNumber, BankName };
-        if (upiId) paymentDetails.upiDetails = { upiId };
-        if (cardNumber && cardHolderName && expiryDate && cvv) {
-            paymentDetails.cardDetails = { cardNumber, cardHolderName, expiryDate, cvv };
-        }
- 
-        // Create redemption entry
-        const redemptionEntry = {
-            type: "Redeemed",
-            status: "Pending",
-            points: reward,
-            paymentDetails,
-            createdAt: new Date(),
+  
+        paymentDetails.bankDetails = {
+          bankName,
+          accountNumber,
+          ifscCode: bankIfscCode,
         };
- 
-        // Update referral record
-        await Referral.findByIdAndUpdate(referralId, {
-            $push: { redeemHistory: redemptionEntry }
-        });
- 
-        return res.status(200).json({
-            message: "Reward redemption request successful",
-            data: { totalReward, redemptionEntry },
-            success: true,
-        });
+      }
+  
+      // UPI details validation
+      if (upiId) {
+        const upiRegex = /^[\w.-]+@[\w.-]+$/;
+        if (!upiRegex.test(upiId)) {
+          return res.status(400).json({ message: "Invalid UPI ID format", success: false });
+        }
+  
+        paymentDetails.upiDetails = { upiId };
+      }
+  
+      // Prepare redeem entry
+      const redemptionEntry = {
+        type: "Redeemed",
+        status: "Pending",
+        points: reward,
+        paymentDetails,
+        createdAt: new Date(),
+      };
+  
+      // Update referral
+      await Referral.findByIdAndUpdate(referralId, {
+        $push: { redeemHistory: redemptionEntry },
+      });
+  
+      return res.status(200).json({
+        message: "Reward redemption request successful",
+        data: { totalReward: availablePoints, redemptionEntry },
+        success: true,
+      });
     } catch (error) {
-        console.error("Error redeeming referral reward:", error);
-        return res.status(500).json({ message: "Internal server error", success: false });
+      console.error("Error redeeming referral reward:", error);
+      return res.status(500).json({ message: "Internal server error", success: false });
     }
 };
  
@@ -369,6 +397,36 @@ const getReferralCodeByUserId = async (req, res) => {
         return res.status(500).json({ message: "Internal server error", success: false });
     }
 };
+
+const getReferAccountByUserId = async (req, res) => {
+    try {
+        const { userId } = req.params;
+ 
+        // Validate ObjectId
+        if (!mongoose.Types.ObjectId.isValid(userId)) {
+            return res.status(400).json({ message: "Invalid User ID", success: false });
+        }
+ 
+        // Fetch referral data and include redeemHistory
+        const referral = await Referral.findOne({ userId });
+ 
+        if (!referral) {
+            return res.status(404).json({ message: "Referral record not found", success: false });
+        }
+ 
+        return res.status(200).json({
+            message: "Referral code retrieved successfully",
+            data: {
+                referral,
+            },
+            success: true,
+        });
+    }
+    catch (error) {
+        console.error("Error fetching referral code and redeem history:", error);
+        return res.status(500).json({ message: "Internal server error", success: false });
+    }
+};
 module.exports = {
     getRedeemStatus,
     redeemReferralReward,
@@ -377,4 +435,5 @@ module.exports = {
     adminGetRedeemRecords,
     getSingleRedeemRecord,
     getReferralCodeByUserId,
+    getReferAccountByUserId
 };

@@ -7,7 +7,8 @@ const {
     updateAdminRedeemRecords,
     adminGetRedeemRecords,
     getSingleRedeemRecord, 
-    getReferralCodeByUserId} = require('../controllers/referralController');
+    getReferralCodeByUserId,
+    getReferAccountByUserId} = require('../controllers/referralController');
  
 const referralRouter = express.Router();
 const adminRedeemedRouter = express.Router();
@@ -34,5 +35,6 @@ adminRedeemedRouter.get("/redeemed-records", adminGetRedeemRecords);
 // Get a single redeem record by ID
 adminRedeemedRouter.get("/redeemed-record/:redeemId", getSingleRedeemRecord);
 referralRouter.get("/referral-code/:userId", getReferralCodeByUserId);
+referralRouter.get("/refer-account/:userId", getReferAccountByUserId);
  
 module.exports = { referralRouter, adminRedeemedRouter };

@@ -2,25 +2,13 @@ const mongoose = require("mongoose");
  
 const paymentDetailsSchema = new mongoose.Schema({
   bankDetails: {
-    bankName: { type: String, trim: true },
-    accountNumber: { type: String, trim: true, match: [/^\d{9,18}$/, "Invalid Account Number"], },
-    ifscCode: {
-      type: String, trim: true,
-      match: [/^[A-Z]{4}0[A-Z0-9]{6}$/, "Invalid IFSC Code"],
-    },
+    bankName: { type: String },
+    accountNumber: { type: String },
+    ifscCode: { type: String },
   },
   upiDetails: {
-    upiId: { type: String, trim: true, match: [/^[\w.-]+@[\w.-]+$/, "Invalid UPI ID format"], }
+    upiId: { type: String },
   },
-  cardDetails: {
-    cardHolderName: { type: String, trim: true, match: [/^[a-zA-Z\s]+$/, "Invalid Card Holder Name"], },
-    cardNumber: { type: String, trim: true, match: [/^\d{16}$/, "Invalid Card Number"], },
-    expiryDate: {
-      type: String,
-      trim: true,
-    },
-    cvv: { type: String, trim: true, match: [/^\d{3,4}$/, "Invalid CVV"], }
-  }
 });
  
 const redeemStatusSchema = new mongoose.Schema({
