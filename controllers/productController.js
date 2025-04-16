@@ -330,6 +330,9 @@ const getProducts = async (req, res) => {
         points: 1,
         averageRating: 1,
         reviewCount: 1,
+        category: 1,
+        model: 1,
+        deliveryCharge: 1,
       },
     });
  
