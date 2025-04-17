@@ -102,7 +102,7 @@ const getCart = async (req, res) => {
     }
  
     // Find the user's cart
-    const cart = await Cart.findOne({ userId });
+    const cart = await Cart.findOne({ userId }).populate("items.productId");
  
     if (!cart) {
       return res
