@@ -245,6 +245,7 @@ exports.adminAddUser = async (req, res) => {
       const deletedUser = await User.findByIdAndDelete(newUser._id);
       return res.status(400).json({ message: "KYC not created",success:false });
     }
+    
     const referralCode = referralCodes.generate({
       length: 8, // Length of referral code
       count: 1,  // Generate one code
@@ -635,6 +636,7 @@ exports.submitKYC = async (req, res) => {
 
       await newKYC.save();
       res.status(201).json({ message: 'KYC submitted successfully', kyc: newKYC,success:true });
+
 
   } catch (error) {
     console.log(error);
