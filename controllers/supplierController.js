@@ -73,7 +73,7 @@ const getAllSuppliers = async (req, res, next) => {
     } = req.body;
  
     // Validate required fields
-    if (!name || !products || !Array.isArray(products) || products.length === 0 || !amountPaid) {
+    if (!name || !products || !Array.isArray(products) || products.length === 0 || !amountPaid || !totalAmount) {
       return res.status(400).json({
         success: false,
         message: "Please provide All fields  and at least one product with details",
