@@ -41,7 +41,7 @@ exports.registerUser = async (req, res) => {
     const newUser = new User({ userId, mpin });
     await newUser.save();
 
- 
+  
     // Save referral code in ReferralModel
     const newReferral = new Referral({ userId:newUser._id, referralCode });
     await newReferral.save();
@@ -81,19 +81,19 @@ exports.loginUser = async (req, res) => {
     }
  
     const kyc = await KYC.findOne({ userId: user._id });
-    if (!kyc) {
-      return res.status(401).json({ message: "KYC not submitted", success: false });
-    }
+    // if (!kyc) {
+    //   return res.status(401).json({ message: "KYC not submitted", success: false });
+    // }
  
-    if (kyc.status === "pending") {
-      return res.status(401).json({ message: "KYC is pending", success: false });
-    } else if (kyc.status === "rejected") {
-      return res.status(401).json({ message: "KYC is rejected", success: false });
-    } else if (kyc.status !== "approved") {
-      return res.status(401).json({ message: "KYC not approved", success: false });
-    }
+    // if (kyc.status === "pending") {
+    //   return res.status(401).json({ message: "KYC is pending", success: false });
+    // } else if (kyc.status === "rejected") {
+    //   return res.status(401).json({ message: "KYC is rejected", success: false });
+    // } else if (kyc.status !== "approved") {
+    //   return res.status(401).json({ message: "KYC not approved", success: false });
+    // }
  
-    return res.status(200).json({ message: "Login successful", data: user, success: true });
+    return res.status(200).json({ message: "Login successful", data: user,kyc, success: true });
   } catch (error) {
     res.status(500).json({ message: error.message, success: false });
   }
@@ -245,6 +245,8 @@ exports.adminAddUser = async (req, res) => {
       const deletedUser = await User.findByIdAndDelete(newUser._id);
       return res.status(400).json({ message: "KYC not created",success:false });
     }
+
+    await User.findByIdAndUpdate(newUser._id, { $set: { isKycSubmitted: true } });
     
     const referralCode = referralCodes.generate({
       length: 8, // Length of referral code
@@ -635,6 +637,9 @@ exports.submitKYC = async (req, res) => {
       });
 
       await newKYC.save();
+      if(newKYC){
+        await User.findByIdAndUpdate(userId, { $set: { isKycSubmitted: true } });
+      }
       res.status(201).json({ message: 'KYC submitted successfully', kyc: newKYC,success:true });
 
 

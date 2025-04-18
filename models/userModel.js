@@ -10,7 +10,8 @@ const userSchema = new mongoose.Schema({
     email: { type: String,  default: null },
     bio: { type: String, default: null },
     image: { type: String, default: null },
-    isBlock:{type:Boolean,default:false}
+    isBlock:{type:Boolean,default:false},
+    isKycSubmitted:{type:Boolean,default:false},
 }, { timestamps: true });
  
 const User= mongoose.model('User', userSchema);
