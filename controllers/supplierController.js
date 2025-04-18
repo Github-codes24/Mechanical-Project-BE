@@ -69,6 +69,7 @@ const getAllSuppliers = async (req, res, next) => {
       mobile,
       products, 
       amountPaid,
+      totalAmount,
     } = req.body;
  
     // Validate required fields
@@ -101,7 +102,7 @@ const getAllSuppliers = async (req, res, next) => {
 
 const totalPaid = formattedAmountPaid.reduce((sum, pay) => sum + (pay.amount || 0), 0);
  
-const totalAmount = products.reduce((sum, product) => sum + product.amount, 0);
+ 
  
     // Create new supplier
     const supplier = new Supplier({
@@ -109,7 +110,7 @@ const totalAmount = products.reduce((sum, product) => sum + product.amount, 0);
       email,
       mobile,
       products,
-      totalAmount, // Will be calculated in the pre-save hook
+      totalAmount,  
       amountPaid: formattedAmountPaid,  // Now always an array of objects
   pendingAmount: totalAmount - totalPaid,
     });
