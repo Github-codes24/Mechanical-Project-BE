@@ -31,7 +31,7 @@ const getAllNotifications = async (req, res) => {
           return notificationData
       })
 
-      const totalReadCount = await AdminNotification.countDocuments({ isRead: true });
+      const totalReadCount = await AdminNotification.countDocuments({ isRead: false });
     res.status(200).json({ success: true, data,totalReadCount });
   } catch (error) {
     console.error("Error fetching all notifications:", error);
