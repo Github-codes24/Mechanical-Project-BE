@@ -427,6 +427,77 @@ const getReferAccountByUserId = async (req, res) => {
         return res.status(500).json({ message: "Internal server error", success: false });
     }
 };
+const trackReferral = async (req, res) => {
+    try {
+        const { newUserId, referralCode } = req.body;
+ 
+        // 1. Find the referrer by referralCode
+        const referrer = await Referral.findOne({ referralCode }).populate("userId");
+        if (!referrer) {
+            return res.status(400).json({ message: 'Invalid referral code' });
+        }
+ 
+        // 2. Prevent user from referring themselves
+        if (referrer.userId._id.toString() === newUserId) {
+            return res.status(400).json({ message: "You can't refer yourself." });
+        }
+ 
+        // 3. Check if new user already has a referral entry
+        let newUserReferral = await Referral.findOne({ userId: newUserId });
+        if (!newUserReferral) {
+            newUserReferral = await Referral.create({
+                userId: newUserId,
+                referee: referrer.userId._id,
+                referralCode: generateReferralCode(), // New user's own referral code
+                earnings: {
+                    totalPoints: 100,
+                    redeemPoints: 0,
+                },
+                redeemHistory: [{
+                    type: "Bonus Points",
+                    status: "Accept",
+                    points: 100,
+                    amount: 0,
+                    date: new Date(),
+                    paymentDetails: {},
+                }],
+            });
+        } else if (newUserReferral.referee) {
+            return res.status(400).json({ message: 'Referral already used.' });
+        } else {
+            // Update existing referral doc
+            newUserReferral.referee = referrer.userId._id;
+            newUserReferral.earnings.totalPoints += 100;
+            newUserReferral.redeemHistory.push({
+                type: "Bonus Points",
+                status: "Accept",
+                points: 100,
+                amount: 0,
+                date: new Date(),
+                paymentDetails: {},
+            });
+            await newUserReferral.save();
+        }
+ 
+        // 4. Add 300 points to the referrer
+        referrer.earnings.totalPoints += 300;
+        referrer.redeemHistory.push({
+            type: "Bonus Points",
+            status: "Accept",
+            points: 300,
+            amount: 0,
+            date: new Date(),
+            paymentDetails: {},
+        });
+        await referrer.save();
+ 
+        res.json({ message: 'Referral tracked and points added successfully', success: true });
+    }
+    catch (error) {
+        console.error("Error tracking referral:", error);
+        return res.status(500).json({ message: "Internal server error", success: false });
+    }
+};
 module.exports = {
     getRedeemStatus,
     redeemReferralReward,
@@ -435,5 +506,6 @@ module.exports = {
     adminGetRedeemRecords,
     getSingleRedeemRecord,
     getReferralCodeByUserId,
-    getReferAccountByUserId
+    getReferAccountByUserId,
+    trackReferral,
 };

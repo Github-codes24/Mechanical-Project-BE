@@ -8,7 +8,8 @@ const {
     adminGetRedeemRecords,
     getSingleRedeemRecord, 
     getReferralCodeByUserId,
-    getReferAccountByUserId} = require('../controllers/referralController');
+    getReferAccountByUserId,
+    trackReferral} = require('../controllers/referralController');
  
 const referralRouter = express.Router();
 const adminRedeemedRouter = express.Router();
@@ -36,5 +37,6 @@ adminRedeemedRouter.get("/redeemed-records", adminGetRedeemRecords);
 adminRedeemedRouter.get("/redeemed-record/:redeemId", getSingleRedeemRecord);
 referralRouter.get("/referral-code/:userId", getReferralCodeByUserId);
 referralRouter.get("/refer-account/:userId", getReferAccountByUserId);
+referralRouter.post("/track-referral", trackReferral);
  
 module.exports = { referralRouter, adminRedeemedRouter };
