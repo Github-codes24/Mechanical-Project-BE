@@ -7,25 +7,10 @@ const dummyOrder = require("../models/dummyOrder");
 const adminNotification = require("../models/adminNotificationModel");
 const { createNotificationForAdmin } = require("../utils/socketHandler");
 const getDateByName = require("../utils/getDateByName");
+const generateInvoiceNo = require("../utils/generateInvoic");
+const generateOrderId = require("../utils/generateOrderId");
 
 
-const generateInvoiceNo = async () => {
-  try{
-    const lastOrder = await Order.findOne({}, null, { sort: { _id: -1 } });
-    if (lastOrder) {
-      const invoiceNo = parseInt(lastOrder.invoiceNo.slice(4)) + 1;
-      return `${invoiceNo.toString().padStart(5, "0")}`;
-    } else {
-      return "00001";
-    }
-
-  } catch (error) {
-    console.error("Error generating invoice number:", error);
-    return null;
-  }
-}
-
- 
  
 const createOrder = async (req, res) => {
   try {
@@ -102,7 +87,7 @@ const createOrder = async (req, res) => {
       }
  
       // Calculate total price for the product
-      const productTotal = productDetails.price * quantity;
+      const productTotal = (productDetails.totalAmountWithTax - (productDetails.totalAmountWithTax * (productDetails.discount || 0) / 100)) * quantity;
       totalAmount += productTotal;
  
       // Add product details to the items array
@@ -110,8 +95,18 @@ const createOrder = async (req, res) => {
         productId,
         name: productDetails.name,
         price: productDetails.price,
+        points: productDetails.points,
+        discount: productDetails.discount,
+        tax: productDetails.tax,
+        model: productDetails.model,
+        category: productDetails.category,
+        description: productDetails.description,
+        image: productDetails.image,
+        totalAmountWithTax: productDetails.totalAmountWithTax,
+        totalAmountWithOutTax: productDetails.totalAmountWithOutTax,
+        deliveryCharge: productDetails.deliveryCharge,
         quantity,
-        total: productTotal,
+        totalAmount: productTotal,
       });
     }
  
@@ -184,13 +179,14 @@ const confirmOrder = async (req, res) => {
     const conuntOrder = await Order.countDocuments();
     const newOrder = new Order({
       userId: newdummyOrder.userId,
-      orderId: `ORD-MH${conuntOrder + 1}`,
+      orderId: await generateOrderId(),
       products: newdummyOrder.products,
       deliveryDetails: newdummyOrder.deliveryDetails,
       totalProductsAmount: newdummyOrder.totalProductsAmount,
       deliveryCharge: newdummyOrder.deliveryCharge,
       totalAmount: newdummyOrder.totalPayableAmout,
       status: "Pending", // Set the initial status of the order
+      orderCreatedBy:"user",
       invoiceNo: await generateInvoiceNo(),
     });
  
@@ -264,7 +260,20 @@ const orderHistory = async (req, res) => {
     }
  
     // Fetch all orders for the user
-    const orders = await Order.find({ userId });
+    const orders = await Order.aggregate([
+        { $match: { userId: new mongoose.Types.ObjectId(userId) } },
+        { $sort: { createdAt: -1 } },
+        { 
+            $project: {
+                "products.productId": 1,
+                "products.name": 1,
+                totalAmount: 1,
+                status: 1,
+                orderId: 1,
+                createdAt: 1
+            }
+        }
+    ]);
  
     res.status(200).json({
       message: "Order history retrieved successfully",

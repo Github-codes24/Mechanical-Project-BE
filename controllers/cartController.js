@@ -45,7 +45,7 @@ const addProduct = async (req, res) => {
       cart = new Cart({
         userId,
         items: [{ productId, quantity }],
-        totalPrice: 0,
+        totalPrice: (product.totalAmountWithTax * (1 - product.discount / 100)) * quantity,
         totalItems: 1,
       });
     } else {
@@ -57,15 +57,16 @@ const addProduct = async (req, res) => {
       if (productIndex > -1) {
         // If product exists, update the quantity
         cart.items[productIndex].quantity += quantity;
+        cart.totalPrice += (product.totalAmountWithTax * (1 - product.discount / 100)) * quantity;
       } else {
         // If product does not exist, add it to the cart
         cart.items.push({ productId, quantity });
+        cart.totalPrice += (product.totalAmountWithTax * (1 - product.discount / 100)) * quantity;
         cart.totalItems += 1;
       }
     }
  
-    // Recalculate the total price
-    cart.totalPrice += product.price * quantity;
+    
  
     // Save the cart
     await cart.save();

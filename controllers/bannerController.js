@@ -174,24 +174,11 @@ const deleteBannerById = async (req, res) => {
 // Get Banners by Title
 const getBannersByTitle = async (req, res) => {
   try {
-    const { title } = req.query;
+     
+    const banners = await Banner.find();
+    
  
-    if (!title) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Title is required" });
-    }
- 
-    const banners = await Banner.find({ title: title.toLowerCase() });
-    if (!banners.length) {
-      return res.status(404).json({
-        success: false,
-        message: "No banners found for this title",
-        data: [],
-      });
-    }
- 
-    res.status(200).json({ success: true, data: banners });
+    res.status(200).json({ success: true, data: banners,message:"banners fetched successfully" });
   } catch (error) {
     console.error("Error fetching banners by title:", error);
     res.status(500).json({ success: false, error, message: "Internal Server Error" });
