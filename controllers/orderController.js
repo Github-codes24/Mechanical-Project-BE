@@ -362,8 +362,7 @@ const getAllPendingPayments = async (req, res) => {
 
 const addOrder = async (req, res) => {
   try {
-    const { userId, products, deliveryDetails, paidAmount:pA,withoutTax } = req.body;
-    const deliveryCharge =100
+    const { userId, products, deliveryDetails, paidAmount:pA,withoutTax ,adminDeleveryCharge} = req.body;
     const paidAmount = Number(pA)
     
 
@@ -374,7 +373,7 @@ const addOrder = async (req, res) => {
     )
  
     // Validate required fields
-    if (!userId || !products || !Array.isArray(products) || products.length === 0||!paidAmount) {
+    if (!userId || !products || !Array.isArray(products) || products.length === 0||!paidAmount||adminDeleveryCharge) {
       return res.status(400).json({
         message: "Missing or invalid required fields",
         success: false,
