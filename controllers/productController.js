@@ -386,6 +386,12 @@ const getProductById = async (req, res) => {
     ];
 
     query.push({
+      $addFields: {
+        shareableLink:`https://neargud-be.onrender.com/api/admin/products/getProductById/${id}`,
+      }
+    })
+
+    query.push({
       $project: {
         _id: 1,
         name: 1,
@@ -400,6 +406,7 @@ const getProductById = async (req, res) => {
         oldPrice: "$totalAmountWithTax",
         deliveryCharge:1,
         category: 1,
+        shareableLink:1,
       },
     });
  
