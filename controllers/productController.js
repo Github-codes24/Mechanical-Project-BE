@@ -460,7 +460,10 @@ const getAdminProducts = async (req, res) => {
         category: 1,
         deliveryCharge:1,
         image:1,
-        points:1
+        points:1,
+        discount: 1,
+        totalAmountWithTax: 1,
+        totalAmountWithOutTax: 1,
       },
     });
  
