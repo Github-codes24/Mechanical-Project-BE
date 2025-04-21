@@ -396,6 +396,10 @@ const getProductById = async (req, res) => {
         points: 1,
         averageRating: 1,
         reviewCount: 1,
+        discountedPrice: 1,
+        oldPrice: "$totalAmountWithTax",
+        deliveryCharge:1,
+        category: 1,
       },
     });
  
