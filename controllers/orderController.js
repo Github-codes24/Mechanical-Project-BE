@@ -9,6 +9,7 @@ const { createNotificationForAdmin } = require("../utils/socketHandler");
 const getDateByName = require("../utils/getDateByName");
 const generateInvoiceNo = require("../utils/generateInvoic");
 const generateOrderId = require("../utils/generateOrderId");
+const Cart = require("../models/cartModel");
 
 
  
@@ -186,6 +187,8 @@ const confirmOrder = async (req, res) => {
       totalProductsAmount: newdummyOrder.totalProductsAmount,
       deliveryCharge: newdummyOrder.deliveryCharge,
       totalAmount: newdummyOrder.totalPayableAmout,
+      paidAmount: newdummyOrder.paidAmount,
+      pendingAmount: newdummyOrder.totalAmount - newdummyOrder.paidAmount,
       status: "Pending", // Set the initial status of the order
       orderCreatedBy:"user",
       invoiceNo: await generateInvoiceNo(),
@@ -669,9 +672,6 @@ const editOrder = async (req, res) => {
   
 
       console.log('order.totalAmount before products calculate',order.totalAmount)
-
-     
-       
     }
 
     if(products && products.length > 0){
@@ -680,8 +680,6 @@ const editOrder = async (req, res) => {
       order.pendingAmount=order.totalAmount-order.paidAmount
       order.products=products
     }
-
-
      if(deliveryCharge){
       if(deliveryCharge<0){
         return res.status(400).json({
@@ -709,6 +707,15 @@ const editOrder = async (req, res) => {
           success: false
       })
       }
+      
+      const totalPaidBefore = paidAmount?order.paidAmount+paidAmount:order.paidAmount;
+      if(totalPaidBefore>totalAmount){
+        return res.status(400).json({
+          message:'amount is greater than total amount',
+          success:false,
+        })
+      }
+
       order.totalAmount=totalAmount
       order.pendingAmount=order.totalAmount-order.paidAmount
      }
@@ -885,7 +892,7 @@ const getOrderById = async (req, res) => {
       });
     }
 
-    const order = await Order.findById(orderId).populate('products.productId', 'name price');
+    const order = await Order.findById(orderId)
 
     if (!order) {
       return res.status(404).json({
@@ -949,49 +956,31 @@ const orderSummary = async (req, res) => {
     ]);
 
     // Get total tax invoice amount
-    const totalTaxInvoiceAmount = await Order.aggregate([
+    const totalTaxInvoiceResult = await Order.aggregate([
       { $match: dateFilter },
-      {
-        $lookup: {
-          from: "products",
-          localField: "products.productId",
-          foreignField: "_id",
-          as: "productDetails"
-        }
-      },
-      { $unwind: "$productDetails" },
-      {
-        $group: {
-          _id: null,
-          total: { $sum: "$productDetails.tax" }
-        }
-      }
+      { $unwind: "$products" }, // Unwind the products array
+      { $match: { "products.withoutTax": false } }, // Filter products where withoutTax is false
+      { $group: { _id: null, total: { $sum: "$products.totalAmountWithTax" } } },
     ]);
+    const totalTaxInvoiceAmount = totalTaxInvoiceResult.length > 0 ? totalTaxInvoiceResult[0].total : 0; // Default to 0 if no results found
 
     // Get total delivery memo amount
-    const totalDeliveryMemoAmount = await Order.aggregate([
+    const deliveryMemoResult = await Order.aggregate([
       {
-        $match: {
-          ...dateFilter,
-          isTaxApplied: { $ne: false }
-        }
+      $match: dateFilter
       },
       {
-        $lookup: {
-          from: "products",
-          localField: "products.productId",
-          foreignField: "_id",
-          as: "productDetails"
-        }
+      $unwind: "$products" // Unwind the products array
       },
-      { $unwind: "$productDetails" },
+      { $match: { "products.withoutTax": true } },
       {
-        $group: {
-          _id: null,
-          total: { $sum: "$productDetails.tax" }
-        }
+      $group: {
+        _id: null,
+        total: { $sum: "$products.totalAmountWithOutTax" }
+      }
       }
     ]);
+    const totalDeliveryMemoAmount = deliveryMemoResult.length > 0 ? deliveryMemoResult[0].total : 0; // Default to 0 if no results found
     
 
     // Get total pending amount
@@ -1012,8 +1001,8 @@ const orderSummary = async (req, res) => {
       summary: {
         totalOrdersProcessed: totalOrders,
         totalAmountReceived: totalAmountReceived[0]?.total || 0,
-        totalTaxInvoiceAmount: totalTaxInvoiceAmount[0]?.total || 0,
-        totalDeliveryMemoAmount: totalDeliveryMemoAmount[0]?.total || 0,
+        totalTaxInvoiceAmount: totalTaxInvoiceAmount || 0,
+        totalDeliveryMemoAmount: totalDeliveryMemoAmount || 0,
         totalPendingAmount: totalPendingAmount[0]?.total || 0,
         dateRange: {
           startDate: startDate || null,
@@ -1052,10 +1041,7 @@ const viewOrderSummaryDetails = async (req, res) => {
     }
  
     // Fetch the order with product population
-    const order = await Order.findById(orderId).populate({
-      path: "products.productId",
-      select: "name price category tax", 
-    });
+    const order = await Order.findById(orderId)
  
     if (!order) {
       return res.status(404).json({
@@ -1066,29 +1052,33 @@ const viewOrderSummaryDetails = async (req, res) => {
  
     // Prepare product details
     const productDetails = [];
+    let totalWithTax = 0;
     let totalWithoutTax = 0;
- console.log(order.products);
     order.products.forEach((item, index) => {
-      const product = item.productId;
-      if (!product) return;
- 
-      const productTotal = product.price * item.quantity;
-    
-      totalWithoutTax += productTotal-product.tax;
- 
+      if (!item) return;
+    if (item.withoutTax === false) {
+      totalWithTax += (item.totalAmountWithTax - (item.totalAmountWithTax * (item.discount || 0) / 100)) * item.quantity;
+    } else {
+      totalWithoutTax += (item.totalAmountWithOutTax - (item.totalAmountWithOutTax * (item.discount || 0) / 100)) * item.quantity;
+    }
       productDetails.push({
         "SR.No": index + 1,
-        "Category": product.category || "Uncategorized",
-        "Product Name": product.name || "Unknown Product",
+        "Category": item.category || "Uncategorized",
+        "Product Name": item.name || "Unknown Product",
         "Quantity": item.quantity,
-        "Unit Price": product.price.toFixed(2),
-        "Total Amount": productTotal.toFixed(2),
+        "Unit Price": item.withoutTax
+        ? (item.totalAmountWithOutTax ) - ((item.totalAmountWithOutTax * (item.discount || 0) / 100))
+        : (item.totalAmountWithTax) - ((item.totalAmountWithTax * (item.discount || 0) / 100) ),
+        "Total Amount": item.withoutTax
+          ? (item.totalAmountWithOutTax * item.quantity) - ((item.totalAmountWithOutTax * (item.discount || 0) / 100) * item.quantity)
+          : (item.totalAmountWithTax * item.quantity) - ((item.totalAmountWithTax * (item.discount || 0) / 100) * item.quantity),
+        "Discount": item.discount || 0,
       });
     });
  
-    const totalWithTax = order.totalAmount || totalWithoutTax;
     const paidAmount = order.paidAmount || 0; 
-    const pendingAmount = totalWithTax - paidAmount;
+    const pendingAmount =  order.pendingAmount || 0;
+    const totalAmount = order.totalAmount || 0;
  
     // Response formatting
     const response = {
@@ -1096,9 +1086,10 @@ const viewOrderSummaryDetails = async (req, res) => {
       "Phone Number": order.deliveryDetails?.phone || "Not provided",
       "Address": order.deliveryDetails?.address || "Not provided",
       "Product Details": productDetails,
-      "Total With Tax Amount": totalWithTax.toFixed(2),
-      "Total Without Tax Amount": totalWithoutTax.toFixed(2),
-      "Total Product's Price": totalWithTax.toFixed(2),
+      "Total With Tax Amount": totalWithTax.toFixed(2)==0?"NA":totalWithTax.toFixed(2),
+      "Total Without Tax Amount": totalWithoutTax.toFixed(2)==0?"NA":totalWithoutTax.toFixed(2),
+      "Total Amount":  totalAmount.toFixed(2),
+      "Delivery Charge": order.deliveryCharge || 0,
       "Paid Amount": paidAmount.toFixed(2),
       "Pending Amount": pendingAmount.toFixed(2),
     };
@@ -1163,9 +1154,6 @@ const deleteOrder = async (req, res) => {
   }
 };
 
- 
-
- 
 
 const invoice = async (req, res) => {
   try {
@@ -1180,7 +1168,7 @@ const invoice = async (req, res) => {
     }
  
     // Fetch the order details from the database
-    const order = await Order.findById(orderId).populate("products.productId");
+    const order = await Order.findById(orderId);
  
     if (!order) {
       return res.status(404).json({
@@ -1189,49 +1177,44 @@ const invoice = async (req, res) => {
       });
     }
  
-    let totalAmount = 0,
+    let producTotalAmount = 0,
       taxAmount = 0;
   
  
     let products=[]
     for (const product of order.products) {
     
-      const {  productId, quantity } = product;
-
-      console.log(product.productId);
- 
       // Calculate total price for the product
-      const productFinalPrice = withoutTax==="true"
-        ? productId?productId.totalAmountWithOutTax:0
-        : productId?productId.totalAmountWithTax:0;
-      const productTotal = productFinalPrice * quantity;
-      totalAmount += productTotal;
+      const productFinalPrice = withoutTax=== "true"
+      ? (product.totalAmountWithOutTax * product.quantity) - ((product.totalAmountWithOutTax * (product.discount || 0) / 100) * product.quantity)
+      : (product.totalAmountWithTax * product.quantity) - ((product.totalAmountWithTax * (product.discount || 0) / 100) * product.quantity)
+      producTotalAmount += productFinalPrice;
  
       // tax Amount
-      taxAmount+=productId?productId.tax:0 * quantity
+      taxAmount+=product.price*product.quantity*(product.tax || 0)/100;
       products.push({
-        productId: productId?productId._id:'productId not found',
-        productName:productId?productId.name:'product not found',
-        totalAmount: productFinalPrice * quantity,
-        category:productId?productId.category:'not found',
+        productId: product.productId?product.productId:'productId not found',
+        productName:product.name || "Unknown Product",
+        totalAmount: productFinalPrice ,
+        category:product.category ||'not found',
       })
     }
     let result = withoutTax === "true"?{
-      finalPrice: order.totalAmount,
-      totalAmount,
+      finalPrice: producTotalAmount.toFixed(2),
+      totalAmount:(producTotalAmount+order.deliveryCharge).toFixed(2),
       amountPaid: order.payments,
-      pendingAmount: order.pendingAmount,
+      pendingAmount: order.pendingAmount.toFixed(2),
       products,
       userDetails:order.deliveryDetails,
       invoiceNo:order.invoiceNo,
       invoiceDate:order.createdAt
       
     }:{
-      finalPrice: order.totalAmount,
-      taxAmount,
-      totalAmount,
-      amountPaid: order.paidAmount,
-      pendingAmount: order.pendingAmount,
+      finalPrice: producTotalAmount.toFixed(2),
+      taxAmount:taxAmount.toFixed(2),
+      totalAmount :(producTotalAmount+order.deliveryCharge).toFixed(2),
+      amountPaid: order.payments,
+      pendingAmount: order.pendingAmount.toFixed(2),
       products,
       userDetails:order.deliveryDetails,
       invoiceNo: order.invoiceNo,
