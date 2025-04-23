@@ -56,7 +56,17 @@ const sendNotification = async (req, res) => {
 // Get All Notifications
 const getAllNotifications = async (req, res) => {
   try {
-    const notifications = await Notification.find().sort({ createdAt: -1 });
+    const { userId } = req.params;
+
+    if(!userId) {
+      return res.status(400).json({ success: false, message: "userId is required" });
+    }
+    
+    if(!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ success: false, message: "Invalid userId" });
+    }
+
+    const notifications = await Notification.find({users:userId}).sort({ createdAt: -1 });
  
     if (!notifications.length) {
       return res.status(404).json({ success: false, message: "No notifications found" });

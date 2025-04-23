@@ -222,6 +222,7 @@ const confirmOrder = async (req, res) => {
       totalPrice: orderData.totalAmount,
       totalQuantity,
     });
+    await Cart.findOneAndDlete({ userId: orderData.userId });
     await notification.save()
     
     createNotificationForAdmin(notification);
