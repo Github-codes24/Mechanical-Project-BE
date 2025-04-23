@@ -245,7 +245,8 @@ const confirmOrder = async (req, res) => {
  
 const orderHistory = async (req, res) => {
   try {
-    const { userId,searchTitle } = req.params;
+    const { userId } = req.params;
+    const { searchTitle } = req.query;
  
     // Validate MongoDB ObjectId for userId
     if (!mongoose.Types.ObjectId.isValid(userId)) {
@@ -267,14 +268,20 @@ const orderHistory = async (req, res) => {
     let query = []
     query.push({ $match: { userId: new mongoose.Types.ObjectId(userId) } })
 
-    if(searchTitle){
-      query.push({$or: [
-        { "products.name": { $regex: searchTitle, $options: "i" } },
-        {"orderId": { $regex: searchTitle, $options: "i" } },
-        {"totalAmount": { $regex: searchTitle, $options: "i" } },
-        {"status": { $regex: searchTitle, $options: "i" } },
-        {"createdAt": { $regex: searchTitle, $options: "i" } },
-      ]})
+    if (searchTitle) {
+      query.push({
+        $match: {
+          $expr: {
+            $or: [
+              { $regexMatch: { input: { $toString: { $arrayElemAt: ["$products.name", 0] } }, regex: searchTitle, options: "i" } },
+              { $regexMatch: { input: { $toString: "$orderId" }, regex: searchTitle, options: "i" } },
+              { $regexMatch: { input: { $toString: "$status" }, regex: searchTitle, options: "i" } },
+              { $eq: ["$totalAmount", parseFloat(searchTitle)] }, // Handle numeric search
+              { $eq: ["$createdAt", new Date(searchTitle)] } // Handle date search
+            ]
+          }
+        }
+      });
     }
     query.push({ $sort: { createdAt: -1 } })
     query.push({
@@ -1268,6 +1275,7 @@ const invoice = async (req, res) => {
 const paymentHistory = async (req, res) => {
   try {
     const { userId } = req.params;
+    const {searchTitle} = req.query
  
     // Validate MongoDB ObjectId for userId
     if (!mongoose.Types.ObjectId.isValid(userId)) {
@@ -1285,45 +1293,81 @@ const paymentHistory = async (req, res) => {
         success: false,
       });
     }
- 
-    // Fetch all orders for the user
-    const orders = await Order.aggregate([
-      {
-        $match: {
-          userId: new mongoose.Types.ObjectId(userId)
+
+    let query=[]
+
+    query.push({
+      $match: {
+        userId: new mongoose.Types.ObjectId(userId)
+    }
+    })
+
+    if (searchTitle) {
+      if (searchTitle.toLowerCase() === "outstanding") {
+        query.push({
+          $match: {
+        status: { $ne: "Completed" } // Search for orders with status not equal to "Completed"
+          }
+        });
+      } else if (searchTitle.toLowerCase() === "completed") {
+        query.push({
+          $match: {
+        status: "Completed" // Search for orders with status "Completed"
+          }
+        });
+      } else {
+        query.push({
+          $match: {
+        $expr: {
+          $or: [
+            { $regexMatch: { input: { $toString: { $arrayElemAt: ["$products.name", 0] } }, regex: searchTitle, options: "i" } },
+            { $regexMatch: { input: { $toString: "$orderId" }, regex: searchTitle, options: "i" } },
+            { $regexMatch: { input: { $toString: "$status" }, regex: searchTitle, options: "i" } },
+            { $eq: ["$totalAmount", parseFloat(searchTitle)] }, // Handle numeric search
+            { $eq: ["$createdAt", new Date(searchTitle)] } // Handle date search
+          ]
         }
-      },
-       {
-        $sort: { createdAt: -1 } // Sort by createdAt in descending order
-       },
-      {
-        $addFields: {
-          products: { $ifNull: ["$products", []] } // Ensure products is always an array
-        }
-      },
-      {
-        $project: {
-          _id: 1,
-          orderId: 1,
-          productsName: {
-            $map: {
-              input: "$products",
-              as: "product",
-              in: "$$product.name"
-            }
-          },
-          date: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
-          totalAmount: 1,
-          status: {
-            $cond: {
-              if: { $eq: ["$status", "Completed"] },
-              then: "Payment Completed",
-              else: "Outstanding Payment"
-            }
+          }
+        });
+      }
+    }
+
+    query.push({
+      $sort: { createdAt: -1 } // Sort by createdAt in descending order
+    });
+
+    query.push({
+      $addFields: {
+        products: { $ifNull: ["$products", []] } // Ensure products is always an array
+      }
+    });
+
+    query.push({
+      $project: {
+        _id: 1,
+        orderId: 1,
+        productsName: {
+          $map: {
+            input: "$products",
+            as: "product",
+            in: "$$product.name"
+          }
+        },
+        date: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+        totalAmount: 1,
+        status: {
+          $cond: {
+            if: { $eq: ["$status", "Completed"] },
+            then: "Payment Completed",
+            else: "Outstanding Payment"
           }
         }
       }
-    ]);
+    });
+
+ 
+    // Fetch all orders for the user
+    const orders = await Order.aggregate(query);
     
 
     // Ensure the 'orders' variable is used or remove it if unnecessary
