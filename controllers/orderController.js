@@ -245,7 +245,7 @@ const confirmOrder = async (req, res) => {
  
 const orderHistory = async (req, res) => {
   try {
-    const { userId } = req.params;
+    const { userId,searchTitle } = req.params;
  
     // Validate MongoDB ObjectId for userId
     if (!mongoose.Types.ObjectId.isValid(userId)) {
@@ -263,22 +263,48 @@ const orderHistory = async (req, res) => {
         success: false,
       });
     }
+
+    let query = []
+    query.push({ $match: { userId: new mongoose.Types.ObjectId(userId) } })
+
+    if(searchTitle){
+      query.push({$or: [
+        { "products.name": { $regex: searchTitle, $options: "i" } },
+        {"orderId": { $regex: searchTitle, $options: "i" } },
+        {"totalAmount": { $regex: searchTitle, $options: "i" } },
+        {"status": { $regex: searchTitle, $options: "i" } },
+        {"createdAt": { $regex: searchTitle, $options: "i" } },
+      ]})
+    }
+    query.push({ $sort: { createdAt: -1 } })
+    query.push({
+      $addFields: {
+        products: { $ifNull: ["$products", []] } // Ensure products is always an array
+      }
+    })
+
+    query.push({
+      $project: {
+        _id: 1,
+        productsName: {
+          $map: {
+            input: "$products",
+            as: "product",
+            in: "$$product.name"
+          }
+        },
+        totalAmount: 1,
+        status: 1,
+        orderId: 1,
+        //date in format jan 23,2023
+        date: {
+          $dateToString: { format: "%b %d, %Y", date: "$createdAt" }
+        }
+      }
+    })
  
     // Fetch all orders for the user
-    const orders = await Order.aggregate([
-        { $match: { userId: new mongoose.Types.ObjectId(userId) } },
-        { $sort: { createdAt: -1 } },
-        { 
-            $project: {
-                "products.productId": 1,
-                "products.name": 1,
-                totalAmount: 1,
-                status: 1,
-                orderId: 1,
-                createdAt: 1
-            }
-        }
-    ]);
+    const orders = await Order.aggregate(query);
  
     res.status(200).json({
       message: "Order history retrieved successfully",
@@ -1261,16 +1287,52 @@ const paymentHistory = async (req, res) => {
     }
  
     // Fetch all orders for the user
-    const orders = await Order.find({ userId });
+    const orders = await Order.aggregate([
+      {
+        $match: {
+          userId: new mongoose.Types.ObjectId(userId)
+        }
+      },
+       {
+        $sort: { createdAt: -1 } // Sort by createdAt in descending order
+       },
+      {
+        $addFields: {
+          products: { $ifNull: ["$products", []] } // Ensure products is always an array
+        }
+      },
+      {
+        $project: {
+          _id: 1,
+          orderId: 1,
+          productsName: {
+            $map: {
+              input: "$products",
+              as: "product",
+              in: "$$product.name"
+            }
+          },
+          date: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+          totalAmount: 1,
+          status: {
+            $cond: {
+              if: { $eq: ["$status", "Completed"] },
+              then: "Payment Completed",
+              else: "Outstanding Payment"
+            }
+          }
+        }
+      }
+    ]);
+    
+
+    // Ensure the 'orders' variable is used or remove it if unnecessary
+  
  
-    // Add isPaymentCompleted field to each order
-    const updatedOrders = orders.map(order => ({
-      ...order.toObject(),
-      isPaymentCompleted: order.pendingAmount === 0,
-    }));
+    
     res.status(200).json({
       message: "Order history retrieved successfully",
-      orders:updatedOrders,
+      orders,
       success: true,
     });
   } catch (error) {
@@ -1296,7 +1358,7 @@ const paymentSlip = async (req, res) => {
  
  
     // Fetch all orders for the user
-    const order = await Order.findById( orderId ).populate("products.productId");
+    const order = await Order.findById( orderId );
  
     if(!order){
       return res.status(404).json({
@@ -1307,10 +1369,10 @@ const paymentSlip = async (req, res) => {
  
     const data={
       products:order.products.map((item) => ({
-        name: item.productId?.name || "Unknown Product",
-        model: item.productId?.model || "Unknown Model",
+        name: item?.name || "Unknown Product",
+        model: item?.model || "Unknown Model",
         quantity: item.quantity,
-        image: item.productId?.image || [],
+        image: item?.image || [],
       })),
       contactInfo:order.deliveryDetails,
       totalProductsAmount: order.totalProductsAmount,
@@ -1333,9 +1395,7 @@ const paymentSlip = async (req, res) => {
 
 const getAllPaymentSlips = async (req, res) => {
   try{
-    const {limit = 10, page = 1 } = req.query;
     const userId = req.params.userId;
-    const skip = (page - 1) * limit;
 
     if(!userId){
       return res.status(400).json({
@@ -1350,18 +1410,12 @@ const getAllPaymentSlips = async (req, res) => {
         success: false,
       });
     }
-    const paymentSlips = await Order.find({userId}).select("invoiceNo createdAt").skip(skip).limit(limit).lean();
+    const paymentSlips = await Order.find({userId}).select("invoiceNo createdAt").lean();
    
     res.status(200).json({
       message: "Payment slips retrieved successfully",
       paymentSlips,
       totalCount: await Order.countDocuments({userId}),
-      success: true,
-      currentPage: page,
-      limit: limit,
-      totalPages: Math.ceil(await Order.countDocuments({userId}) / limit),
-      isNextPage: page * limit < await Order.countDocuments({userId}),
-      isPreviousPage: page > 1,
       success: true,
     });
   }
@@ -1411,22 +1465,25 @@ const getProductFromOrderHistory = async (req, res) => {
     }
  
     // Fetch full product details
-    const product = await Product.findById(productId).lean();
+    const product = order.products.find(
+      (p) => p.productId.toString() === productId
+    );
     if (!product) {
       return res.status(404).json({ message: "Product not found." });
     }
+
  
     // Calculate discounted price
-    const discountedPrice =
-      product.price - (product.price * product.discount) / 100;
+    console.log('product',product)
+    const discountedPrice = product.withoutTax?product.totalAmountWithOutTax - (product.totalAmountWithOutTax * (product.discount || 0) / 100):product.totalAmountWithTax - (product.totalAmountWithTax * (product.discount || 0) / 100)
  
     // Prepare response
     const data = {
       name: product.name,
       description: product.description,
-      originalPrice: product.price,
+      originalPrice: product.withoutTax?product.totalAmountWithOutTax:product.totalAmountWithTax,
       discountedPrice: discountedPrice,
-      Total: discountedPrice,
+      totalAmount: discountedPrice+product.deliveryCharge,
       discountPercentage: product.discount,
       deliveryCharge: product.deliveryCharge,
       image: product.image?.[0] || null,
@@ -1437,7 +1494,7 @@ const getProductFromOrderHistory = async (req, res) => {
  
     return res.status(200).json({
       success: true,
-      message: "Order History",
+      message: "Order product history fetched successfully.",
       productDetails: data,
     });
   } catch (error) {
@@ -1463,10 +1520,7 @@ const userOrderSummary = async (req, res) => {
     }
  
     // Get order with populated product details
-    const order = await Order.findById(orderId).populate({
-      path: "products.productId",
-      select: "name price description image points discount deliveryCharge", 
-    });
+    const order = await Order.findById(orderId)
  
     if (!order) {
       return res.status(404).json({
@@ -1481,46 +1535,44 @@ const userOrderSummary = async (req, res) => {
     const productDetails = [];
  
     order.products.forEach((item) => {
-      const product = item.productId;
-      if (!product) return;
- 
-      const quantity = item.quantity;
-      const unitPrice = product.price;
-      const total = unitPrice * quantity;
- 
-      totalProductPrice += total;
-      totalItems += quantity;
- 
+     
+      if (!item) return;
+      totalProductPrice += item.withoutTax
+        ? (item.totalAmountWithOutTax - (item.totalAmountWithOutTax * (item.discount || 0) / 100)) * item.quantity
+        : (item.totalAmountWithTax - (item.totalAmountWithTax * (item.discount || 0) / 100)) * item.quantity;
+    
       productDetails.push({
-        name: product.name || "Unknown Product",
-        description: product.description || "",
-        quantity,
-        price: unitPrice,
-        total,
-        image: product.image || null, 
-        points: product.points || 0,
-        discountPercentage: product.discount || 0,
+        _id: item.productId,
+        name: item.name || "Unknown Product",
+        description: item.description || "",
+        quantity: item.quantity || 0,
+        price: item.withoutTax
+          ? item.totalAmountWithOutTax - (item.totalAmountWithOutTax * (item.discount || 0) / 100)
+          : item.totalAmountWithTax - (item.totalAmountWithTax * (item.discount || 0) / 100),
+        image: item.image || null,
+        points: item.points || 0,
+         discount: item.discount || 0,
       });
     });
  
     // Set delivery charges (optional: from DB or fixed)
-    const deliveryCharges = order.products.reduce((sum, item) => {
-      return sum + item.productId.deliveryCharge;
-    }, 0);
+  
     // Prepare response
     const response = {
       orderId: order._id,
       orderDate: order.createdAt.toDateString(),
       productDetails,
-      totalItems,
-      totalProductPrice,
-      deliveryCharges,
-      orderTotal: totalProductPrice + deliveryCharges,
+      totalItems:{
+            count:productDetails.length,
+            totalAmount: totalProductPrice.toFixed(2),
+      },
+      deliveryCharges:order.deliveryCharge || 0,
+      orderTotal: totalProductPrice + order.deliveryCharge || 0,
       deliveryDetails: {
         name: order.deliveryDetails?.name || "Not provided",
         phone: order.deliveryDetails?.phone || "Not provided",
         address: order.deliveryDetails?.address || "Not provided",
-        deliveryId: order.deliveryDetails?.id || "Not provided",
+        deliveryId: order.orderId|| "Not provided",
       },
     };
  
