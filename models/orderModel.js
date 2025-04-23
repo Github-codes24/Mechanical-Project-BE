@@ -90,6 +90,10 @@ const orderSchema = new mongoose.Schema(
             min: 0,
             default: 0,
           },
+          withoutTax: {
+            type: Boolean,
+            default: false,
+            },
         },
       ],
       required: true,
@@ -147,11 +151,6 @@ const orderSchema = new mongoose.Schema(
       required: true,
       default: 0, // Default value for total items
     },
-    adminDeleveryCharge: {
-      type: Number,
-      required: true,
-      default: 0,  
-    },
     note:{
       type: String,
       default: "exact delivery charge will decide by admin",
@@ -176,10 +175,7 @@ const orderSchema = new mongoose.Schema(
     ],
     default: [], // Default to an empty array
     },
-isTaxApplied: {
-  type: Boolean,
-  default: true,
-  },
+
   orderCreatedBy:{
     type:String,
     required:true,

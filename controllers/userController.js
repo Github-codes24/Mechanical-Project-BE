@@ -103,7 +103,7 @@ exports.loginUser = async (req, res) => {
 // Update User (excluding userId & mpin)
 exports.updateUser = async (req, res) => {
   const { userId } = req.params;
-  const { gender, phone } = req.body;
+  const { gender, phone,fullName,email } = req.body;
   const cleanPhone = phone?.trim();
   const image = req.files?.image
     ? Array.isArray(req.files.image)
@@ -154,6 +154,23 @@ exports.updateUser = async (req, res) => {
     if (image) {
       user.image = image;
     }
+
+    if (fullName) {
+      user.fullName = fullName;
+    }
+
+    if (email) {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(email)) {
+        return res.status(400).json({ success: false, message: "Invalid email format" });
+      }
+      const existingEmailUser = await User.findOne({ email, _id: { $ne: userId } });
+      if (existingEmailUser) {
+        return res.status(400).json({ success: false, message: "Email already exists" });
+      }
+      user.email = email;
+    }
+    
  
     // Save updated user
     const updatedUser = await user.save();

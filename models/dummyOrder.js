@@ -89,7 +89,11 @@ const dummyOrderSchema = new mongoose.Schema(
                 type: Number,
                 required: true,
                 min: 0,
-             }
+             },
+             withoutTax: {
+              type: Boolean,
+              default: false,
+              },
            },
          ],
          required: true,

@@ -114,12 +114,17 @@ const redeemReferralReward = async (req, res) => {
   
         paymentDetails.upiDetails = { upiId };
       }
+
+      const refferalPoints = await RefferalPoints.findOne({}).select("-_id -updatedAt")
+
+      const redeemAmount = (reward / 100) * refferalPoints.amount; 
   
       // Prepare redeem entry
       const redemptionEntry = {
         type: "Redeemed",
         status: "Pending",
         points: reward,
+        amount: redeemAmount,
         paymentDetails,
         createdAt: new Date(),
       };
@@ -242,9 +247,8 @@ const updateAdminRedeemRecords = async (req, res) => {
                 .filter(entry => entry.type === "Redeemed" && entry.status === "Accept")
                 .reduce((sum, entry) => sum + entry.points, 0);
         }
-        console.log( referral.earnings.totalPoints)
-        console.log(redeemEntry.points)
         referral.earnings.totalPoints= referral.earnings.totalPoints-redeemEntry.points
+       
  
         await referral.save();
  
