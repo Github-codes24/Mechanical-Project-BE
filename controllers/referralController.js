@@ -45,6 +45,8 @@ const redeemReferralReward = async (req, res) => {
       const { referralId } = req.params;
       const { reward, bankIfscCode, accountNumber, bankName, upiId } = req.body;
   
+      console.log("Request body:", req.body);
+      console.log("reward type:", typeof reward);
       // Validate referralId
       if (!mongoose.Types.ObjectId.isValid(referralId)) {
         return res.status(400).json({ message: "Invalid Referral ID", success: false });
