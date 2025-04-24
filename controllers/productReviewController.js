@@ -5,6 +5,7 @@ const mongoose = require("mongoose");
 const moment = require("moment");
 const calculateProductReviewStats = require("../utils/calculateRating");
 const ProductReview = require("../models/productReviewModel");
+const Order = require("../models/orderModel");
  
  
 // Create or Update a Product Review
@@ -29,6 +30,13 @@ const createReview = async (req, res) => {
         if (!user) {
             return res.status(400).json({ message: "User not found", success: false });
         }
+
+        const order = await Order.findOne({ userId, products: { $elemMatch: { productId } } });
+
+        if (!order) {
+            return res.status(400).json({ message: "User has not purchased this product", success: false });
+        }
+        
  
         const existingReview = await ProductReview.findOne({ userId, productId });
         if (existingReview) {

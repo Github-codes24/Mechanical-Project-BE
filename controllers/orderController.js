@@ -10,6 +10,8 @@ const getDateByName = require("../utils/getDateByName");
 const generateInvoiceNo = require("../utils/generateInvoic");
 const generateOrderId = require("../utils/generateOrderId");
 const Cart = require("../models/cartModel");
+const ReferralPoints = require("../models/refferalpointsModel");
+const Referral = require("../models/referralModel");
 
 
  
@@ -545,7 +547,10 @@ const addOrder = async (req, res) => {
     // Calculate total payable amount
     const totalPayableAmount = totalAmount + deliveryCharge
     const newOrderId =await generateOrderId() ; // Generate a new order ID based on the count of existing orders
-    const status= totalPayableAmount===paidAmount?"Pending":"Completed"
+    const status= totalPayableAmount===paidAmount?"Completed":"Pending"
+    console.log('totalPayableAmount',totalPayableAmount)
+    console.log('paidAmount',paidAmount)
+    console.log('status',status)
     // Create a new order
     const newOrder = new Order({
       orderId:newOrderId,
@@ -703,9 +708,6 @@ const editOrder = async (req, res) => {
       }
     }
 
-  
-
-      console.log('order.totalAmount before products calculate',order.totalAmount)
     }
 
     if(products && products.length > 0){
@@ -806,6 +808,26 @@ const editOrder = async (req, res) => {
             success: false,
           });
         }
+        const refferalPoints= await ReferralPoints.findOne({});
+        
+          const reward = order.products.reduce(
+            (sum, product) => sum + (product.points || 0) * product.quantity,
+            0
+          );
+          const redeemAmount = (reward / 100) * refferalPoints.amount; 
+          const redemptionEntry = {
+            type: "Points Added",
+            status: "Accept",
+            points: reward,
+            amount: redeemAmount,
+            createdAt: new Date(),
+          };
+        
+
+        const updatedRefferal= await Referral.findOneAndUpdate({userId:order.userId}, {
+                $push: { redeemHistory: redemptionEntry },
+              });
+              console.log('updatedRefferal',updatedRefferal)
         order.paidAmount=order.totalAmount
         order.pendingAmount=0
       }
