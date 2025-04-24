@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const User = require("../models/userModel");
 const ProductReview = require("../models/productReviewModel");
 const { categories } = require("../constants/categories");
+const Order = require("../models/orderModel");
 const cloudinary = require("cloudinary").v2;
  
 //Add product
@@ -552,6 +553,10 @@ const deleteProduct = async (req, res) => {
     const deletedReviews = await ProductReview.deleteMany({ productId: id });
     const deletedProduct = await Product.findByIdAndDelete(id);
     // Delete images from Cloudinary
+    // do not delete images from cloudinary if product in orders
+    const orders = await Order.find({ "products.productId": id });
+
+    if(orders.length === 0) {
     if (deletedProduct.image && deletedProduct.image.length > 0) {
       for (const image of deletedProduct.image) {
       const publicId = image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");  // Extract public ID from the URL
@@ -563,6 +568,7 @@ const deleteProduct = async (req, res) => {
         }
       });
       }
+    }
     }
     if (!deletedProduct) {
       return res
