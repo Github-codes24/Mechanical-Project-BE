@@ -106,7 +106,7 @@ const getAllReviewsByProductId = async (req, res) => {
         }
  
         const reviews = await ProductReview.find({ productId })
-            .populate("userId", "name image")
+            .populate("userId", "fullName image")
             .sort({ createdAt: -1 });
 
        

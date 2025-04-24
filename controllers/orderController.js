@@ -179,6 +179,7 @@ const confirmOrder = async (req, res) => {
       });
     }
     const conuntOrder = await Order.countDocuments();
+    
     const newOrder = new Order({
       userId: newdummyOrder.userId,
       orderId: await generateOrderId(),
@@ -188,7 +189,7 @@ const confirmOrder = async (req, res) => {
       deliveryCharge: newdummyOrder.deliveryCharge,
       totalAmount: newdummyOrder.totalPayableAmout,
       paidAmount: newdummyOrder.paidAmount,
-      pendingAmount: newdummyOrder.totalAmount - newdummyOrder.paidAmount,
+      pendingAmount: newdummyOrder.totalAmount ,
       status: "Pending", // Set the initial status of the order
       orderCreatedBy:"user",
       invoiceNo: await generateInvoiceNo(),
