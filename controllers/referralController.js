@@ -14,7 +14,7 @@ const getRedeemStatus = async (req, res) => {
         }
  
         // Fetch referral data and include redeemHistory
-        const referral = await Referral.findOne({ userId })
+        const referral = await Referral.findOne({ userId }.sort({ createdAt: -1 }))
             .select("earnings redeemHistory")
             .lean();
  
