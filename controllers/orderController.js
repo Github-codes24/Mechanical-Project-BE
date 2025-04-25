@@ -191,7 +191,7 @@ const confirmOrder = async (req, res) => {
       deliveryCharge: newdummyOrder.deliveryCharge,
       totalAmount: newdummyOrder.totalPayableAmout,
       paidAmount: newdummyOrder.paidAmount,
-      pendingAmount: newdummyOrder.totalAmount ,
+      pendingAmount: newdummyOrder.totalPayableAmout ,
       status: "Pending", // Set the initial status of the order
       orderCreatedBy:"user",
       invoiceNo: await generateInvoiceNo(),
