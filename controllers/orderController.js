@@ -737,9 +737,9 @@ const editOrder = async (req, res) => {
           success: false
       })
       }
-      if(totalAmount!==deliveryCharge?order.totalProductsAmount+deliveryCharge:order.totalProductsAmount+order.deliveryCharge){
+      if(totalAmount!==(deliveryCharge?(order.totalProductsAmount+deliveryCharge):(order.totalProductsAmount+order.deliveryCharge) )){
         return res.status(400).json({
-          message: `totalAmount should be equal to totalProductsAmount+deliveryCharge it should be equal to ${order.totalProductsAmount+deliveryCharge}`,
+          message: `totalAmount should be equal to totalProductsAmount+deliveryCharge it should be equal to ${deliveryCharge?(order.totalProductsAmount+deliveryCharge):(order.totalProductsAmount+order.deliveryCharge) }`,
           success: false
       })
       }
