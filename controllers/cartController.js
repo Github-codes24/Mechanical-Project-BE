@@ -176,17 +176,22 @@ const deleteProduct = async (req, res) => {
     // Update totalItems and totalPrice
     cart.totalItems -= 1;
     const product = await Product.findById(productId);
-    cart.totalPrice -= product.price * removedProduct.quantity;
- 
+    cart.totalPrice -= (product.totalAmountWithTax * (1 - product.discount / 100)) * removedProduct.quantity;
+    
     // Save the updated cart
     await cart.save();
+
+    if(cart.totalItems===0){
+      console.log('run')
+      await Cart.findByIdAndDelete(cart._id)
+    }
  
     res.status(200).json({
-      message: "Product removed from cart successfully",
-      cart,
+      message: `${cart.totalItems!==0?'Product removed from cart successfully':'Cart deleted successfully'}`,
       success: true,
     });
   } catch (error) {
+    console.log('error',error)
     res
       .status(500)
       .json({ message: "Internal server error", error, success: false });
@@ -250,7 +255,7 @@ const updateProductQuantity = async (req, res) => {
  
     // Subtract the old quantity's price from the totalPrice
     const oldQuantity = cart.items[productIndex].quantity;
-    cart.totalPrice -= product.price * oldQuantity;
+    cart.totalPrice -= (product.totalAmountWithTax * (1 - product.discount / 100)) * oldQuantity;
  
     // Update the quantity
     cart.items[productIndex].quantity = quantity;
@@ -261,7 +266,7 @@ const updateProductQuantity = async (req, res) => {
       cart.totalItems -= 1;
     } else {
       // Add the new quantity's price to the totalPrice
-      cart.totalPrice += product.price * cart.items[productIndex].quantity;
+      cart.totalPrice += (product.totalAmountWithTax * (1 - product.discount / 100)) * cart.items[productIndex].quantity;
     }
  
     // Save the updated cart

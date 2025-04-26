@@ -134,7 +134,7 @@ const createOrder = async (req, res) => {
       deliveryDetails: finalDeliveryDetails,
       totalProductsAmount: totalAmount,
       deliveryCharge,
-      totalPayableAmout,
+      totalPayableAmout:totalPayableAmout+deliveryCharge,
     };
     const newDummyOrder = new dummyOrder(dummyOrderData);
  
@@ -587,7 +587,6 @@ const addOrder = async (req, res) => {
     });
   }
 };
- 
  
 const editOrder = async (req, res) => {
   try {
