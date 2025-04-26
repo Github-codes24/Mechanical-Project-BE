@@ -101,10 +101,67 @@ const getCart = async (req, res) => {
         .status(404)
         .json({ message: "User not found", success: false });
     }
+
+    const newCart = await Cart.findOne({userId:userId})
  
     // Find the user's cart
-    const cart = await Cart.findOne({ userId }).populate("items.productId");
- 
+    const cart = await Cart.aggregate([
+      { $match: { userId: new mongoose.Types.ObjectId(userId) } },
+      {
+      $lookup: {
+        from: "products",
+        localField: "items.productId",
+        foreignField: "_id",
+        as: "productDetails"
+      }
+      },
+      {
+      $addFields: {
+        productDetails: {
+        $arrayToObject: {
+          $map: {
+          input: "$productDetails",
+          as: "product",
+          in: {
+            k: { $toString: "$$product._id" },
+            v: {
+            _id: "$$product._id",
+            name: "$$product.name",
+            totalAmountWithTax: "$$product.totalAmountWithTax",
+            discount: "$$product.discount",
+            discountedPrice: {
+              $multiply: [
+              { $multiply: ["$$product.totalAmountWithTax", { $subtract: [1, { $divide: ["$$product.discount", 100] }] }] },
+              {
+                $arrayElemAt: [
+                "$items.quantity",
+                { $indexOfArray: ["$items.productId", "$$product._id"] }
+                ]
+              }
+              ]
+            },
+            quantity: {
+              $arrayElemAt: [
+              "$items.quantity",
+              { $indexOfArray: ["$items.productId", "$$product._id"] }
+              ]
+            }
+            }
+          }
+          }
+        }
+        }
+      }
+      },
+      {
+        $project:{
+          userId:1,
+          totalPrice:1,
+          totalItems:1,
+          productDetails:1
+        }
+      }
+    ]);
     if (!cart) {
       return res
         .status(404)
@@ -117,6 +174,7 @@ const getCart = async (req, res) => {
       success: true,
     });
   } catch (error) {
+    console.log('error',error)
     res
       .status(500)
       .json({ message: "Internal server error", error, success: false });

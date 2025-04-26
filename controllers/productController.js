@@ -378,8 +378,8 @@ const getProductById = async (req, res) => {
         $addFields: {
           discountedPrice: {
             $subtract: [
-              "$price",
-              { $multiply: ["$price", { $divide: ["$discount", 100] }] },
+              "$totalAmountWithTax",
+              { $multiply: ["$totalAmountWithTax", { $divide: ["$discount", 100] }] },
             ],
           },
         },
