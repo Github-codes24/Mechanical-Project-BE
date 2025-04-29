@@ -2,6 +2,7 @@ const { default: mongoose } = require("mongoose");
 const Cart = require("../models/cartModel"); // Import the Cart model
 const Product = require("../models/productModel"); // Import the Product model (if needed)
 const User = require("../models/userModel"); // Import the Product model (if needed)
+const { ServerDescription } = require("mongodb");
  
 const addProduct = async (req, res) => {
   try {
@@ -118,35 +119,38 @@ const getCart = async (req, res) => {
       {
       $addFields: {
         productDetails: {
-        $arrayToObject: {
-          $map: {
+        $map: {
           input: "$productDetails",
           as: "product",
           in: {
-            k: { $toString: "$$product._id" },
-            v: {
-            _id: "$$product._id",
-            name: "$$product.name",
-            totalAmountWithTax: "$$product.totalAmountWithTax",
-            discount: "$$product.discount",
-            discountedPrice: {
-              $multiply: [
-              { $multiply: ["$$product.totalAmountWithTax", { $subtract: [1, { $divide: ["$$product.discount", 100] }] }] },
-              {
-                $arrayElemAt: [
-                "$items.quantity",
-                { $indexOfArray: ["$items.productId", "$$product._id"] }
-                ]
-              }
-              ]
-            },
-            quantity: {
+          _id: "$$product._id",
+          name: "$$product.name",
+          totalAmountWithTax: "$$product.totalAmountWithTax",
+          discount: "$$product.discount",
+          description: "$$product.description",
+          model: "$$product.model",
+          points: "$$product.points",
+          image: "$$product.image",
+          averageRating: "$$product.averageRating",
+          reviewCount: "$$product.reviewCount",
+          oldPrice: "$$product.totalAmountWithTax",
+          deliveryCharge: "$$product.deliveryCharge",
+          discountedPrice: {
+            $multiply: [
+            { $multiply: ["$$product.totalAmountWithTax", { $subtract: [1, { $divide: ["$$product.discount", 100] }] }] },
+            {
               $arrayElemAt: [
               "$items.quantity",
               { $indexOfArray: ["$items.productId", "$$product._id"] }
               ]
             }
-            }
+            ]
+          },
+          quantity: {
+            $arrayElemAt: [
+            "$items.quantity",
+            { $indexOfArray: ["$items.productId", "$$product._id"] }
+            ]
           }
           }
         }
@@ -154,12 +158,12 @@ const getCart = async (req, res) => {
       }
       },
       {
-        $project:{
-          userId:1,
-          totalPrice:1,
-          totalItems:1,
-          productDetails:1
-        }
+      $project: {
+        userId: 1,
+        totalPrice: 1,
+        totalItems: 1,
+        productDetails: 1
+      }
       }
     ]);
     if (!cart) {

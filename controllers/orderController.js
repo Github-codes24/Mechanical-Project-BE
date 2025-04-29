@@ -300,7 +300,7 @@ const orderHistory = async (req, res) => {
           $map: {
             input: "$products",
             as: "product",
-            in: "$$product.name"
+            in: { name: "$$product.name", id: "$$product._id" }
           }
         },
         totalAmount: 1,
@@ -1372,7 +1372,7 @@ const paymentHistory = async (req, res) => {
           $map: {
             input: "$products",
             as: "product",
-            in: "$$product.name"
+            in: { name: "$$product.name", id: "$$product._id" }
           }
         },
         date: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
@@ -1441,7 +1441,7 @@ const paymentSlip = async (req, res) => {
         image: item?.image || [],
       })),
       contactInfo:order.deliveryDetails,
-      totalProductsAmount: order.totalProductsAmount,
+      totalProducts: {count:order.products.length,totalProductsAmount:order.totalProductsAmount},
       totalAmount: order.totalAmount,
       shippingFee: order.deliveryCharge,
     }
@@ -1540,11 +1540,12 @@ const getProductFromOrderHistory = async (req, res) => {
 
  
     // Calculate discounted price
-    console.log('product',product)
+   
     const discountedPrice = product.withoutTax?product.totalAmountWithOutTax - (product.totalAmountWithOutTax * (product.discount || 0) / 100):product.totalAmountWithTax - (product.totalAmountWithTax * (product.discount || 0) / 100)
  
     // Prepare response
     const data = {
+      _id: product._id,
       name: product.name,
       description: product.description,
       originalPrice: product.withoutTax?product.totalAmountWithOutTax:product.totalAmountWithTax,
@@ -1554,7 +1555,7 @@ const getProductFromOrderHistory = async (req, res) => {
       deliveryCharge: product.deliveryCharge,
       image: product.image?.[0] || null,
       points: product.points,
-      orderDeliveryDetails: order.deliveryDetails,
+      orderDeliveryDetails: { orderId: order.orderId || "Not provided",...order.deliveryDetails},
       orderDate: order.createdAt,
     };
  
@@ -1656,6 +1657,105 @@ const userOrderSummary = async (req, res) => {
     });
   }
 };
+
+//get overview of all orders for user
+
+const getAllOrdersOverview = async (req, res) => {
+  try {
+    const userId = req.params.userId;
+    const days = req.query.days || 30;
+    if (!userId) {
+      return res.status(400).json({ message: "User ID is required", success: false });
+    
+      }
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ message: "Invalid User ID", success: false });
+    
+      }
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - parseInt(days));
+    const orders = await Order.find({ userId }).select("orderId orderDate status").lean();
+    // orders will fetch by days 
+  const data = await Order.aggregate([
+    { $match: { userId: mongoose.Types.ObjectId.createFromHexString(userId) } },
+    { $match: { createdAt: { $gte: startDate } } },
+    {
+      $group: {
+        _id: null,
+        totalPendingAmount: { $sum: "$pendingAmount" },
+        orderHistory: {
+          $push: {
+            _id:"$_id",
+            orderId: "$orderId",
+            orderDate:{ $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+            status: "$status",
+            products: {
+              $map: {
+                input: "$products",
+                as: "product",
+                in: { _id: "$$product._id", name: "$$product.name" },
+              },
+            },
+            totalAmount: "$totalAmount",
+          },
+        },
+        paymentHistory: {
+          $push: {
+            _id:"$_id",
+            orderId: "$orderId",
+            orderDate: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+            status: {
+              $cond: {
+                if: { $eq: ["$status", "Completed"] },
+                then: "Payment Completed",
+                else: "Outstanding Payment",
+              },
+            },
+            totalAmount: "$totalAmount",
+            products: {
+              $map: {
+                input: "$products",
+                as: "product",
+                in: { _id: "$$product._id", name: "$$product.name" },
+              },
+            },
+          },
+        },
+        paymentSlips: {
+          $push: {
+            _id:"$_id",
+            invoiceNo: "$invoiceNo",
+            date: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+          },
+        },
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        totalPendingAmount: 1,
+        orderHistory: 1,
+        paymentHistory: 1,
+        paymentSlips: 1,
+      },
+    },
+  ]);
+
+    
+    return res.status(200).json({
+      message: "Orders overview retrieved successfully",
+      data: data,
+      success: true,
+    });
+    } catch (error) {
+      console.error("Error fetching orders overview:", error);
+      return res.status(500).json({
+        message: "Internal server error",
+        success: false,
+        error: error.message,
+      });
+}
+}
 module.exports = {
   createOrder,
   orderHistory,
@@ -1673,5 +1773,6 @@ module.exports = {
   userOrderSummary,
   getOrderById,
   deleteOrder,
-  getAllPaymentSlips
+  getAllPaymentSlips,
+  getAllOrdersOverview,
 };
