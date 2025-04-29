@@ -21,9 +21,12 @@ exports.registerUser = async (req, res) => {
       return res.status(400).json({ message: "userId and mpin are required", success: false });
     }
   
+    if(userId.length!== 6 ){
+      return res.status(400).json({ message: "userId must be 6 digit", success: false });
+    }
     const userIdRegex = /^[a-zA-Z0-9]{6,}$/; // Alphanumeric and at least 6 characters
     if (!userIdRegex.test(userId)) {
-      return res.status(400).json({ message: "userId must be alphanumeric and at least 6 characters long", success: false });
+      return res.status(400).json({ message: "userId must be alphanumeric", success: false });
     }
     const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits
     if (!mpinRegex.test(mpin)) {
@@ -68,7 +71,7 @@ exports.loginUser = async (req, res) => {
     }
     const userIdRegex = /^[a-zA-Z0-9]{6,}$/; // Alphanumeric and at least 6 characters
     if (!userIdRegex.test(userId)) {
-      return res.status(400).json({ message: "userId must be alphanumeric and at least 6 characters long", success: false });
+      return res.status(400).json({ message: "userId invalid", success: false });
     }
     const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits
     if (!mpinRegex.test(mpin)) {

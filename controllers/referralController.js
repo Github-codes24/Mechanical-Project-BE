@@ -14,9 +14,13 @@ const getRedeemStatus = async (req, res) => {
         }
  
         // Fetch referral data and include redeemHistory
-        const referral = await Referral.findOne({ userId }.sort({ createdAt: -1 }))
+        const referral = await Referral.findOne({ userId })
             .select("earnings redeemHistory")
             .lean();
+
+        if (referral && Array.isArray(referral.redeemHistory)) {
+            referral.redeemHistory.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        }
  
         if (!referral) {
             return res.status(404).json({ message: "Referral record not found", success: false });
