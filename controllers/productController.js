@@ -26,18 +26,11 @@ const addProduct = async (req, res) => {
     // Validate required fields
     if (
       !name ||
-      !price ||
-      !tax ||
-      !category ||
-      !deliveryCharge ||
-      !totalAmountWithTax ||
-      !totalAmountWithOutTax ||
-      !description ||
-      !discount
+      !price 
     ) {
       return res
         .status(400)
-        .json({ success: false, message: "Missing required fields" });
+        .json({ success: false, message: "Missing required fields name and price are required" });
     }
  
     // Handle image upload
@@ -46,11 +39,7 @@ const addProduct = async (req, res) => {
       imageUrl = req.files.image.map((file) => file.path);
     }
  
-    if (imageUrl.length === 0) {
-      return res
-        .status(400)
-        .json({ success: false, message: "At least one image is required" });
-    }
+   
  
     // Convert values to numbers safely
     const priceNumber = parseFloat(price) || 0;
@@ -58,14 +47,33 @@ const addProduct = async (req, res) => {
     const discountNumber = parseFloat(discount) || 0;
     const pointsNumber = parseFloat(points) || 0;
     const deliveryChargeNumber = parseFloat(deliveryCharge) || 0;
-    const totalAmountWithTaxNumber = parseFloat(totalAmountWithTax) || 0;
-    const totalAmountWithOutTaxNumber = parseFloat(totalAmountWithOutTax) || 0;
+    let totalAmountWithTaxNumber =  0;
+    let totalAmountWithOutTaxNumber = 0;
+
+
+    if(totalAmountWithTax){
+      totalAmountWithTaxNumber = parseFloat(totalAmountWithTax) || 0;
+    }
+    else{
+      totalAmountWithTaxNumber = priceNumber 
+    }
+
+    if(totalAmountWithOutTax){
+      totalAmountWithOutTaxNumber =parseFloat(totalAmountWithOutTax) || 0;
+    }
+    else{
+      totalAmountWithOutTaxNumber = priceNumber 
+    }
+
+    if(totalAmountWithTaxNumber < totalAmountWithOutTaxNumber){
+      return res.status(400).json({ success: false, message: "Total amount with tax should be greater than or equal to total amount without tax" });
+    }
  
     const product = new Product({
       name,
       price: priceNumber,
       tax: taxNumber,
-      category,
+      category:category?category.toLowerCase() :null,
       model: model  ,
       totalAmountWithOutTax: totalAmountWithOutTaxNumber,
       totalAmountWithTax: totalAmountWithTaxNumber,
@@ -169,7 +177,7 @@ const updateProduct = async (req, res) => {
 
     if(tax) product.tax = parseFloat(tax)  
     
-    if(category) product.category = category
+    if(category) product.category = category.toLowerCase()
     
     if(model) product.model = model
 
@@ -588,24 +596,11 @@ const deleteProduct = async (req, res) => {
 
  
 // Function to get all categories or a specific category by name
-const getCategories = (req, res) => {
+const getCategories = async (req, res) => {
   try{
-    const categoryName = req.query.name;
-  
-    if (!categoryName) {
-      return res.status(200).json({ message: "Categories fetched successfully", success: true, data: categories });
-    }
-    const category = categories.find(
-      (cat) => cat.category.toLowerCase() === categoryName.toLowerCase()
-    );
-    
-    if (!category) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Category not found" });
-    }
-   
-    return res.status(200).json({ success: true, data: category });
+    // fetch all categories form existing products
+    const categories = await Product.distinct("category", { category: { $ne: null } });
+    res.status(200).json({ success: true, data: categories,message:'categories fetched successfully' });
   }
   catch (error) {
     console.error("Error deleting product:", error);
