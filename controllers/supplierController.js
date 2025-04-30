@@ -343,6 +343,33 @@ const getAllSuppliers = async (req, res, next) => {
   }
 };
 
+const getSupliersProductsNames = async (req, res, next) => {
+  try {
+    const suppliers = await Supplier.find({}, {products: 1}).sort({ createdAt: -1 });
+    const productsNames = suppliers.reduce((acc, supplier) => {
+      supplier.products.forEach(product => {
+      if (product.product && !acc.includes(product.product)) {
+        acc.push(product.product);
+      }
+      });
+      return acc;
+    }, []);
+    
+    res.status(200).json({
+      success: true,
+      message: 'products data fetched successfully',
+      data: productsNames,
+    });
+    
+  } catch (error) {
+    return res.status(500).json({
+      message:'internal server error',
+      success:false,
+      error:error.message
+    })
+  
+}
+}
 
 
-module.exports ={createSupplier,getAllSuppliers,getSupplierById,updateSupplier,deleteSupplier,getSupplierList}
+module.exports ={createSupplier,getAllSuppliers,getSupplierById,updateSupplier,deleteSupplier,getSupplierList,getSupliersProductsNames}
