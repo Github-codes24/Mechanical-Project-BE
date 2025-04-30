@@ -1,7 +1,7 @@
  
  
 const express = require('express');
-const { getAllSuppliers, getSupplierById, createSupplier, updateSupplier, deleteSupplier, getSupplierList } = require('../controllers/supplierController');
+const { getAllSuppliers, getSupplierById, createSupplier, updateSupplier, deleteSupplier, getSupplierList, getSupliersProductsNames } = require('../controllers/supplierController');
  
 const supplierRouter = express.Router();
  
@@ -20,6 +20,8 @@ supplierRouter.delete('/delete-supplier/:id', deleteSupplier);
  
  
 supplierRouter.get('/supplier-list', getSupplierList);
+
+supplierRouter.get('/supplier-products-lists', getSupliersProductsNames);
  
  
  
