@@ -300,7 +300,7 @@ const orderHistory = async (req, res) => {
           $map: {
             input: "$products",
             as: "product",
-            in: { name: "$$product.name", id: "$$product._id" }
+            in: { name: "$$product.name", id: "$$product.productId" }
           }
         },
         totalAmount: 1,
@@ -1388,7 +1388,7 @@ const paymentHistory = async (req, res) => {
           $map: {
             input: "$products",
             as: "product",
-            in: { name: "$$product.name", id: "$$product._id" }
+            in: { name: "$$product.name", id: "$$product.productId" }
           }
         },
         date: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
@@ -1538,7 +1538,7 @@ const getProductFromOrderHistory = async (req, res) => {
  
     // Check if product exists in order
     const productInOrder = order.products.find(
-      (p) => p.productId.toString() === productId
+      (p) => p.productId.toString() === productId.toString()
     );
     if (!productInOrder) {
       return res
@@ -1548,7 +1548,7 @@ const getProductFromOrderHistory = async (req, res) => {
  
     // Fetch full product details
     const product = order.products.find(
-      (p) => p.productId.toString() === productId
+      (p) => p.productId.toString() === productId.toString()
     );
     if (!product) {
       return res.status(404).json({ message: "Product not found." });
