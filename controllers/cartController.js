@@ -320,15 +320,14 @@ const updateProductQuantity = async (req, res) => {
     cart.totalPrice -= (product.totalAmountWithTax * (1 - product.discount / 100)) * oldQuantity;
  
     // Update the quantity
-    cart.items[productIndex].quantity = quantity;
- 
-    // If the quantity becomes 0 or less, remove the product from the cart
-    if (cart.items[productIndex].quantity <= 0) {
+    if (quantity > 0) {
+      cart.items[productIndex].quantity = quantity;
+      // Add the new quantity's price to the totalPrice
+      cart.totalPrice += (product.totalAmountWithTax * (1 - product.discount / 100)) * quantity;
+    } else {
+      // If the quantity becomes 0 or less, remove the product from the cart
       cart.items.splice(productIndex, 1);
       cart.totalItems -= 1;
-    } else {
-      // Add the new quantity's price to the totalPrice
-      cart.totalPrice += (product.totalAmountWithTax * (1 - product.discount / 100)) * cart.items[productIndex].quantity;
     }
  
     // Save the updated cart

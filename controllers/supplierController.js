@@ -3,20 +3,7 @@ const Supplier = require("../models/supplierModel.js");
 
  
 // Get all suppliers
-const getAllSuppliers = async (req, res, next) => {
-  try {
-    const suppliers = await Supplier.find().sort({ createdAt: -1 });
-    res
-      .status(200)
-      .json({ success: true, count: suppliers.length, data: suppliers });
-  } catch (error) {
-    return res.status(500).json({
-      message:'internal server error',
-      success:false,
-      error:error.message
-    })
-  }
-};
+ 
  
 // Get supplier by ID
  const getSupplierById = async (req, res, next) => {
@@ -73,32 +60,31 @@ const getAllSuppliers = async (req, res, next) => {
     } = req.body;
  
     // Validate required fields
-    if (!name || !products || !Array.isArray(products) || products.length === 0 || !amountPaid || !totalAmount) {
+    if (!name) {
       return res.status(400).json({
         success: false,
-        message: "Please provide All fields  and at least one product with details",
+        message: "Please provide name ",
       });
     }
- 
-    // Validate each product in the products array
-    for (const product of products) {
-      if (
-        !product.product ||
-        !product.quantity ||
-        !product.tax ||
-        !product.amount
-      ) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "Each product must have a productId, quantity, tax, and amount",
-        });
-      }
-    }
 
-    const formattedAmountPaid = Array.isArray(amountPaid)
-  ? amountPaid.map(entry => (typeof entry === "number" ? { amount: entry } : entry))
-  : [{ amount: Number(amountPaid) || 0 }];
+    const lowerCaseName = name.toLowerCase();
+ 
+   const existingSupplier = await Supplier.findOne({name:lowerCaseName });
+    if (existingSupplier) {
+      return res.status(400).json({
+        success: false,
+        message: "Supplier with the same name already exists",
+      });
+    }
+   
+    let formattedAmountPaid = [];
+
+    if(amountPaid ){
+      formattedAmountPaid = Array.isArray(amountPaid)
+      ? amountPaid.map(entry => (typeof entry === "number" ? { amount: entry } : entry))
+      : [{ amount: Number(amountPaid) || 0 }];
+    }
+     
 
 const totalPaid = formattedAmountPaid.reduce((sum, pay) => sum + (pay.amount || 0), 0);
  
@@ -106,13 +92,13 @@ const totalPaid = formattedAmountPaid.reduce((sum, pay) => sum + (pay.amount || 
  
     // Create new supplier
     const supplier = new Supplier({
-      name,
+      name:name.toLowerCase(),
       email,
       mobile,
       products,
       totalAmount,  
       amountPaid: formattedAmountPaid,  // Now always an array of objects
-  pendingAmount: totalAmount - totalPaid,
+  pendingAmount: totalAmount? totalAmount - totalPaid : 0,
     });
     
  
@@ -337,6 +323,26 @@ const totalPaidAmount = suppliers.reduce((sum, supplier) => {
     })
   }
 };
+
+//api for get suppliers api that send only suplier name emai and mobile
+
+const getAllSuppliers = async (req, res, next) => {
+  try {
+    const suppliers = await Supplier.find({}, {name:1, email:1, mobile:1}).sort({ createdAt: -1 })  
+    res.status(200).json({
+      success: true,
+      message:'suppliers data fetched successfully',
+      data: suppliers,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message:'internal server error',
+      success:false,
+      error:error.message
+    })
+  }
+};
+
 
 
 module.exports ={createSupplier,getAllSuppliers,getSupplierById,updateSupplier,deleteSupplier,getSupplierList}

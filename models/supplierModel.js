@@ -13,30 +13,32 @@ const SupplierSchema = new mongoose.Schema({
       /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/,
       "Please enter a valid email address",
     ],
+    default: null,
   },
   mobile: {
     type: String,
     trim: true,
+    default: null,
   },
   products: [
     {
       product: {
         type: String,
-        required: true,
+        
       },
       quantity: {
         type: Number,
-        required: true,
+        default: 1,
         min: 1,
       },
       tax: {
         type: Number,
-        required: true,
+        default: 0,
         min: 0,
       },
       amount: {
         type: Number,
-        required: true,
+       default: 0,
         min: 0,
       },
       date: {
@@ -65,7 +67,6 @@ const SupplierSchema = new mongoose.Schema({
       },
     ],
     default: [], // Corrected placement
-    required: true,
   },
   pendingAmount: {
     type: Number,
