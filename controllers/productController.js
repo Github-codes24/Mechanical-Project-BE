@@ -304,6 +304,13 @@ const getProducts = async (req, res) => {
         $addFields: {
           averageRating: { $ifNull: [{ $avg: "$reviews.rating" }, 0] },
           reviewCount: { $size: "$reviews" },
+          oldPrice: "$totalAmountWithTax" ,
+          discountedPrice:  {
+            $subtract: [
+              "$totalAmountWithTax",
+              { $multiply: ["$totalAmountWithTax", { $divide: ["$discount", 100] }] },
+            ],
+          },
         },
       }
     );
@@ -342,6 +349,9 @@ const getProducts = async (req, res) => {
         category: 1,
         model: 1,
         deliveryCharge: 1,
+        oldPrice: 1,
+        discountedPrice: 1,
+        
       },
     });
  
