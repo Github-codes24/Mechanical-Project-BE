@@ -314,7 +314,7 @@ const orderHistory = async (req, res) => {
     })
  
     // Fetch all orders for the user
-    const orders = await Order.aggregate(query);
+    const orders = await Order.aggregate([...query]);
  
     res.status(200).json({
       message: "Order history retrieved successfully",
@@ -866,6 +866,8 @@ const getAllOrders = async (req, res) => {
     const limit = parseInt(req.query.limit) || 10;
     const skip = (page - 1) * limit;
     const searchTitle = req.query.searchTitle || '';
+    const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
+    const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
 
     // Search query
     const matchStage = {};
@@ -878,40 +880,53 @@ const getAllOrders = async (req, res) => {
     }
 
     // Count total orders (before pagination)
+    if (startDate && endDate) {
+      matchStage.createdAt = { $gte: startDate, $lte: endDate };
+    }
     const totalOrders = await Order.countDocuments(matchStage);
 
-    // Aggregation pipeline
-    const query = [
-      { $match: matchStage },
-      {
-        $lookup: {
-          from: "users",
-          localField: "userId",
-          foreignField: "_id",
-          as: "userDetails",
-        },
-      },
-      {
-        $addFields: {
-          isBlock: {
-            $cond: {
-              if: { $gt: [{ $size: "$userDetails" }, 0] },
-              then: { $arrayElemAt: ["$userDetails.isBlock", 0] },
-              else: false, // Default to false if user not found
-            },
-          },
-        },
-      },
-      {
-        $project: {
-          userDetails: 0, // Remove userDetails array
-        },
-      },
-      { $sort: { createdAt: -1 } },
-      { $skip: skip },
-      { $limit: limit },
-    ];
+    let query =[]
 
+     
+    query.push({ $match: matchStage })
+    query.push( {
+      $lookup: {
+        from: "users",
+        localField: "userId",
+        foreignField: "_id",
+        as: "userDetails",
+      },
+    }
+  )
+  query.push( {
+    $addFields: {
+      isBlock: {
+        $cond: {
+          if: { $gt: [{ $size: "$userDetails" }, 0] },
+          then: { $arrayElemAt: ["$userDetails.isBlock", 0] },
+          else: false, // Default to false if user not found
+        },
+      },
+    },
+  })
+
+  query.push( {
+    $project: {
+      userDetails: 0, // Remove userDetails array
+    },
+  }
+)
+
+query.push({ $sort: { createdAt: -1 } })
+    query.push({ $skip: skip })
+    query.push({ $limit: limit })
+
+
+
+
+
+    // Aggregation pipeline
+  
     // Execute aggregation
     const orders = await Order.aggregate(query);
 
@@ -928,6 +943,7 @@ const getAllOrders = async (req, res) => {
   
     });
   } catch (error) {
+    console.log("Error retrieving orders:", error);
     res.status(500).json({
       message: "Internal server error",
       error: error.message,
