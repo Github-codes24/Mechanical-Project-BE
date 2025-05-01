@@ -21,13 +21,10 @@ exports.registerUser = async (req, res) => {
       return res.status(400).json({ message: "userId and mpin are required", success: false });
     }
   
-    if(userId.length!== 6 ){
+    if(userId.length<=10 ){
       return res.status(400).json({ message: "userId must be 6 digit", success: false });
     }
-    const userIdRegex = /^[a-zA-Z0-9]{6,}$/; // Alphanumeric and at least 6 characters
-    if (!userIdRegex.test(userId)) {
-      return res.status(400).json({ message: "userId must be alphanumeric", success: false });
-    }
+   
     const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits
     if (!mpinRegex.test(mpin)) {
       return res.status(400).json({ message: "mpin must be exactly 4 digits", success: false });
@@ -69,10 +66,7 @@ exports.loginUser = async (req, res) => {
     if (!userId || !mpin) {
       return res.status(400).json({ message: "userId and mpin are required", success: false });
     }
-    const userIdRegex = /^[a-zA-Z0-9]{6,}$/; // Alphanumeric and at least 6 characters
-    if (!userIdRegex.test(userId)) {
-      return res.status(400).json({ message: "userId invalid", success: false });
-    }
+    
     const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits
     if (!mpinRegex.test(mpin)) {
       return res.status(400).json({ message: "mpin must be exactly 4 digits", success: false });
@@ -221,18 +215,15 @@ exports.adminAddUser = async (req, res) => {
     const aadhaarFront = req.files?.aadhaarFront ? req.files.aadhaarFront[0].path : null;
     const aadhaarBack = req.files?.aadhaarBack ? req.files.aadhaarBack[0].path : null;
     const shopPhoto = req.files?.shopPhoto ? req.files.shopPhoto[0].path : null; 
-    if (!fullName || !userId || !mpin || !address || !aadhaarNumber  || !aadhaarFront || !aadhaarBack || !shopPhoto) {
+    if (  !userId || !mpin ) {
       return res.status(400).json({ message: "All fields are  required",success:false });
     }
   const capitalizeFirstLetter = (name) => {
     return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
   };
 
-  const formattedFullName = capitalizeFirstLetter(fullName);
-    const userIdRegex = /^[a-zA-Z0-9]{6,}$/; // Alphanumeric and at least 6 characters
-    if (!userIdRegex.test(userId)) {
-      return res.status(400).json({ message: "userId must be alphanumeric and at least 6 characters long",success:false });
-    }
+  
+    
     const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits
     if (!mpinRegex.test(mpin)) {
       return res.status(400).json({ message: "mpin must be exactly 4 digits",success:false });
@@ -242,23 +233,27 @@ exports.adminAddUser = async (req, res) => {
       return res.status(400).json({ message: "UserId already exists",success:false });
     }
    
-
-    const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
-    if (!aadhaarNumber || !AadhaarNumberRegex.test(aadhaarNumber)) {
-      return res.status(400).json({ message: "Aadhaar number must be exactly 12 digits",success:false });
-    }
-    const isValidAadhaar = await KYC.findOne({aadhaarNumber});
-    if(isValidAadhaar){
-      return res.status(400).json({ message: "Aadhaar number already exists",success:false });
-    }
-    const newUser = new User({ fullName:formattedFullName,userId,mpin,address,image });
+if(aadhaarNumber){
+  const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
+  if (!aadhaarNumber || !AadhaarNumberRegex.test(aadhaarNumber)) {
+    return res.status(400).json({ message: "Aadhaar number must be exactly 12 digits",success:false });
+  }
+  const isValidAadhaar = await KYC.findOne({aadhaarNumber});
+  if(isValidAadhaar){
+    return res.status(400).json({ message: "Aadhaar number already exists",success:false });
+  }
+}
+    
+    const newUser = new User({ fullName:fullName?capitalizeFirstLetter(fullName):null,userId,mpin,address,image });
     await newUser.save();
 
     if(!newUser){
       return res.status(400).json({ message: "User not created",success:false });
     }
     
-    const newKYC = new KYC({ userId:newUser._id, aadhaarFront, aadhaarBack, shopPhoto, aadhaarNumber,location:address }); 
+
+
+    const newKYC = new KYC({ userId:newUser._id, aadhaarFront, aadhaarBack, shopPhoto, aadhaarNumber,location:address?address:null}); 
     await newKYC.save();
 
     if(!newKYC){
@@ -409,10 +404,7 @@ if (!mongoose.Types.ObjectId.isValid(userDocId)) {
         updateFields.mpin = mpin;
       }
       if(userId){
-        const userIdRegex = /^[a-zA-Z0-9]{6,}$/; // Alphanumeric and at least 6 characters
-        if (!userIdRegex.test(userId)) {
-          return res.status(400).json({ message: 'userId must be alphanumeric and at least 6 characters long',success:false });
-        }
+        
         const existingUser = await User.findOne({ userId });
 
         if (existingUser && existingUser._id.toString() !== userDocId) {
