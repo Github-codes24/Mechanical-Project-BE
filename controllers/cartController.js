@@ -46,7 +46,7 @@ const addProduct = async (req, res) => {
       cart = new Cart({
         userId,
         items: [{ productId, quantity }],
-        totalPrice: (product.totalAmountWithTax * (1 - product.discount / 100)) * quantity,
+        totalPrice: (product.totalAmountWithTax  * quantity),
         totalItems: 1,
       });
     } else {
@@ -58,11 +58,11 @@ const addProduct = async (req, res) => {
       if (productIndex > -1) {
         // If product exists, update the quantity
         cart.items[productIndex].quantity += quantity;
-        cart.totalPrice += (product.totalAmountWithTax * (1 - product.discount / 100)) * quantity;
+        cart.totalPrice += (product.totalAmountWithTax *  quantity);
       } else {
         // If product does not exist, add it to the cart
         cart.items.push({ productId, quantity });
-        cart.totalPrice += (product.totalAmountWithTax * (1 - product.discount / 100)) * quantity;
+        cart.totalPrice += (product.totalAmountWithTax * quantity);
         cart.totalItems += 1;
       }
     }
@@ -133,19 +133,14 @@ const getCart = async (req, res) => {
           image: "$$product.image",
           averageRating: "$$product.averageRating",
           reviewCount: "$$product.reviewCount",
-          oldPrice: "$$product.totalAmountWithTax",
-          deliveryCharge: "$$product.deliveryCharge",
-          discountedPrice: {
-            $multiply: [
-            { $multiply: ["$$product.totalAmountWithTax", { $subtract: [1, { $divide: ["$$product.discount", 100] }] }] },
-            {
-              $arrayElemAt: [
-              "$items.quantity",
-              { $indexOfArray: ["$items.productId", "$$product._id"] }
-              ]
-            }
-            ]
+          oldPrice: {
+            $add: [
+              "$$product.totalAmountWithTax",
+              { $multiply: ["$$product.totalAmountWithTax", { $divide: ["$$product.discount", 100] }] },
+            ],
           },
+          deliveryCharge: "$$product.deliveryCharge",
+          discountedPrice: "$$product.totalAmountWithTax",
           quantity: {
             $arrayElemAt: [
             "$items.quantity",
@@ -238,7 +233,7 @@ const deleteProduct = async (req, res) => {
     // Update totalItems and totalPrice
     cart.totalItems -= 1;
     const product = await Product.findById(productId);
-    cart.totalPrice -= (product.totalAmountWithTax * (1 - product.discount / 100)) * removedProduct.quantity;
+    cart.totalPrice -= (product.totalAmountWithTax  * removedProduct.quantity);
     
     // Save the updated cart
     await cart.save();
@@ -317,13 +312,13 @@ const updateProductQuantity = async (req, res) => {
  
     // Subtract the old quantity's price from the totalPrice
     const oldQuantity = cart.items[productIndex].quantity;
-    cart.totalPrice -= (product.totalAmountWithTax * (1 - product.discount / 100)) * oldQuantity;
+    cart.totalPrice -= (product.totalAmountWithTax  * oldQuantity);
  
     // Update the quantity
     if (quantity > 0) {
       cart.items[productIndex].quantity = quantity;
       // Add the new quantity's price to the totalPrice
-      cart.totalPrice += (product.totalAmountWithTax * (1 - product.discount / 100)) * quantity;
+      cart.totalPrice += (product.totalAmountWithTax *  quantity);
     } else {
       // If the quantity becomes 0 or less, remove the product from the cart
       cart.items.splice(productIndex, 1);

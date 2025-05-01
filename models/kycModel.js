@@ -8,23 +8,23 @@ const kycSchema = new mongoose.Schema({
     },
     aadhaarNumber: {
         type: String,
-        required: true
+        default: null
     },
     aadhaarFront: {
         type: String, // URL or file path
-        required: true
+        default: null
     },
     aadhaarBack: {
         type: String, // URL or file path
-        required: true
+        default: null
     },
     location: {
         type: String,
-        required: true
+         default: null
     },
     shopPhoto: {
         type: String, // URL or file path
-        required: true
+         default: null
     },
     status: {
         type: String,

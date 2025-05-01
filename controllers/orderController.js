@@ -90,7 +90,7 @@ const createOrder = async (req, res) => {
       }
  
       // Calculate total price for the product
-      const productTotal = (productDetails.totalAmountWithTax - (productDetails.totalAmountWithTax * (productDetails.discount || 0) / 100)) * quantity;
+      const productTotal = (productDetails.totalAmountWithTax  * quantity);
       totalAmount += productTotal;
  
       // Add product details to the items array
@@ -498,8 +498,8 @@ const addOrder = async (req, res) => {
    
       // Calculate total price for the product
       const productFinalPrice = withoutTax
-        ? productDetails.totalAmountWithOutTax - (productDetails.totalAmountWithOutTax * (productDetails.discount || 0) / 100)
-        : productDetails.totalAmountWithTax - (productDetails.totalAmountWithTax * (productDetails.discount || 0) / 100);
+        ? productDetails.totalAmountWithOutTax  
+        : productDetails.totalAmountWithTax ;
       const productTotal = productFinalPrice * quantity;
       calculateTotalAmount += productTotal;
  
@@ -548,9 +548,7 @@ const addOrder = async (req, res) => {
     const totalPayableAmount = totalAmount + deliveryCharge
     const newOrderId =await generateOrderId() ; // Generate a new order ID based on the count of existing orders
     const status= totalPayableAmount===paidAmount?"Completed":"Pending"
-    console.log('totalPayableAmount',totalPayableAmount)
-    console.log('paidAmount',paidAmount)
-    console.log('status',status)
+    
     // Create a new order
     const newOrder = new Order({
       orderId:newOrderId,
@@ -630,8 +628,8 @@ const editOrder = async (req, res) => {
       for (const product of oldProducts) {
         const { quantity,withoutTax,totalAmountWithTax,totalAmountWithOutTax,discount } = product;
         const productFinalPrice = withoutTax
-        ? totalAmountWithOutTax - (totalAmountWithOutTax * (discount || 0) / 100)
-        : totalAmountWithTax - (totalAmountWithTax * (discount || 0) / 100);
+        ? totalAmountWithOutTax  
+        : totalAmountWithTax ;
       const productTotal = productFinalPrice * quantity;
       calculateTotalAmount += productTotal;
       products.push(product)
@@ -681,8 +679,8 @@ const editOrder = async (req, res) => {
           });
         }
         const productFinalPrice = withoutTax
-        ? productDetails.totalAmountWithOutTax - (productDetails.totalAmountWithOutTax * (productDetails.discount || 0) / 100)
-        : productDetails.totalAmountWithTax - (productDetails.totalAmountWithTax * (productDetails.discount || 0) / 100);
+        ? productDetails.totalAmountWithOutTax 
+        : productDetails.totalAmountWithTax ;
       const productTotal = productFinalPrice * quantity;
       calculateTotalAmount += productTotal;
 
@@ -833,13 +831,7 @@ const editOrder = async (req, res) => {
       order.status = status;
     }
      
-    console.log({
-      totalProductsAmount: calculateTotalAmount,
-      deliveryCharge,
-      totalAmount: order.totalAmount,
-      paidAmount: order.paidAmount,
-      pendingAmount: order.pendingAmount
-    })
+     
     // Save the updated order
    await order.save();
 
@@ -1128,9 +1120,9 @@ const viewOrderSummaryDetails = async (req, res) => {
     order.products.forEach((item, index) => {
       if (!item) return;
     if (item.withoutTax === false) {
-      totalWithTax += (item.totalAmountWithTax - (item.totalAmountWithTax * (item.discount || 0) / 100)) * item.quantity;
+      totalWithTax += (item.totalAmountWithTax  * item.quantity);
     } else {
-      totalWithoutTax += (item.totalAmountWithOutTax - (item.totalAmountWithOutTax * (item.discount || 0) / 100)) * item.quantity;
+      totalWithoutTax += (item.totalAmountWithOutTax  * item.quantity);
     }
       productDetails.push({
         "SR.No": index + 1,
@@ -1138,11 +1130,11 @@ const viewOrderSummaryDetails = async (req, res) => {
         "Product Name": item.name || "Unknown Product",
         "Quantity": item.quantity,
         "Unit Price": item.withoutTax
-        ? (item.totalAmountWithOutTax ) - ((item.totalAmountWithOutTax * (item.discount || 0) / 100))
-        : (item.totalAmountWithTax) - ((item.totalAmountWithTax * (item.discount || 0) / 100) ),
+        ? item.totalAmountWithOutTax  
+        : item.totalAmountWithTax,
         "Total Amount": item.withoutTax
-          ? (item.totalAmountWithOutTax * item.quantity) - ((item.totalAmountWithOutTax * (item.discount || 0) / 100) * item.quantity)
-          : (item.totalAmountWithTax * item.quantity) - ((item.totalAmountWithTax * (item.discount || 0) / 100) * item.quantity),
+          ? (item.totalAmountWithOutTax * item.quantity) 
+          : (item.totalAmountWithTax * item.quantity)  ,
         "Discount": item.discount || 0,
       });
     });
@@ -1257,8 +1249,8 @@ const invoice = async (req, res) => {
     
       // Calculate total price for the product
       const productFinalPrice = withoutTax=== "true"
-      ? (product.totalAmountWithOutTax * product.quantity) - ((product.totalAmountWithOutTax * (product.discount || 0) / 100) * product.quantity)
-      : (product.totalAmountWithTax * product.quantity) - ((product.totalAmountWithTax * (product.discount || 0) / 100) * product.quantity)
+      ? (product.totalAmountWithOutTax * product.quantity)  
+      : (product.totalAmountWithTax * product.quantity) 
       producTotalAmount += productFinalPrice;
  
       // tax Amount
@@ -1557,15 +1549,15 @@ const getProductFromOrderHistory = async (req, res) => {
  
     // Calculate discounted price
    
-    const discountedPrice = product.withoutTax?product.totalAmountWithOutTax - (product.totalAmountWithOutTax * (product.discount || 0) / 100):product.totalAmountWithTax - (product.totalAmountWithTax * (product.discount || 0) / 100)
+    const originalPrice = product.withoutTax?product.totalAmountWithOutTax + (product.totalAmountWithOutTax * (product.discount || 0) / 100):product.totalAmountWithTax + (product.totalAmountWithTax * (product.discount || 0) / 100)
  
     // Prepare response
     const data = {
       _id: product._id,
       name: product.name,
       description: product.description,
-      originalPrice: product.withoutTax?product.totalAmountWithOutTax:product.totalAmountWithTax,
-      discountedPrice: discountedPrice,
+      originalPrice,
+      discountedPrice: product.withoutTax?product.totalAmountWithOutTax:product.totalAmountWithTax,
       totalAmount: discountedPrice+product.deliveryCharge,
       discountPercentage: product.discount,
       deliveryCharge: product.deliveryCharge,
@@ -1621,8 +1613,8 @@ const userOrderSummary = async (req, res) => {
      
       if (!item) return;
       totalProductPrice += item.withoutTax
-        ? (item.totalAmountWithOutTax - (item.totalAmountWithOutTax * (item.discount || 0) / 100)) * item.quantity
-        : (item.totalAmountWithTax - (item.totalAmountWithTax * (item.discount || 0) / 100)) * item.quantity;
+        ? item.totalAmountWithOutTax  
+        : item.totalAmountWithTax ;
     
       productDetails.push({
         _id: item.productId,
@@ -1630,8 +1622,8 @@ const userOrderSummary = async (req, res) => {
         description: item.description || "",
         quantity: item.quantity || 0,
         price: item.withoutTax
-          ? item.totalAmountWithOutTax - (item.totalAmountWithOutTax * (item.discount || 0) / 100)
-          : item.totalAmountWithTax - (item.totalAmountWithTax * (item.discount || 0) / 100),
+          ? item.totalAmountWithOutTax 
+          : item.totalAmountWithTax ,
         image: item.image || null,
         points: item.points || 0,
          discount: item.discount || 0,

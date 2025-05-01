@@ -304,13 +304,13 @@ const getProducts = async (req, res) => {
         $addFields: {
           averageRating: { $ifNull: [{ $avg: "$reviews.rating" }, 0] },
           reviewCount: { $size: "$reviews" },
-          oldPrice: "$totalAmountWithTax" ,
-          discountedPrice:  {
-            $subtract: [
+          oldPrice: {
+            $add: [
               "$totalAmountWithTax",
               { $multiply: ["$totalAmountWithTax", { $divide: ["$discount", 100] }] },
             ],
           },
+          discountedPrice:"$totalAmountWithTax" ,
         },
       }
     );
@@ -394,8 +394,8 @@ const getProductById = async (req, res) => {
       { $match: { _id: new mongoose.Types.ObjectId(id) } },
       {
         $addFields: {
-          discountedPrice: {
-            $subtract: [
+          oldPrice: {
+            $add: [
               "$totalAmountWithTax",
               { $multiply: ["$totalAmountWithTax", { $divide: ["$discount", 100] }] },
             ],
@@ -421,8 +421,8 @@ const getProductById = async (req, res) => {
         points: 1,
         averageRating: 1,
         reviewCount: 1,
-        discountedPrice: 1,
-        oldPrice: "$totalAmountWithTax",
+        discountedPrice:"$totalAmountWithTax",
+        oldPrice:1,
         deliveryCharge:1,
         category: 1,
         shareableLink:1,
