@@ -1558,7 +1558,7 @@ const getProductFromOrderHistory = async (req, res) => {
       description: product.description,
       originalPrice,
       discountedPrice: product.withoutTax?product.totalAmountWithOutTax:product.totalAmountWithTax,
-      totalAmount: discountedPrice+product.deliveryCharge,
+      totalAmount:product.withoutTax?product.totalAmountWithOutTax:product.totalAmountWithTax,
       discountPercentage: product.discount,
       deliveryCharge: product.deliveryCharge,
       image: product.image?.[0] || null,
