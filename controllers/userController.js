@@ -252,7 +252,6 @@ if(aadhaarNumber){
     }
     
 
-
     const newKYC = new KYC({ userId:newUser._id, aadhaarFront, aadhaarBack, shopPhoto, aadhaarNumber,location:address?address:null}); 
     await newKYC.save();
 

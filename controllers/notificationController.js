@@ -66,13 +66,27 @@ const getAllNotifications = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid userId" });
     }
 
-    const notifications = await Notification.find({users:userId}).sort({ createdAt: -1 });
+    const notifications = await Notification.find({ users: userId })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const unreadCount = await Notification.countDocuments({ 
+      users: userId, 
+      readBy: { $ne: userId } 
+    });
+
+    notifications.forEach(notification => {
+      notification.isRead = notification.readBy && notification.readBy.includes(userId);
+    });
+
+    res.status(200).json({ 
+      success: true, 
+      data: notifications, 
+      unreadCount, 
+      message: 'Notifications fetched successfully' 
+    });
  
-    if (!notifications.length) {
-      return res.status(404).json({ success: false, message: "No notifications found" });
-    }
- 
-    res.status(200).json({ success: true, data: notifications ,message:'Notifications fetch successfully'});
+    
   } catch (error) {
     console.error("Error fetching all notifications:", error);
     res.status(500).json({ success: false, message: "Internal Server Error",error:error.message });
@@ -104,23 +118,22 @@ const getNotificationById = async (req, res) => {
 // Mark Notification as Read
 const markAsReadNotification = async (req, res) => {
   try {
-    const { userId, notificationId } = req.params
+    const { userId} = req.params
  
-    if (!mongoose.Types.ObjectId.isValid(userId) || !mongoose.Types.ObjectId.isValid(notificationId)) {
-      return res.status(400).json({ success: false, message: "Invalid userId or notificationId" });
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ success: false, message: "Invalid userId " });
     }
  
-    const notification = await Notification.findOneAndUpdate(
-      { _id: notificationId, users: userId },  
-      { $addToSet: { readBy: userId } },  
-      { new: true }
+    const notifications = await Notification.updateMany(
+      { users: userId, redby: { $ne: userId }  },
+      { $addToSet: { readBy: userId } }
     );
  
-    if (!notification) {
+    if (!notifications) {
       return res.status(404).json({ success: false, message: "Notification not found for this user" });
     }
  
-    res.status(200).json({ success: true, message: "Notification marked as read", data: notification });
+    res.status(200).json({ success: true, message: "Notifications marked as read", data: notifications });
   } catch (error) {
     console.error("Error marking notification as read:", error);
     res.status(500).json({ success: false, message: "Internal Server Error",error:error.message });
