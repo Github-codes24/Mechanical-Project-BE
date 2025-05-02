@@ -293,6 +293,10 @@ const adminGetRedeemRecords = async (req, res) => {
         let flattened = [];
         for (const ref of referrals) {
             if (Array.isArray(ref.redeemHistory)) {
+                //sort redeemHistory by createdAt in descending order
+                ref.redeemHistory.sort((a, b) => b.createdAt - a.createdAt);
+                
+                // Create individual records for each redeem entry
                 for (const entry of ref.redeemHistory) {
                     if (entry.type === "Redeemed") {
                         flattened.push({
@@ -308,6 +312,8 @@ const adminGetRedeemRecords = async (req, res) => {
             }
         }
  
+
+        
         
         // Paginate the flattened results
         const paginatedData = flattened.slice(skip, skip + parsedLimit);
