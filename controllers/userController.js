@@ -100,7 +100,7 @@ exports.loginUser = async (req, res) => {
 // Update User (excluding userId & mpin)
 exports.updateUser = async (req, res) => {
   const { userId } = req.params;
-  const { gender, phone,fullName,email } = req.body;
+  const { gender, phone,fullName,email,newUserId,address } = req.body;
   const cleanPhone = phone?.trim();
   const image = req.files?.image
     ? Array.isArray(req.files.image)
@@ -130,6 +130,22 @@ exports.updateUser = async (req, res) => {
         return res.status(400).json({ success: false, message: "Invalid gender" });
       }
       user.gender = gender.toLowerCase();
+    }
+
+    if(address){
+      user.address = address;
+    }
+
+    if(newUserId){
+      if(newUserId.length>=10 || newUserId.length<=4 ){
+        return res.status(400).json({ message: "userId must be greater than 4 and less than 11 digit", success: false });
+      }
+
+      const existingUser = await User.findOne({ userId: newUserId });
+      if (existingUser) {
+        return res.status(400).json({ success: false, message: "UserId already exists", success: false });
+      }
+      user.userId = newUserId;
     }
  
     // Validate and update phone
