@@ -277,7 +277,7 @@ const adminGetRedeemRecords = async (req, res) => {
         if (isNaN(parsedLimit) || parsedLimit <= 0) parsedLimit = 10;
  
         // Fetch all referrals with populated user
-        let referrals = await Referral.find()
+        let referrals = await Referral.find().sort({ createdAt: -1 })
             .populate("userId", "fullName isBlock")
             .select("earnings.redeemPoints earnings.totalPoints redeemHistory")
             .lean({ virtuals: true });

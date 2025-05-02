@@ -579,7 +579,6 @@ exports.deleteUser = async (req, res) => {
       await deleteImageFromCloudinary(shopPhoto);
     }
       await Referral.findOneAndDelete({ userId });
-      await Order.deleteMany({ userId });
       const deletedUser = await User.findByIdAndDelete(userId);
 
       if(deletedUser.image){
