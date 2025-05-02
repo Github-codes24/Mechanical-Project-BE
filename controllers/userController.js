@@ -21,8 +21,8 @@ exports.registerUser = async (req, res) => {
       return res.status(400).json({ message: "userId and mpin are required", success: false });
     }
   
-    if(userId.length<=10 ){
-      return res.status(400).json({ message: "userId must be 6 digit", success: false });
+    if(userId.length>=10 || userId.length<=4 ){
+      return res.status(400).json({ message: "userId must be greater than 4 and less than 11 digit", success: false });
     }
    
     const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits

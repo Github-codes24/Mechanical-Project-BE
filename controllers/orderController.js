@@ -623,14 +623,14 @@ const editOrder = async (req, res) => {
       let calculateTotalAmount = 0;
     let products=[]
      if(oldProducts){
-      if(!Array.isArray(oldProducts) || oldProducts.length === 0){
+      if(!Array.isArray(oldProducts) ){
         return res.status(400).json({
-          message: "oldProducts should be an array and not empty",
+          message: "oldProducts should be an array  ",
           success: false,
         });
       }
       for (const product of oldProducts) {
-        const { quantity,withoutTax,totalAmountWithTax,totalAmountWithOutTax,discount } = product;
+        const { quantity,withoutTax,totalAmountWithTax,totalAmountWithOutTax } = product;
         const productFinalPrice = withoutTax
         ? totalAmountWithOutTax  
         : totalAmountWithTax ;
@@ -639,7 +639,6 @@ const editOrder = async (req, res) => {
       products.push(product)
        
       }
-      
 
      }
 
