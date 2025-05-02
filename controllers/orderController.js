@@ -537,15 +537,19 @@ const addOrder = async (req, res) => {
    
     
 
-    if (calculateTotalAmount+deliveryCharge !== totalAmount+deliveryCharge) {
+    if (calculateTotalAmount+deliveryCharge !== totalAmount) {
+      console.log('calculateTotalAmount',calculateTotalAmount);
+      console.log('totalAmount+deliveryCharge',totalAmount+deliveryCharge);
+      console.log('deliveryCharge',deliveryCharge);
+
       return res.status(400).json({
-        message: `Total amount does not match the sum of product amounts deliverycharge and discount it should be equal to ${calculateTotalAmount}`,
+        message: `Total amount does not match the sum of product amounts deliverycharge and discount it should be equal to ${calculateTotalAmount+deliveryCharge}`,
         success: false,
       });
     }
  
     // Calculate total payable amount
-    const totalPayableAmount = totalAmount + deliveryCharge
+    const totalPayableAmount = totalAmount 
     const newOrderId =await generateOrderId() ; // Generate a new order ID based on the count of existing orders
     const status= totalPayableAmount===paidAmount?"Completed":"Pending"
     
