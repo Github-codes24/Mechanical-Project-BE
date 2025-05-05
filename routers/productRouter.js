@@ -12,6 +12,7 @@ adminProductRouter.put('/updateProduct/:id',upload.fields([{ name: 'image' }]),u
 adminProductRouter.delete('/deleteProduct/:id',deleteProduct)
 adminProductRouter.get('/getProducts',getAdminProducts)
 adminProductRouter.get('/getProductsCategories',getCategories)
+userProductRouter.get('/getProductsCategories',getCategories)
 adminProductRouter.get('/getProductById/:id',getAdminProductById)
 userProductRouter.get('/getProducts/:userId',getProducts)
 userProductRouter.get('/getProductById/:id',getProductById)
