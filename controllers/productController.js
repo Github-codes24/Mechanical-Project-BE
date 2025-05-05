@@ -275,8 +275,14 @@ const getProducts = async (req, res) => {
     const query = [];
  
     // Filter by category
-    if (category) {
-      query.push({ $match: { category } });
+    if (category!==undefined ) {
+      if(category ==="null" || category ===null){
+        query.push({$match:{ category: null }});
+      }
+      else{
+        query.push({ $match: { category } });
+      }
+     
     }
     // Search by product name or category
    if (searchTitle) {
