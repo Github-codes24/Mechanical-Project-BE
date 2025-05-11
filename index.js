@@ -16,11 +16,13 @@ const { userTermsAndConditionsRouter, adminTermsAndConditionsRouter } = require(
 const { userReferAndEarnPolicyRouter, adminReferAndEarnPolicyRouter } = require('./routers/referAndEarnPolicyRouter');
  
 const { adminRedeemedRouter, referralRouter } = require('./routers/referralRouter');
-const supplierRouter = require('./routers/supplierRouter');
 const paymentRouter = require('./routers/paymentRouter');
 const { adminOrderRouter, userOrderRouter } = require('./routers/orderRouter');
 const refferalPointsRouter = require('./routers/refferalRouter');
 const { adminNotificationsRouter } = require('./routers/adminNotfnRouter');
+const supplierRouter = require('./routers/supplierRouter');
+const categoryRouter = require('./routers/categoryRouter');
+const supplierOrderRouter = require('./routers/supplierOrderRouter');
  
 require('dotenv').config();
 require("./utils/cleanup")
@@ -76,10 +78,12 @@ app.use('/api/admin/privacyAndPolicy',adminPrivacyPolicyRouter)
 app.use('/api/admin/termsAndConditions',adminTermsAndConditionsRouter)
 app.use('/api/admin/referAndEarnPolicy', adminReferAndEarnPolicyRouter)
 app.use('/api/admin/referAndEarn', adminRedeemedRouter)
-app.use('/api/admin/supplier', supplierRouter)
 app.use('/api/admin/orders', adminOrderRouter)
 app.use('/api/admin/refferalPoints', refferalPointsRouter)
 app.use('/api/admin/notifications',adminNotificationsRouter)
+app.use('/api/admin/supplier',supplierRouter);
+app.use('/api/admin/category',categoryRouter)
+app.use('/api/admin/supplierOrder',supplierOrderRouter);
 
 
 
