@@ -1,0 +1,300 @@
+const { default: mongoose } = require('mongoose');
+const Supplier = require('../models/supplierModel');
+const SupplierOrder = require('../models/supplierOrderModel');
+
+// Create a new order
+const createOrder = async (req, res) => {
+    try {
+        const { supplierId, supplierName, supplierMobile, supplierEmail, supplierAddress, gstNumber, products, totalAmount, amountPaid, outstandingAmount } = req.body;
+        if (!supplierId || !supplierName) {
+            return res.status(400).json({ message: 'Supplier ID and Name are required', success: false });
+        }
+        if (!mongoose.Types.ObjectId.isValid(supplierId)) {
+            return res.status(400).json({ message: 'Invalid Supplier ID', success: false });
+        }
+        const supplier = await Supplier.findById(supplierId);
+        if (!supplier) {
+            return res.status(404).json({ message: 'Supplier not found', success: false });
+        }
+        if (supplierMobile) {
+            const nobileRegex = /^[0-9]{10}$/;
+            if (!nobileRegex.test(supplierMobile)) {
+                return res.status(400).json({ message: 'Invalid mobile number format', success: false });
+            }
+        }
+        if (supplierEmail) {
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!emailRegex.test(supplierEmail)) {
+                return res.status(400).json({ message: 'Invalid email format', success: false });
+            }
+        }
+        if (products && products.length > 0) {
+            products.forEach(product => {
+                if (!product.productName || !product.quantity || !product.amount) {
+                    return res.status(400).json({ message: 'Product name, quantity, and amount are required', success: false });
+                }
+                if (product.quantity <= 0) {
+                    return res.status(400).json({ message: 'Quantity must be greater than zero', success: false });
+                }
+                if (product.amount < 0) {
+                    return res.status(400).json({ message: 'Amount cannot be negative', success: false });
+                }
+            });
+        }
+
+        if (totalAmount) {
+            if (totalAmount < 0) {
+                return res.status(400).json({ message: 'Total amount cannot be negative', success: false });
+            }
+            const allProductsTotal = products.reduce((acc, product) => acc + (product.amount * product.quantity), 0);
+            if (totalAmount !== allProductsTotal) {
+                return res.status(400).json({ message: 'Total amount does not match the sum of product amount', success: false });
+            }
+        }
+
+        let paymentInstallments = [];
+
+        if (amountPaid) {
+            if (amountPaid < 0) {
+                return res.status(400).json({ message: 'Paid amount cannot be negative', success: false });
+            }
+            if (amountPaid > totalAmount) {
+                return res.status(400).json({ message: 'Paid amount cannot exceed total amount', success: false });
+            }
+            paymentInstallments.push({
+                amount: amountPaid,
+                date: new Date()
+            });
+            
+        }
+        if (outstandingAmount) {
+            if (outstandingAmount < 0) {
+                return res.status(400).json({ message: 'Outstanding amount cannot be negative', success: false });
+            }
+        }
+        const order = new SupplierOrder({
+            supplierId,
+            supplierName,
+            supplierMobile,
+            supplierEmail,
+            supplierAddress,
+            gstNumber,
+            products,
+            totalAmount,
+            amountPaid,
+            paymentInstallments,
+            outstandingAmount
+        });
+
+        await order.save();
+        res.status(201).json({ message: 'Supplier order created successfully', data: order, success: true });
+
+    } catch (error) {
+        res.status(500).json({ message: "Internal server error", error: error.message, success: false });
+    }
+};
+
+// Get all orders
+const getAllOrders = async (req, res) => {
+    try {
+        const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
+        const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
+        const page = parseInt(req.query.page) || 1;
+        const limit = parseInt(req.query.limit) || 10;
+        const skip = (page - 1) * limit;
+        const filter = {};
+        if (startDate && endDate) {
+            filter.createdAt = { $gte: startDate, $lte: endDate };
+        }
+        const totalOrders = await SupplierOrder.countDocuments(filter);
+        const totalPages = Math.ceil(totalOrders / limit);
+        const orders = await SupplierOrder.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit);
+
+        res.status(200).json({
+            message: 'Supplier orders fetched successfully',
+            data: orders,
+            totalOrders,
+            totalPages,
+            currentPage: page,
+            limit,
+            success: true
+        });
+
+    } catch (error) {
+        res.status(500).json({ error: error.message, success: false });
+    }
+};
+
+// Get a single order by ID
+const getOrderById = async (req, res) => {
+    try {
+        const id = req.params.id;
+
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ message: 'Invalid order ID', success: false });
+        }
+
+        const order = await SupplierOrder.findById(id);
+
+        if (!order) {
+            return res.status(404).json({ message: 'Order not found', success: false });
+        }
+
+        // Calculate tax amount of products for each product
+        const orderWithUpdatedProducts = await SupplierOrder.findById(id).lean();
+        if (!orderWithUpdatedProducts) {
+            return res.status(404).json({ message: 'Order not found', success: false });
+        }
+
+        const updatedProducts = orderWithUpdatedProducts.products.map(product => {
+            const taxAmount = ((product.amount * product.taxPercentage) / 100) * product.quantity;
+            const totalAmount = product.amount * product.quantity;
+            return {
+            ...product,
+            taxAmount,
+            totalAmount
+            };
+        });
+
+        orderWithUpdatedProducts.products = updatedProducts;
+
+        res.status(200).json({ message: 'Order fetched successfully', data: orderWithUpdatedProducts, success: true });
+    } catch (error) {
+        res.status(500).json({ error: error.message, success: false });
+    }
+};
+
+// Update an order by ID
+const updateOrderById = async (req, res) => {
+    try {
+        const id = req.params.id;
+        const { supplierId, supplierName, supplierMobile, supplierEmail, supplierAddress, gstNumber, products, totalAmount, outstandingAmount, paymentInstallments } = req.body;
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ message: 'Invalid order ID', success: false });
+        }
+        const order = await SupplierOrder.findById(id);
+        if (!order) {
+            return res.status(404).json({ message: 'Order not found', success: false });
+        }
+        if (supplierId) {
+            if (!mongoose.Types.ObjectId.isValid(supplierId)) {
+                return res.status(400).json({ message: 'Invalid Supplier ID', success: false });
+            }
+            const supplier = await Supplier.findById(supplierId);
+            if (!supplier) {
+                return res.status(404).json({ message: 'Supplier not found', success: false });
+            }
+            order.supplierId = supplierId;
+        }
+        if (supplierName) {
+            order.supplierName = supplierName;
+        }
+        if (supplierMobile) {
+            const nobileRegex = /^[0-9]{10}$/;
+            if (!nobileRegex.test(supplierMobile)) {
+                return res.status(400).json({ message: 'Invalid mobile number format', success: false });
+            }
+            order.supplierMobile = supplierMobile;
+        }
+        if (supplierEmail) {
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!emailRegex.test(supplierEmail)) {
+                return res.status(400).json({ message: 'Invalid email format', success: false });
+            }
+            order.supplierEmail = supplierEmail;
+        }
+        if (supplierAddress) {
+            order.supplierAddress = supplierAddress;
+        }
+        if (gstNumber) {
+            order.gstNumber = gstNumber;
+        }
+        if (products ) {
+            products.forEach(product => {
+                if (!product.productName || !product.quantity || !product.amount) {
+                    return res.status(400).json({ message: 'Product name, quantity, and amount are required', success: false });
+                }
+                if (product.quantity <= 0) {
+                    return res.status(400).json({ message: 'Quantity must be greater than zero', success: false });
+                }
+                if (product.amount < 0) {
+                    return res.status(400).json({ message: 'Amount cannot be negative', success: false });
+                }
+            });
+            order.products = products;
+        }
+        if (totalAmount) {
+            if (totalAmount < 0) {
+                return res.status(400).json({ message: 'Total amount cannot be negative', success: false });
+            }
+            const allProductsTotal = products.reduce((acc, product) => acc + (product.amount * product.quantity), 0);
+            if (totalAmount !== allProductsTotal) {
+                return res.status(400).json({ message: 'Total amount does not match the sum of product amount', success: false });
+            }
+            order.totalAmount = totalAmount;
+        }
+       
+    
+        if (paymentInstallments && paymentInstallments.length > 0) {
+            paymentInstallments.forEach(installment => {
+                if (!installment.amount || !installment.date) {
+                    return res.status(400).json({ message: 'Installment amount and date are required', success: false });
+                }
+                if (installment.amount < 0) {
+                    return res.status(400).json({ message: 'Installment amount cannot be negative', success: false });
+                }
+            });
+            const totalPaid = paymentInstallments.reduce((acc, installment) => acc + installment.amount, 0);
+            if (totalAmount? totalPaid > totalAmount: totalPaid > order.totalAmount) {
+                return res.status(400).json({ message: 'Total paid amount cannot exceed total amount', success: false });
+            }
+            order.paymentInstallments=paymentInstallments;
+            order.amountPaid=totalPaid;
+            order.outstandingAmount=totalAmount - totalPaid;
+        }
+
+            if (outstandingAmount) {
+            if (outstandingAmount < 0) {
+                return res.status(400).json({ message: 'Outstanding amount cannot be negative', success: false });
+            }
+            if(totalAmount? order.amountPaid + outstandingAmount > totalAmount: order.amountPaid + outstandingAmount > order.totalAmount){
+                return res.status(400).json({ message: 'Paid amount and outstanding amount cannot exceed total amount', success: false });
+            }
+            if(totalAmount? order.amountPaid + outstandingAmount < totalAmount: order.amountPaid + outstandingAmount < order.totalAmount){
+                return res.status(400).json({ message: 'Paid amount and outstanding amount cannot be less than total amount', success: false });
+            }
+            order.outstandingAmount = outstandingAmount;
+
+        }
+
+        await order.save();
+        res.status(200).json({ message: 'Order updated successfully', data: order, success: true });
+    } catch (error) {
+        res.status(400).json({ error: error.message, success: false });
+    }
+};
+
+// Delete an order by ID
+const deleteOrderById = async (req, res) => {
+    try {
+        const id = req.params.id;
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ message: 'Invalid order ID', success: false });
+        }
+        const order = await SupplierOrder.findByIdAndDelete(id);
+        if (!order) {
+            return res.status(404).json({ message: 'Order not found', success: false });
+        }
+        res.status(200).json({ message: 'Order deleted successfully', success: true });
+    } catch (error) {
+        res.status(500).json({ error: error.message, success: false });
+    }
+};
+
+module.exports = {
+    createOrder,
+    getAllOrders,
+    getOrderById,
+    updateOrderById,
+    deleteOrderById
+};
