@@ -61,7 +61,7 @@ const getAllSuppliers = async (req, res) => {
             totalSuppliers,
             totalPages,
             currentPage: parseInt(page),
-            pageSize: parseInt(limit)
+             limit : parseInt(limit)
         });
     } catch (error) {
         res.status(500).json({ success: false, message: 'Error retrieving suppliers', error: error.message });

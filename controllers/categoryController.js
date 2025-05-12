@@ -85,6 +85,7 @@ const getCategories = async (req, res) => {
       total: totalCount,
       currentPage: parseInt(page),
       totalPages: Math.ceil(totalCount / limit),
+      limit
     });
   } catch (error) {
     console.error("Error fetching categories:", error.message);
