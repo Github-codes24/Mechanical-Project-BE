@@ -87,10 +87,10 @@ const createOrder = async (req, res) => {
         });
 
         await order.save();
-        res.status(201).json({ message: 'Supplier order created successfully', data: order, success: true });
+       return  res.status(201).json({ message: 'Supplier order created successfully', data: order, success: true });
 
     } catch (error) {
-        res.status(500).json({ message: "Internal server error", error: error.message, success: false });
+       return res.status(500).json({ message: "Internal server error", error: error.message, success: false });
     }
 };
 
@@ -110,7 +110,7 @@ const getAllOrders = async (req, res) => {
         const totalPages = Math.ceil(totalOrders / limit);
         const orders = await SupplierOrder.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit);
 
-        res.status(200).json({
+      return   res.status(200).json({
             message: 'Supplier orders fetched successfully',
             data: orders,
             totalOrders,
@@ -121,7 +121,7 @@ const getAllOrders = async (req, res) => {
         });
 
     } catch (error) {
-        res.status(500).json({ error: error.message, success: false });
+       return res.status(500).json({ error: error.message, success: false });
     }
 };
 
@@ -158,9 +158,9 @@ const getOrderById = async (req, res) => {
 
         orderWithUpdatedProducts.products = updatedProducts;
 
-        res.status(200).json({ message: 'Order fetched successfully', data: orderWithUpdatedProducts, success: true });
+       return res.status(200).json({ message: 'Order fetched successfully', data: orderWithUpdatedProducts, success: true });
     } catch (error) {
-        res.status(500).json({ error: error.message, success: false });
+       return res.status(500).json({ error: error.message, success: false });
     }
 };
 
@@ -268,9 +268,9 @@ const updateOrderById = async (req, res) => {
         }
 
         await order.save();
-        res.status(200).json({ message: 'Order updated successfully', data: order, success: true });
+       return res.status(200).json({ message: 'Order updated successfully', data: order, success: true });
     } catch (error) {
-        res.status(400).json({ error: error.message, success: false });
+       return res.status(400).json({ error: error.message, success: false });
     }
 };
 
@@ -285,9 +285,9 @@ const deleteOrderById = async (req, res) => {
         if (!order) {
             return res.status(404).json({ message: 'Order not found', success: false });
         }
-        res.status(200).json({ message: 'Order deleted successfully', success: true });
+        return res.status(200).json({ message: 'Order deleted successfully', success: true });
     } catch (error) {
-        res.status(500).json({ error: error.message, success: false });
+       return res.status(500).json({ error: error.message, success: false });
     }
 };
 
