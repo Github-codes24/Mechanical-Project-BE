@@ -18,6 +18,11 @@ const supplierSchema = new mongoose.Schema({
         type: String,
         trim: true
     },
+     gstNumber: {
+    type: String,
+    trim: true,
+    default: null
+  },
     },{ timestamps: true });
  
 const Supplier = mongoose.model('Supplier', supplierSchema);

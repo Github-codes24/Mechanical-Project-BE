@@ -27,13 +27,6 @@ const OrderSchema = new Schema({
         type: String,
       default: null,
     },
-  
-  // GST and Product Details (Image 2)
-  gstNumber: {
-    type: String,
-    trim: true,
-    default: null
-  },
   products: [{
     productName: {
       type: String,
