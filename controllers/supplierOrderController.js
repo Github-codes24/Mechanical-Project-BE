@@ -106,12 +106,25 @@ const getAllOrders = async (req, res) => {
         if (startDate && endDate) {
             filter.createdAt = { $gte: startDate, $lte: endDate };
         }
+
+        const totalAmountPaid = await SupplierOrder.aggregate([
+            { $match: filter },
+            { $group: { _id: null, totalAmountPaid: { $sum: "$amountPaid" } } }
+        ]);
+        const totalOutstandingAmount = await SupplierOrder.aggregate([
+            { $match: filter },
+            { $group: { _id: null, totalOutstandingAmount: { $sum: "$outstandingAmount" } } }
+        ]);
         const totalOrders = await SupplierOrder.countDocuments(filter);
         const totalPages = Math.ceil(totalOrders / limit);
         const orders = await SupplierOrder.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit);
 
+
+
       return   res.status(200).json({
             message: 'Supplier orders fetched successfully',
+            totalAmountPaid: totalAmountPaid[0]?.totalAmountPaid || 0,
+            totalOutstandingAmount: totalOutstandingAmount[0]?.totalOutstandingAmount || 0,
             data: orders,
             totalOrders,
             totalPages,
