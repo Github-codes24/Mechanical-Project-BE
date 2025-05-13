@@ -581,7 +581,7 @@ exports.deleteUser = async (req, res) => {
       await Referral.findOneAndDelete({ userId });
       const deletedUser = await User.findByIdAndDelete(userId);
 
-      if(deletedUser.image){
+      if(deletedUser?.image){
         const publicId = deletedUser.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");  // Extract public ID from the URL
         await cloudinary.uploader.destroy(publicId, (error, result) => {
           if (error) {
@@ -598,6 +598,7 @@ exports.deleteUser = async (req, res) => {
 
       res.status(200).json({ message: 'User deleted successfully',success:true });
   } catch (error) {
+    console.log(error)
       res.status(500).json({ message: 'Server error', error:error.message ,success:false});
   }
 };
