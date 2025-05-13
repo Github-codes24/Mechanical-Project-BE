@@ -3,10 +3,10 @@ const Supplier = require('../models/supplierModel');
 // Create a new supplier
 const createSupplier = async (req, res) => {
     try {
-        const { supplier_name, supplier_Mobile, supplier_email, supplier_address } = req.body;
+        const { supplier_name, supplier_Mobile, supplier_email, supplier_address,gstNumber } = req.body;
 
         // Validate the request body
-        if (!supplier_name || !supplier_Mobile || !supplier_email || !supplier_address) {
+        if (!supplier_name || !supplier_Mobile || !supplier_email || !supplier_address || !gstNumber) {
             return res.status(400).json({ success: false, message: 'All fields are required' });
         }
         // Validate the mobile number format
@@ -30,7 +30,8 @@ const createSupplier = async (req, res) => {
             supplier_name,
             supplier_Mobile,
             supplier_email,
-            supplier_address
+            supplier_address,
+            gstNumber
         });
 
         await newSupplier.save();
@@ -47,7 +48,7 @@ const getAllSuppliers = async (req, res) => {
         const skip = (page - 1) * limit;
 
         const suppliers = await Supplier.find()
-            .select('supplier_name supplier_Mobile supplier_address supplier_email')
+            .select('supplier_name supplier_Mobile supplier_address supplier_email gstNumber')
             .sort({ createdAt: -1 }) // Sort by createdAt in descending order
             .skip(skip)
             .limit(parseInt(limit));
@@ -87,12 +88,8 @@ const getSupplierById = async (req, res) => {
 const updateSupplier = async (req, res) => {
     try {
         const { id } = req.params;
-        const { supplier_name, supplier_Mobile, supplier_email, supplier_address } = req.body;
+        const { supplier_name, supplier_Mobile, supplier_email, supplier_address, gstNumber} = req.body;
 
-        // Validate the request body
-        if (!supplier_name && !supplier_Mobile && !supplier_email && !supplier_address) {
-            return res.status(400).json({ success: false, message: 'At least one field is required to update' });
-        }
         // Validate the mobile number format
         if (supplier_Mobile && !/^[0-9]{10}$/.test(supplier_Mobile)) {
             return res.status(400).json({ success: false, message: 'Invalid mobile number format' });
@@ -107,11 +104,13 @@ const updateSupplier = async (req, res) => {
             return res.status(404).json({ success: false, message: 'Supplier not found' });
         }
 
+
         // Update the supplier
         existingSupplier.supplier_name = supplier_name || existingSupplier.supplier_name;
         existingSupplier.supplier_Mobile = supplier_Mobile || existingSupplier.supplier_Mobile;
         existingSupplier.supplier_email = supplier_email || existingSupplier.supplier_email;
         existingSupplier.supplier_address = supplier_address || existingSupplier.supplier_address;
+        existingSupplier.gstNumber = gstNumber || existingSupplier.gstNumber;
 
         await existingSupplier.save();
         res.status(200).json({ success: true, message: 'Supplier updated successfully', data: existingSupplier });
