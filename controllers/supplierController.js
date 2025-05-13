@@ -47,7 +47,8 @@ const getAllSuppliers = async (req, res) => {
         const skip = (page - 1) * limit;
 
         const suppliers = await Supplier.find()
-            .select('supplier_name supplier_Mobile supplier_address')
+            .select('supplier_name supplier_Mobile supplier_address supplier_email')
+            .sort({ createdAt: -1 }) // Sort by createdAt in descending order
             .skip(skip)
             .limit(parseInt(limit));
 

@@ -1,31 +1,37 @@
-const cloudinary = require("cloudinary").v2;
+const { v2: cloudinary } = require("cloudinary");
 const { CloudinaryStorage } = require("multer-storage-cloudinary");
+const dotenv = require("dotenv");
+dotenv.config();
 
 cloudinary.config({
   cloud_name: process.env.CLOUD_NAME,
   api_key: process.env.CLOUD_API_KEY,
   api_secret: process.env.CLOUD_API_SECRET,
-}); 
+});
 
 const storage = new CloudinaryStorage({
   cloudinary: cloudinary,
   params: async (req, file) => {
-    let resourceType = "image"; // Default to images
-    const videoFormats = ["mp4", "avi", "mov"];
-
-    // Extract file extension
-    const fileExtension = file.mimetype.split("/")[1].toLowerCase();
-
-    if (videoFormats.includes(fileExtension)) {
-      resourceType = "video"; // Set resource type to video for video files
-    }
+    const mimetype = file && file.mimetype ? file.mimetype : "";
+    const fileType = mimetype.split("/")[0] || "image"; // default to 'image'
+    const extension = (mimetype.split("/")[1] || "jpg").toLowerCase();
 
     return {
       folder: "Mechanical-App-Project",
-      resource_type: resourceType, // Set resource type dynamically
-      format: fileExtension, // Maintain the original format
+      resource_type: fileType,
+      format: extension,
+      use_filename: true,
+      unique_filename: true, // ensure new uploaded image is used
+      transformation:
+        fileType === "image"
+          ? [
+              { width: 1000, crop: "limit" }, // avoid upscaling
+              { quality: "auto" },
+              { fetch_format: "auto" },
+            ]
+          : undefined, // apply video transformations at delivery time
     };
   },
 });
 
-module.exports = { storage, cloudinary };
+module.exports = { cloudinary, storage };
