@@ -226,13 +226,13 @@ exports.getUserById = async (req, res) => {
 // adminAddUser
 exports.adminAddUser = async (req, res) => {
   try{
-    const {fullName,userId,mpin,address,aadhaarNumber}= req.body;
+    const {fullName,userId,mpin,address,aadhaarNumber,phone}= req.body;
     const image = req.files?.image? req.files?.image[0].path : null;
     const aadhaarFront = req.files?.aadhaarFront ? req.files.aadhaarFront[0].path : null;
     const aadhaarBack = req.files?.aadhaarBack ? req.files.aadhaarBack[0].path : null;
     const shopPhoto = req.files?.shopPhoto ? req.files.shopPhoto[0].path : null; 
-    if (  !userId || !mpin ) {
-      return res.status(400).json({ message: "All fields are  required",success:false });
+    if (  !userId || !mpin || !address || !fullName || !phone) {
+      return res.status(400).json({ message: "userId, mpin, address, contact and fullName fields are  required",success:false });
     }
   const capitalizeFirstLetter = (name) => {
     return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
@@ -259,8 +259,16 @@ if(aadhaarNumber){
     return res.status(400).json({ message: "Aadhaar number already exists",success:false });
   }
 }
+    const phoneRegex = /^[0-9]{10}$/;
+    if (!phoneRegex.test(phone)) {
+      return res.status(400).json({ message: "Phone number must be exactly 10 digits.",success:false });
+    }
+    const existingUser = await User.findOne({ phone });
+    if (existingUser) {
+      return res.status(400).json({ message: "Phone number already exists",success:false });
+    }
     
-    const newUser = new User({ fullName:fullName?capitalizeFirstLetter(fullName):null,userId,mpin,address,image });
+    const newUser = new User({ fullName:fullName?capitalizeFirstLetter(fullName):null,userId,mpin,address,image,phone });
     await newUser.save();
 
     if(!newUser){
@@ -395,7 +403,8 @@ exports.adminUpdateUser = async (req, res) => {
           fullName,
           address,
           kycStatus,
-          aadhaarNumber  
+          aadhaarNumber,
+          phone,
       } = req.body;
 
       const image = req.files?.image ? req.files?.image[0].path : null;
@@ -447,6 +456,18 @@ if (!mongoose.Types.ObjectId.isValid(userDocId)) {
        
         updateFields.image = image;
       } 
+
+      if (phone) {
+        const phoneRegex = /^[0-9]{10}$/;
+        if (!phoneRegex.test(phone)) {
+          return res.status(400).json({ message: 'Phone number must be exactly 10 digits.',success:false });
+        }
+        const existingUser = await User.findOne({ phone });
+        if (existingUser && existingUser._id.toString() !== userDocId) {
+          return res.status(400).json({ message: 'Phone number already exists',success:false });
+        }
+        updateFields.phone = phone;
+      }
      
       // Update user details only if at least one field is provided
       let updatedUser = null;
