@@ -1249,12 +1249,14 @@ let producTotalAmount = 0,
 
 let products = [];
 
+
 if(withoutTax === "true") {
   for (const product of order.products) {
   
     // Calculate total price for the product
     const productFinalPrice =   product.totalAmountWithOutTax * product.quantity
     producTotalAmount += productFinalPrice;
+     taxAmount += product.price * product.quantity * (product.tax || 0) / 100;
   
     products.push({
       productId: product.productId ? product.productId : "productId not found",
@@ -1310,7 +1312,7 @@ if(withoutTax === "true") {
     finalPrice: producTotalAmount.toFixed(2),
     totalAmount: (producTotalAmount + order.deliveryCharge).toFixed(2),
     amountPaid: order.payments,
-    pendingAmount: order.pendingAmount.toFixed(2),
+    pendingAmount: (order.pendingAmount-taxAmount).toFixed(2),
     products,
     userDetails: order.deliveryDetails,
     invoiceNo: order.invoiceNo,
