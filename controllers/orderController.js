@@ -537,14 +537,18 @@ const addOrder = async (req, res) => {
    
     
 
-    if (calculateTotalAmount+deliveryCharge !== totalAmount) {
-      console.log('calculateTotalAmount',calculateTotalAmount);
-      console.log('totalAmount+deliveryCharge',totalAmount+deliveryCharge);
-      console.log('deliveryCharge',deliveryCharge);
+    // Compare only up to two decimals for total amount validation
+    const expectedTotal = Number((calculateTotalAmount + deliveryCharge).toFixed(2));
+    const providedTotal = Number(Number(totalAmount).toFixed(2));
+    if (expectedTotal !== providedTotal) {
+      console.log('calculateTotalAmount', calculateTotalAmount);
+      console.log('expectedTotal', expectedTotal);
+      console.log('providedTotal', providedTotal);
+      console.log('deliveryCharge', deliveryCharge);
 
       return res.status(400).json({
-        message: `Total amount does not match the sum of product amounts deliverycharge and discount it should be equal to ${calculateTotalAmount+deliveryCharge}`,
-        success: false,
+      message: `Total amount does not match the sum of product amounts and delivery charge. It should be equal to ${expectedTotal}`,
+      success: false,
       });
     }
  
@@ -554,24 +558,30 @@ const addOrder = async (req, res) => {
     const status= totalPayableAmount===paidAmount?"Completed":"Pending"
     
     // Create a new order
+    // Ensure amounts are rounded to two decimals
+    const roundedTotalProductsAmount = Number(calculateTotalAmount.toFixed(2));
+    const roundedTotalAmount = Number(totalPayableAmount.toFixed(2));
+    const roundedPaidAmount = Number(paidAmount.toFixed(2));
+    const roundedPendingAmount = Number((totalPayableAmount - paidAmount).toFixed(2));
+    const roundedDeliveryCharge = Number(deliveryCharge.toFixed(2));
+
     const newOrder = new Order({
-      orderId:newOrderId,
+      orderId: newOrderId,
       userId,
-      products:items,
-      deliveryDetails:finalDeliveryDetails,
+      products: items,
+      deliveryDetails: finalDeliveryDetails,
       status,
-      totalProductsAmount: calculateTotalAmount,
-      totalAmount: totalPayableAmount,
-      paidAmount,
-      pendingAmount:totalPayableAmount-paidAmount,
-      deliveryCharge,
+      totalProductsAmount: roundedTotalProductsAmount,
+      totalAmount: roundedTotalAmount,
+      paidAmount: roundedPaidAmount,
+      pendingAmount: roundedPendingAmount,
+      deliveryCharge: roundedDeliveryCharge,
       invoiceNo: await generateInvoiceNo(),
-      orderCreatedBy:"admin",
+      orderCreatedBy: "admin",
     });
     newOrder.payments.push({
-      amount:paidAmount
-    })
- 
+      amount: roundedPaidAmount
+    });
     // Save the order to the database
     const savedOrder = await newOrder.save();
  
@@ -737,37 +747,43 @@ const editOrder = async (req, res) => {
           success: false
       })
       }
-      if(totalAmount!==(deliveryCharge?(order.totalProductsAmount+deliveryCharge):(order.totalProductsAmount+order.deliveryCharge) )){
+      const expectedTotal = deliveryCharge
+        ? Number((order.totalProductsAmount + deliveryCharge).toFixed(2))
+        : Number((order.totalProductsAmount + order.deliveryCharge).toFixed(2));
+      if (Number(totalAmount.toFixed(2)) !== expectedTotal) {
         return res.status(400).json({
-          message: `totalAmount should be equal to totalProductsAmount+deliveryCharge it should be equal to ${deliveryCharge?(order.totalProductsAmount+deliveryCharge):(order.totalProductsAmount+order.deliveryCharge) }`,
+          message: `totalAmount should be equal to totalProductsAmount+deliveryCharge it should be equal to ${expectedTotal}`,
           success: false
-      })
+        });
       }
       
-      const totalPaidBefore = paidAmount?order.paidAmount+paidAmount:order.paidAmount;
-      if(totalPaidBefore>totalAmount){
+      const totalPaidBefore = paidAmount ? Number((order.paidAmount + paidAmount).toFixed(2)) : Number(order.paidAmount.toFixed(2));
+      if (Number(totalPaidBefore.toFixed(2)) > Number(totalAmount.toFixed(2))) {
         return res.status(400).json({
-          message:'amount is greater than total amount',
-          success:false,
-        })
+          message: 'amount is greater than total amount',
+          success: false,
+        });
       }
 
       order.totalAmount=totalAmount
       order.pendingAmount=order.totalAmount-order.paidAmount
      }
     
-     if(paidAmount){
-      const totalPaidBefore = order.payments.reduce((sum, pay) => sum + (pay.amount || 0), 0);
+    if(paidAmount){
+     const totalPaidBefore = order.payments.reduce((sum, pay) => sum + (pay.amount || 0), 0);
 
-      if((totalPaidBefore+paidAmount)>order.totalAmount){
-        console.log('totalPaidBefore',totalPaidBefore)
-        console.log('paidAmount',paidAmount)
-        console.log('order.totalAmount',order.totalAmount)
-        return res.status(400).json({
-          message:'amount is greater than total amount',
-          success:false,
-        })
-      }
+     // Compare only up to two decimals
+     const totalPaid = Number((totalPaidBefore + paidAmount).toFixed(2));
+     const totalAmount = Number(order.totalAmount.toFixed(2));
+     if(totalPaid > totalAmount){
+       console.log('totalPaidBefore', totalPaidBefore)
+       console.log('paidAmount', paidAmount)
+       console.log('order.totalAmount', order.totalAmount)
+       return res.status(400).json({
+      message:'amount is greater than total amount',
+      success:false,
+       })
+     }
       order.paidAmount =totalPaidBefore+ paidAmount;
       order.pendingAmount = order.totalAmount - order.paidAmount;
       order.payments.push({
