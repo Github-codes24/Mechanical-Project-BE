@@ -128,16 +128,20 @@ const createOrder = async (req, res) => {
     const totalPayableAmout = totalAmount + deliveryCharge;
  
     // Create a dummy order
+    // Round amounts to two decimals
+    const roundedTotalProductsAmount = Number(totalAmount.toFixed(2));
+    const roundedDeliveryCharge = Number(deliveryCharge.toFixed(2));
+    const roundedTotalPayableAmount = Number(totalPayableAmout.toFixed(2));
+
     const dummyOrderData = {
       userId,
       products: items,
       deliveryDetails: finalDeliveryDetails,
-      totalProductsAmount: totalAmount,
-      deliveryCharge,
-      totalPayableAmout:totalPayableAmout,
+      totalProductsAmount: roundedTotalProductsAmount,
+      deliveryCharge: roundedDeliveryCharge,
+      totalPayableAmout: roundedTotalPayableAmount,
     };
     const newDummyOrder = new dummyOrder(dummyOrderData);
- 
     // Save the order to the database
     const savedDummyOrder = await newDummyOrder.save();
  
@@ -182,21 +186,27 @@ const confirmOrder = async (req, res) => {
     }
     const conuntOrder = await Order.countDocuments();
     
+    // Ensure amounts are rounded to two decimals
+    const roundedTotalProductsAmount = Number(newdummyOrder.totalProductsAmount.toFixed(2));
+    const roundedDeliveryCharge = Number(newdummyOrder.deliveryCharge.toFixed(2));
+    const roundedTotalAmount = Number(newdummyOrder.totalPayableAmout.toFixed(2));
+    const roundedPaidAmount = Number((newdummyOrder.paidAmount || 0).toFixed(2));
+    const roundedPendingAmount = Number((roundedTotalAmount - roundedPaidAmount).toFixed(2));
+
     const newOrder = new Order({
       userId: newdummyOrder.userId,
       orderId: await generateOrderId(),
       products: newdummyOrder.products,
       deliveryDetails: newdummyOrder.deliveryDetails,
-      totalProductsAmount: newdummyOrder.totalProductsAmount,
-      deliveryCharge: newdummyOrder.deliveryCharge,
-      totalAmount: newdummyOrder.totalPayableAmout,
-      paidAmount: newdummyOrder.paidAmount,
-      pendingAmount: newdummyOrder.totalPayableAmout ,
+      totalProductsAmount: roundedTotalProductsAmount,
+      deliveryCharge: roundedDeliveryCharge,
+      totalAmount: roundedTotalAmount,
+      paidAmount: roundedPaidAmount,
+      pendingAmount: roundedPendingAmount,
       status: "Pending", // Set the initial status of the order
-      orderCreatedBy:"user",
+      orderCreatedBy: "user",
       invoiceNo: await generateInvoiceNo(),
     });
- 
     // Save the new order to the database
     const savedOrder = await newOrder.save();
  

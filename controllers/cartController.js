@@ -46,7 +46,7 @@ const addProduct = async (req, res) => {
       cart = new Cart({
         userId,
         items: [{ productId, quantity }],
-        totalPrice: (product.totalAmountWithTax  * quantity),
+        totalPrice: Number((product.totalAmountWithTax * quantity).toFixed(2)),
         totalItems: 1,
       });
     } else {
@@ -58,11 +58,11 @@ const addProduct = async (req, res) => {
       if (productIndex > -1) {
         // If product exists, update the quantity
         cart.items[productIndex].quantity += quantity;
-        cart.totalPrice += (product.totalAmountWithTax *  quantity);
+        cart.totalPrice += Number((product.totalAmountWithTax * quantity).toFixed(2));
       } else {
         // If product does not exist, add it to the cart
         cart.items.push({ productId, quantity });
-        cart.totalPrice += (product.totalAmountWithTax * quantity);
+        cart.totalPrice += Number((product.totalAmountWithTax * quantity).toFixed(2));
         cart.totalItems += 1;
       }
     }
@@ -233,13 +233,12 @@ const deleteProduct = async (req, res) => {
     // Update totalItems and totalPrice
     cart.totalItems -= 1;
     const product = await Product.findById(productId);
-    cart.totalPrice -= (product.totalAmountWithTax  * removedProduct.quantity);
+    cart.totalPrice = Number((cart.totalPrice - (product.totalAmountWithTax * removedProduct.quantity)).toFixed(2));
     
     // Save the updated cart
     await cart.save();
 
     if(cart.totalItems===0){
-      console.log('run')
       await Cart.findByIdAndDelete(cart._id)
     }
  
@@ -312,19 +311,18 @@ const updateProductQuantity = async (req, res) => {
  
     // Subtract the old quantity's price from the totalPrice
     const oldQuantity = cart.items[productIndex].quantity;
-    cart.totalPrice -= (product.totalAmountWithTax  * oldQuantity);
- 
+    cart.totalPrice = Number((cart.totalPrice - (product.totalAmountWithTax * oldQuantity)).toFixed(2));
+
     // Update the quantity
     if (quantity > 0) {
       cart.items[productIndex].quantity = quantity;
       // Add the new quantity's price to the totalPrice
-      cart.totalPrice += (product.totalAmountWithTax *  quantity);
+      cart.totalPrice = Number((cart.totalPrice + (product.totalAmountWithTax * quantity)).toFixed(2));
     } else {
       // If the quantity becomes 0 or less, remove the product from the cart
       cart.items.splice(productIndex, 1);
       cart.totalItems -= 1;
     }
- 
     // Save the updated cart
     await cart.save();
  
