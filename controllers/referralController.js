@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const Referral = require("../models/referralModel");
 const RefferalPoints = require("../models/refferalpointsModel")
 const { findOne } = require("../models/productModel");
+const User = require("../models/userModel");
  
 // Get Redeem Status
 const getRedeemStatus = async (req, res) => {
@@ -54,6 +55,7 @@ const redeemReferralReward = async (req, res) => {
       if (!mongoose.Types.ObjectId.isValid(referralId)) {
         return res.status(400).json({ message: "Invalid Referral ID", success: false });
       }
+
   
       // Validate reward
       if (!reward || typeof reward !== "number" || reward < 100) {
@@ -65,8 +67,15 @@ const redeemReferralReward = async (req, res) => {
       if (!referral) {
         return res.status(404).json({ message: "Referral not found", success: false });
       }
-  
+
+      const user = await User.findById(referral.userId)
+      if (!user) {
+        return res.status(404).json({ message: "User not found", success: false });
+        }        
       // Check block status
+        if (user.isBlock) {
+        return res.status(403).json({ message: "User is blocked", success: false });
+        }
       if (referral.userId?.isBlock) {
         return res.status(403).json({ message: "User is blocked from redeeming rewards", success: false });
       }
