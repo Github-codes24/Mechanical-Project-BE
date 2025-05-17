@@ -75,9 +75,14 @@ const getAllNotifications = async (req, res) => {
       readBy: { $ne: userId } 
     });
 
+    console.log("notifications", notifications);
+
     notifications.forEach(notification => {
-      notification.isRead = notification.readBy && notification.readBy.includes(userId);
+      const readByArray = (notification.readBy || []).map(id => id.toString());
+      notification.isRead = readByArray.includes(userId.toString());
+      console.log("isRead", notification.isRead);
     });
+
 
     res.status(200).json({ 
       success: true, 
