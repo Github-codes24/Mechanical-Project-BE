@@ -48,6 +48,13 @@ const createOrder = async (req, res) => {
         .json({ message: "User not found", success: false });
     }
  
+    // check if user is blocked
+    if (userExists.isBlock) {
+      return res.status(400).json({
+        message: "User is blocked",
+        success: false,
+      });
+    }
     // Fetch delivery details from user if not provided
     let finalDeliveryDetails = deliveryDetails;
  
