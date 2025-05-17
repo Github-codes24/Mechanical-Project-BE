@@ -144,9 +144,54 @@ const markAsReadNotification = async (req, res) => {
     res.status(500).json({ success: false, message: "Internal Server Error",error:error.message });
   }
 };
+
+// mark notification by id as read
+const markNotificationByIdAsRead = async (req, res) => {
+  try {
+    const { notificationId ,userId} = req.params;
+    
+   if (!userId) {
+      return res.status(400).json({ success: false, message: "userId is required" });
+    }
+
+    if (!notificationId) {
+      return res.status(400).json({ success: false, message: "notificationId is required" });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(notificationId)) {
+      return res.status(400).json({ success: false, message: "Invalid notification ID" });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ success: false, message: "Invalid userId" });
+    }
+
+     
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+ 
+    const notification = await Notification.findByIdAndUpdate(
+      notificationId,
+      { $addToSet: { readBy: user._id } },
+      { new: true }
+    );
+ 
+    if (!notification) {
+      return res.status(404).json({ success: false, message: "Notification not found" });
+    }
+ 
+    res.status(200).json({ success: true, message: "Notification marked as read", data: notification });
+  } catch (error) {
+    console.error("Error marking notification by ID as read:", error);
+    res.status(500).json({ success: false, message: "Internal Server Error",error:error.message });
+  }
+};
  
  
 module.exports = {
+  markNotificationByIdAsRead,
   sendNotification,
   getAllNotifications,
   getNotificationById,
