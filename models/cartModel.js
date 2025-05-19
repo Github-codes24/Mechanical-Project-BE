@@ -21,11 +21,6 @@ const cartSchema = new mongoose.Schema(
           },
         },
       ],
-      totalPrice: {
-        type: Number,
-        required: true,
-        default: 0, // Default value for total price
-      },
       totalItems: {
         type: Number,
         required: true,
