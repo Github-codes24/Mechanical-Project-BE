@@ -186,9 +186,13 @@ const updateProduct = async (req, res) => {
         let total = priceWithTax;
         if (discountValue > 0) {
           total = total - (total * (discountValue / 100));
+
         }
+        let oldTotalAmountWithTax = product.totalAmountWithTax
         product.totalAmountWithTax = total;
+
         product.totalAmountWithOutTax =  discountValue > 0 ? priceValue - (priceValue * (discountValue / 100)) : priceValue;
+
     }
 
     if(tax){
@@ -213,7 +217,22 @@ const updateProduct = async (req, res) => {
 
     if(description) product.description=description
  
-    if(discount) product.discount = parseFloat(discount)
+    if(discount) {
+     product.discount = parseFloat(discount)
+      // Calculate totalAmountWithTax: first add tax, then apply discount
+        const discountValue = parseFloat(discount); // discount in percentage
+        const taxValue = product.tax || 0; // tax in percentage
+
+        // Add tax first
+        let priceWithTax = product.price + (product.price * (taxValue / 100));
+        // Then apply discount
+        let total = priceWithTax;
+        if (discountValue > 0) {
+          total = total - (total * (discountValue / 100));
+        }
+        product.totalAmountWithTax = total;
+        product.totalAmountWithOutTax =  discountValue > 0 ? product.price - (product.price * (discountValue / 100)) : product.price;
+    }
 
     if(points) product.points = points
     
