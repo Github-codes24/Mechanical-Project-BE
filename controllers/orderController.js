@@ -829,6 +829,29 @@ const editOrder = async (req, res) => {
       })
       if(order.totalAmount===order.paidAmount){
         order.status="Completed"
+          const refferalPoints= await ReferralPoints.findOne({});
+        
+          const reward = order.products.reduce(
+            (sum, product) => sum + (product.points || 0) * product.quantity,
+            0
+          );
+          const redeemAmount = (reward / 100) * refferalPoints.amount; 
+          const redemptionEntry = {
+            type: "Points Added",
+            status: "Accept",
+            points: reward,
+            amount: redeemAmount,
+            createdAt: new Date(),
+          };
+        
+
+        const updatedRefferal = await Referral.findOneAndUpdate(
+          { userId: order.userId },
+          {
+            $push: { redeemHistory: redemptionEntry },
+            $inc: { "earnings.totalPoints": reward }
+          }
+        );
       }
     }
     
@@ -881,9 +904,13 @@ const editOrder = async (req, res) => {
           };
         
 
-        const updatedRefferal= await Referral.findOneAndUpdate({userId:order.userId}, {
-                $push: { redeemHistory: redemptionEntry },
-              });
+        const updatedRefferal = await Referral.findOneAndUpdate(
+          { userId: order.userId },
+          {
+            $push: { redeemHistory: redemptionEntry },
+            $inc: { "earnings.totalPoints": reward }
+          }
+        );
               console.log('updatedRefferal',updatedRefferal)
         order.paidAmount=order.totalAmount
         order.pendingAmount=0
