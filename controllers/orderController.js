@@ -793,9 +793,6 @@ const editOrder = async (req, res) => {
      const totalPaid = Number((totalPaidBefore + paidAmount).toFixed(2));
      const totalAmount = Number(order.totalAmount.toFixed(2));
      if(totalPaid > totalAmount){
-       console.log('totalPaidBefore', totalPaidBefore)
-       console.log('paidAmount', paidAmount)
-       console.log('order.totalAmount', order.totalAmount)
        return res.status(400).json({
       message:'amount is greater than total amount',
       success:false,
@@ -806,6 +803,9 @@ const editOrder = async (req, res) => {
       order.payments.push({
         amount:paidAmount
       })
+      if(order.totalAmount===order.paidAmount){
+        order.status="Completed"
+      }
     }
     
 
