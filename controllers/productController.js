@@ -173,9 +173,39 @@ const updateProduct = async (req, res) => {
 
     if(name) product.name = name
 
-    if(price) product.price = parseInt(price)
+    if(price){
+        product.price = parseFloat(price);
+        // Calculate totalAmountWithTax: first add tax, then apply discount
+        const priceValue = parseFloat(price);
+        const taxValue = product.tax || 0; // tax in percentage
+        const discountValue = product.discount || 0; // discount in percentage
 
-    if(tax) product.tax = parseFloat(tax)  
+        // Add tax first
+        let priceWithTax = priceValue + (priceValue * (taxValue / 100));
+        // Then apply discount
+        let total = priceWithTax;
+        if (discountValue > 0) {
+          total = total - (total * (discountValue / 100));
+        }
+        product.totalAmountWithTax = total;
+        product.totalAmountWithOutTax =  discountValue > 0 ? priceValue - (priceValue * (discountValue / 100)) : priceValue;
+    }
+
+    if(tax){
+       product.tax = parseFloat(tax)  
+        // Calculate totalAmountWithTax: first add tax, then apply discount
+          const taxValue = parseFloat(tax);
+          const discountValue = product.discount || 0; // discount in percentage
+  
+          // Add tax first
+          let priceWithTax = product.price + (product.price * (taxValue / 100));
+          // Then apply discount
+          let total = priceWithTax;
+          if (discountValue > 0) {
+            total = total - (total * (discountValue / 100));
+          }
+          product.totalAmountWithTax = total;
+    }
     
     if(category) product.category = category.toLowerCase()
     
