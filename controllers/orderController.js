@@ -1809,6 +1809,7 @@ const getAllOrdersOverview = async (req, res) => {
   const data = await Order.aggregate([
     { $match: { userId: mongoose.Types.ObjectId.createFromHexString(userId) } },
     { $match: { createdAt: { $gte: startDate } } },
+    {$sort: { createdAt: -1 } },
     {
       $group: {
         _id: null,
