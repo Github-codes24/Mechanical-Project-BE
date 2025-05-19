@@ -155,7 +155,15 @@ const getCart = async (req, res) => {
       {
       $project: {
         userId: 1,
-        totalPrice: 1,
+        totalPrice: {
+          $sum: {
+            $map: {
+              input: "$productDetails",
+              as: "prod",
+              in: { $multiply: ["$$prod.totalAmountWithTax", "$$prod.quantity"] }
+            }
+          }
+        },
         totalItems: 1,
         productDetails: 1
       }
