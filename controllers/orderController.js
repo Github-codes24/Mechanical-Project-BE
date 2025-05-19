@@ -431,10 +431,34 @@ const addOrder = async (req, res) => {
     )
  
     // Validate required fields
-    if (!userId || !products || !Array.isArray(products) || products.length === 0||!paidAmount ||!totalAmount || !deliveryCharge) { 
+    if (!userId) {
       return res.status(400).json({
-        message: "Missing or invalid required fields",
-        success: false,
+      message: "userId is required",
+      success: false,
+      });
+    }
+    if (!products || !Array.isArray(products) || products.length === 0) {
+      return res.status(400).json({
+      message: "products is required and should be a non-empty array",
+      success: false,
+      });
+    }
+    if (paidAmount === undefined || paidAmount === null) {
+      return res.status(400).json({
+      message: "paidAmount is required",
+      success: false,
+      });
+    }
+    if (totalAmount === undefined || totalAmount === null) {
+      return res.status(400).json({
+      message: "totalAmount is required",
+      success: false,
+      });
+    }
+    if (deliveryCharge === undefined || deliveryCharge === null) {
+      return res.status(400).json({
+      message: "deliveryCharge is required",
+      success: false,
       });
     }
  
