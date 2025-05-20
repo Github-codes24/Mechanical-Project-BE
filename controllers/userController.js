@@ -6,7 +6,6 @@ const productReviewModel = require("../models/productReviewModel");
 const Referral = require("../models/referralModel");
 const User = require("../models/userModel");
 const verifyLocation = require("../utils/validateLocation");
-const referralCodes = require("referral-codes");
 const { cloudinary } = require("../utils/cloudinary");
 
  
@@ -33,6 +32,7 @@ exports.registerUser = async (req, res) => {
     if (existingUser) {
       return res.status(400).json({ success: false, message: "UserId already exists", success: false });
     }
+    const referralCodes = await import("referral-codes");
     // Generate a referral code
     const referralCode = referralCodes.generate({
       length: 8, // Length of referral code
@@ -223,6 +223,16 @@ exports.getUserById = async (req, res) => {
   }
 };
 
+exports.getAllUsersWithSpecificFields = async (req, res) => {
+  try {
+      const users = await User.find({ isBlock: false }, { _id: 1, fullName: 1, address: 1, phone: 1 });
+      return res.status(200).json({ success: true, message: "Users list fetched successfully", data: users });
+    
+  } catch (error) {
+      res.status(500).json({ message: 'Server error', error:error.message ,success:false});
+  }
+};
+
 // adminAddUser
 exports.adminAddUser = async (req, res) => {
   try{
@@ -286,6 +296,9 @@ if(aadhaarNumber){
 
     await User.findByIdAndUpdate(newUser._id, { $set: { isKycSubmitted: true } });
     
+    const referralCodes = await import("referral-codes");
+    
+    // Generate a referral code
     const referralCode = referralCodes.generate({
       length: 8, // Length of referral code
       count: 1,  // Generate one code
