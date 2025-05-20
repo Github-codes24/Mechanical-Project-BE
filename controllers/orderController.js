@@ -703,8 +703,8 @@ const editOrder = async (req, res) => {
 
         // check newProducts already exist in oldProducts
         const existingProductIds = oldProducts?.map(product => product.productId.toString());
-        const newProductIds = newProducts.map(product => product.productId.toString());
-        const duplicateProducts = newProductIds.filter(productId => existingProductIds?.includes(productId));
+        const newProductIds = newProducts?.map(product => product.productId.toString());
+        const duplicateProducts = newProductIds?.filter(productId => existingProductIds?.includes(productId));
         if (duplicateProducts?.length > 0) {
           return res.status(400).json({
             message: `Products with IDs ${duplicateProducts.join(", ")} already exist in the order`,
