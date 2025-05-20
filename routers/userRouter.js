@@ -16,7 +16,7 @@ userRouter.post("/createKYC", upload.fields([
     { name: 'aadhaarBack', maxCount: 1 },
     { name: 'shopPhoto', maxCount: 1 }
 ]),submitKYC);
-userRouter.get("/getAllUsersWithSpecificFields",getAllUsersWithSpecificFields);
+adminUserRouter.get("/getAllUsersWithSpecificFields",getAllUsersWithSpecificFields);
 
 adminUserRouter.get("/getAllUsers",getAllUsers);
 adminUserRouter.get("/getUserById/:userId",getAdminUserById);
