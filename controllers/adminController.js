@@ -51,7 +51,7 @@ exports.login = async (req, res) => {
     const loginAdmin = await Admin.findById(admin._id).select('-password')
     const token = jwt.sign({ id: admin._id }, process.env.JWT_SECRET, { expiresIn: "1h" });
     return res.status(200).json({
-      message:'login successfull',
+      message:'login successful',
       success:true,
       data:loginAdmin,
       token
