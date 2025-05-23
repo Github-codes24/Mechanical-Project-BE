@@ -100,29 +100,29 @@ exports.loginUser = async (req, res) => {
 // Update User (excluding userId & mpin)
 exports.updateUser = async (req, res) => {
   const { userId } = req.params;
-  const { gender, phone,fullName,email,newUserId,address } = req.body;
+  const { gender, phone, fullName, email, newUserId, address } = req.body;
   const cleanPhone = phone?.trim();
   const image = req.files?.image
     ? Array.isArray(req.files.image)
       ? req.files.image[0].path
       : req.files.image.path
     : null;
- 
+
   // Basic validation
   if (!userId) {
     return res.status(400).json({ success: false, message: "userId is required" });
   }
- 
+
   if (!mongoose.Types.ObjectId.isValid(userId)) {
     return res.status(400).json({ success: false, message: "Invalid userId" });
   }
- 
+
   try {
     const user = await User.findById(userId);
     if (!user) {
       return res.status(404).json({ success: false, message: "User not found" });
     }
- 
+
     // Validate and update gender
     if (gender) {
       const allowedGenders = ['male', 'female', 'other'];
@@ -132,39 +132,50 @@ exports.updateUser = async (req, res) => {
       user.gender = gender.toLowerCase();
     }
 
-    if(address){
+    if (address) {
       user.address = address;
     }
 
-    if(newUserId){
-      if(newUserId.length>=10 || newUserId.length<=4 ){
-        return res.status(400).json({ message: "userId must be greater than 4 and less than 11 digit", success: false });
+    if (newUserId) {
+      if (newUserId.length >= 10 || newUserId.length <= 4) {
+        return res.status(400).json({ success: false, message: "userId must be greater than 4 and less than 11 digit" });
       }
 
       const existingUser = await User.findOne({ userId: newUserId });
       if (existingUser) {
-        return res.status(400).json({ success: false, message: "UserId already exists", success: false });
+        return res.status(400).json({ success: false, message: "UserId already exists" });
       }
       user.userId = newUserId;
     }
- 
+
     // Validate and update phone
     if (cleanPhone) {
       const phoneRegex = /^[0-9]{10}$/;
       if (!phoneRegex.test(cleanPhone)) {
-        return res.status(400).json({ success: false, message: "Phone number must be exactly 10 digits." });
+        return res.status(400).json({ success: false, message: "Phone number must be exactly 10 digits" });
       }
- 
+
       const existingUser = await User.findOne({ phone: cleanPhone, _id: { $ne: userId } });
       if (existingUser) {
         return res.status(400).json({ success: false, message: "Phone number already exists" });
       }
- 
+
       user.phone = cleanPhone;
     }
- 
+
     // Update image if provided
     if (image) {
+      // Delete old image from cloudinary if exists
+      if (user.image) {
+        const publicId = user.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
+        await cloudinary.uploader.destroy(publicId, (error, result) => {
+          if (error) {
+            console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+          } else {
+            console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+          }
+        });
+      }
       user.image = image;
     }
 
@@ -183,22 +194,21 @@ exports.updateUser = async (req, res) => {
       }
       user.email = email;
     }
-    
- 
+
     // Save updated user
     const updatedUser = await user.save();
- 
+
     res.status(200).json({
       success: true,
       message: "User updated successfully",
-      data: updatedUser,
+      data: updatedUser
     });
   } catch (error) {
     console.error("Update User Error:", error);
     res.status(500).json({
       success: false,
       message: "Server error",
-      error: error.message,
+      error: error.message
     });
   }
 };
