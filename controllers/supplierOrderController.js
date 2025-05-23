@@ -47,9 +47,9 @@ const createOrder = async (req, res) => {
                 return res.status(400).json({ message: 'Total amount cannot be negative', success: false });
             }
             const allProductsTotal = products.reduce((acc, product) => acc + (product.amount * product.quantity), 0);
-            if (totalAmount !== allProductsTotal) {
-                return res.status(400).json({ message: 'Total amount does not match the sum of product amount', success: false });
-            }
+            // if (totalAmount !== allProductsTotal) {
+            //     return res.status(400).json({ message: 'Total amount does not match the sum of product amount', success: false });
+            // }
         }
 
         let paymentInstallments = [];
