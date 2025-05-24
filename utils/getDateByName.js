@@ -1,22 +1,44 @@
-const getDateByName= (date) => {
-  const today = new Date();
+const getDateByName = (date) => {
+  // Convert to Indian timezone
+  const indianDate = new Date(date.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+  const today = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
 
-  if (date.toDateString() === today.toDateString()) {
+  if (indianDate.toDateString() === today.toDateString()) {
     // in format Today 09:00 AM 
-    return `Today ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-  } else if (date.toDateString() === yesterday.toDateString()) {
+    return `Today ${indianDate.toLocaleTimeString('en-US', { 
+      hour: '2-digit', 
+      minute: '2-digit',
+      hour12: true,
+      timeZone: 'Asia/Kolkata'
+    })}`;
+  } else if (indianDate.toDateString() === yesterday.toDateString()) {
     // in format Yesterday 09:00 AM
-    return `Yesterday ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    return `Yesterday ${indianDate.toLocaleTimeString('en-US', { 
+      hour: '2-digit', 
+      minute: '2-digit',
+      hour12: true,
+      timeZone: 'Asia/Kolkata'
+    })}`;
   } else {
     // in format X days ago 09:00 AM
-    const timeDiff = Math.abs(today - date);
+    const timeDiff = Math.abs(today - indianDate);
     const daysDiff = Math.floor(timeDiff / (1000 * 60 * 60 * 24));
     if (daysDiff === 2) {
-      return `2 days ago ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      return `2 days ago ${indianDate.toLocaleTimeString('en-US', { 
+        hour: '2-digit', 
+        minute: '2-digit',
+        hour12: true,
+        timeZone: 'Asia/Kolkata'
+      })}`;
     } else {
-      return `${daysDiff} days ago ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      return `${daysDiff} days ago ${indianDate.toLocaleTimeString('en-US', { 
+        hour: '2-digit', 
+        minute: '2-digit',
+        hour12: true,
+        timeZone: 'Asia/Kolkata'
+      })}`;
     }
   }
 }
