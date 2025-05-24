@@ -45,10 +45,10 @@ const adminNotificationSchema = new mongoose.Schema(
       required: true,
       default: false,
     },
-    createdAt: {
-      type:Date,
-      default:Date.now()
-    },
+    // createdAt: {
+    //   type:Date,
+    //   default:Date.now()
+    // },
   },
   { timestamps: true }
 );
