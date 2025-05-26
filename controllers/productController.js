@@ -539,15 +539,17 @@ const getAdminProducts = async (req, res) => {
         discount: 1,
         totalAmountWithTax: 1,
         totalAmountWithOutTax: 1,
+        createdAt: 1,
       },
     });
  
     // Pagination
+    query.push({ $sort: { createdAt: -1 } });
     query.push({ $skip: (currentPage - 1) * pageSize });
-    query.push({ $limit: pageSize });
+    query.push({ $limit: pageSize }); 
  
     // Fetch products
-    const products = await Product.aggregate(query).sort({ createdAt: -1 });
+    const products = await Product.aggregate(query);
  
     // Count total products (with same search criteria)
     const countQuery = searchTitle
