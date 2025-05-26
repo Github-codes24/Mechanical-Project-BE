@@ -665,7 +665,7 @@ const deleteProduct = async (req, res) => {
 const getCategories = async (req, res) => {
   try{
     // fetch all categories form existing products
-    const categories = await Category.distinct("category", { category: { $ne: null } });
+    const categories = await Category.distinct("name", { name: { $ne: null } });
     res.status(200).json({ success: true, data: categories,message:'categories fetched successfully' });
   }
   catch (error) {
