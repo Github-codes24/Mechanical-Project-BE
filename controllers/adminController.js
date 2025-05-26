@@ -103,10 +103,16 @@ exports.updateAdmin = async (req, res) => {
 
     if(userName) admin.userName=userName
 
-    if(image) {
-         const publicId = admin.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/"); 
-            const result = await cloudinary.uploader.destroy(publicId);
-            admin.image= image
+    if (image) {
+      if (admin.image) {
+        try {
+          const publicId = admin.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
+          await cloudinary.uploader.destroy(publicId);
+        } catch (err) {
+          console.warn("Failed to delete old image from Cloudinary:", err.message);
+        }
+      }
+      admin.image = image;
     }
     
     if(newPassword && confirmPassword) {
