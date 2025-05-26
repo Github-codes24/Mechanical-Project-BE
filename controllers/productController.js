@@ -2,6 +2,7 @@ const Product = require("../models/productModel");
 const mongoose = require("mongoose");
 const User = require("../models/userModel");
 const ProductReview = require("../models/productReviewModel");
+const Category = require("../models/categoryModel");
 const { categories } = require("../constants/categories");
 const Order = require("../models/orderModel");
 const cloudinary = require("cloudinary").v2;
@@ -664,7 +665,7 @@ const deleteProduct = async (req, res) => {
 const getCategories = async (req, res) => {
   try{
     // fetch all categories form existing products
-    const categories = await Product.distinct("category", { category: { $ne: null } });
+    const categories = await Category.distinct("category", { category: { $ne: null } });
     res.status(200).json({ success: true, data: categories,message:'categories fetched successfully' });
   }
   catch (error) {

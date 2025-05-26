@@ -7,6 +7,7 @@ const {
   getAllNotifications,
   getNotificationById,
   markAsReadNotification,
+  markNotificationByIdAsRead
 } = require("../controllers/notificationController");
  
 const userNotificationRouter = express.Router();
@@ -17,6 +18,6 @@ adminNotificationRouter.post("/send", upload.fields([{ name: 'image' }]), sendNo
 userNotificationRouter.get("/getAllNotifications/:userId", getAllNotifications);
 userNotificationRouter.get("/getNotificationById/:id", getNotificationById);
 userNotificationRouter.put("/mark-as-read/:userId", markAsReadNotification);
-userNotificationRouter.put("/markNotificationByIdAsRead/:userId/:notificationId", markAsReadNotification);
+userNotificationRouter.put("/markNotificationByIdAsRead/:userId/:notificationId", markNotificationByIdAsRead);
  
 module.exports = {adminNotificationRouter,userNotificationRouter};
