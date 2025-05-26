@@ -139,7 +139,7 @@ const orderSchema = new mongoose.Schema(
     paidAmount: {
       type: Number,
       required: true,
-      // default: 0, // Default value for total items
+      default: 0, // Default value for total items
     },
     pendingAmount: {
       type: Number,
