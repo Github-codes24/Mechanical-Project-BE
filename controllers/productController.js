@@ -547,7 +547,7 @@ const getAdminProducts = async (req, res) => {
     query.push({ $limit: pageSize });
  
     // Fetch products
-    const products = await Product.aggregate(query);
+    const products = await Product.aggregate(query).sort({ createdAt: -1 });
  
     // Count total products (with same search criteria)
     const countQuery = searchTitle
