@@ -246,96 +246,158 @@ exports.getAllUsersWithSpecificFields = async (req, res) => {
 
 // adminAddUser
 exports.adminAddUser = async (req, res) => {
-  try{
-    const {fullName,userId,mpin,address,aadhaarNumber,phone}= req.body;
-    const image = req.files?.image? req.files?.image[0].path : null;
-    const aadhaarFront = req.files?.aadhaarFront ? req.files.aadhaarFront[0].path : null;
-    const aadhaarBack = req.files?.aadhaarBack ? req.files.aadhaarBack[0].path : null;
-    const shopPhoto = req.files?.shopPhoto ? req.files.shopPhoto[0].path : null; 
-    if (  !userId || !mpin || !address || !fullName || !phone) {
-      return res.status(400).json({ message: "userId, mpin, address, contact and fullName fields are  required",success:false });
-    }
-  const capitalizeFirstLetter = (name) => {
-    return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
-  };
+  try {
+    const { fullName, customerType, userId, mpin, address, aadhaarNumber, phone } = req.body;
 
-  
-    
+    const image = req.files?.image ? req.files?.image[0].path : null;
+    const aadhaarFront = req.files?.aadhaarFront
+      ? req.files.aadhaarFront[0].path
+      : null;
+    const aadhaarBack = req.files?.aadhaarBack
+      ? req.files.aadhaarBack[0].path
+      : null;
+    const shopPhoto = req.files?.shopPhoto ? req.files.shopPhoto[0].path : null;
+    if (!userId || !mpin || !address || !fullName || !phone || !customerType) {
+      return res
+        .status(400)
+        .json({
+          message:
+            "userId, mpin, address, customerType, phone and fullName fields are  required",
+          success: false,
+        });
+    }
+    if (customerType && customerType !== "Retailer" && customerType !== "Wholesaler") {
+      return res
+        .status(400)
+        .json({ message: "customerType must be 'Retailer' or 'Wholesaler'", success: false });
+    }
+    const capitalizeFirstLetter = (name) => {
+      return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+    };
+
     const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits
     if (!mpinRegex.test(mpin)) {
-      return res.status(400).json({ message: "mpin must be exactly 4 digits",success:false });
+      return res
+        .status(400)
+        .json({ message: "mpin must be exactly 4 digits", success: false });
     }
     const user = await User.findOne({ userId });
     if (user) {
-      return res.status(400).json({ message: "UserId already exists",success:false });
+      return res
+        .status(400)
+        .json({ message: "UserId already exists", success: false });
     }
-   
-if(aadhaarNumber){
-  const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
-  if (!aadhaarNumber || !AadhaarNumberRegex.test(aadhaarNumber)) {
-    return res.status(400).json({ message: "Aadhaar number must be exactly 12 digits",success:false });
-  }
-  const isValidAadhaar = await KYC.findOne({aadhaarNumber});
-  if(isValidAadhaar){
-    return res.status(400).json({ message: "Aadhaar number already exists",success:false });
-  }
-}
+
+    if (aadhaarNumber) {
+      const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
+      if (!aadhaarNumber || !AadhaarNumberRegex.test(aadhaarNumber)) {
+        return res
+          .status(400)
+          .json({
+            message: "Aadhaar number must be exactly 12 digits",
+            success: false,
+          });
+      }
+      const isValidAadhaar = await KYC.findOne({ aadhaarNumber });
+      if (isValidAadhaar) {
+        return res
+          .status(400)
+          .json({ message: "Aadhaar number already exists", success: false });
+      }
+    }
     const phoneRegex = /^[0-9]{10}$/;
     if (!phoneRegex.test(phone)) {
-      return res.status(400).json({ message: "Phone number must be exactly 10 digits.",success:false });
+      return res
+        .status(400)
+        .json({
+          message: "Phone number must be exactly 10 digits.",
+          success: false,
+        });
     }
     const existingUser = await User.findOne({ phone });
     if (existingUser) {
-      return res.status(400).json({ message: "Phone number already exists",success:false });
+      return res
+        .status(400)
+        .json({ message: "Phone number already exists", success: false });
     }
-    
-    const newUser = new User({ fullName:fullName?capitalizeFirstLetter(fullName):null,userId,mpin,address,image,phone });
+
+    const newUser = new User({
+      fullName: fullName ? capitalizeFirstLetter(fullName) : null,
+      userId,
+      mpin,
+      customerType,
+      address,
+      image,
+      phone,
+    });
     await newUser.save();
 
-    if(!newUser){
-      return res.status(400).json({ message: "User not created",success:false });
+    if (!newUser) {
+      return res
+        .status(400)
+        .json({ message: "User not created", success: false });
     }
-    
 
-    const newKYC = new KYC({ userId:newUser._id, aadhaarFront, aadhaarBack, shopPhoto, aadhaarNumber,location:address?address:null}); 
+    const newKYC = new KYC({
+      userId: newUser._id,
+      aadhaarFront,
+      aadhaarBack,
+      shopPhoto,
+      aadhaarNumber,
+      location: address ? address : null,
+    });
     await newKYC.save();
 
-    if(!newKYC){
+    if (!newKYC) {
       const deletedUser = await User.findByIdAndDelete(newUser._id);
-      return res.status(400).json({ message: "KYC not created",success:false });
+      return res
+        .status(400)
+        .json({ message: "KYC not created", success: false });
     }
 
-    await User.findByIdAndUpdate(newUser._id, { $set: { isKycSubmitted: true } });
-    
+    await User.findByIdAndUpdate(newUser._id, {
+      $set: { isKycSubmitted: true },
+    });
+
     const referralCodes = await import("referral-codes");
-    
+
     // Generate a referral code
     const referralCode = referralCodes.generate({
       length: 8, // Length of referral code
-      count: 1,  // Generate one code
+      count: 1, // Generate one code
     })[0]; // Get the first code from the array
-    const newReferral = new Referral({ userId:newUser._id, referralCode });
+    const newReferral = new Referral({ userId: newUser._id, referralCode });
     await newReferral.save();
-    if(!newReferral){
+    if (!newReferral) {
       const deletedUser = await User.findByIdAndDelete(newUser._id);
-      const deletedKYC = await KYC.findOneAndDelete({aadhaarNumber});
-      return res.status(400).json({ message: "User not created",success:false });
+      const deletedKYC = await KYC.findOneAndDelete({ aadhaarNumber });
+      return res
+        .status(400)
+        .json({ message: "User not created", success: false });
     }
-    res.status(201).json({ message: "User created successfully", user:newUser,kycDetails:newKYC,success:true });
-  }
-  catch(error){
+    res
+      .status(201)
+      .json({
+        message: "User created successfully",
+        user: newUser,
+        kycDetails: newKYC,
+        success: true,
+      });
+  } catch (error) {
     const { userId } = req.body;
-    if(userId){
-      const deletedUser = await User.findOneAndDelete({userId});
+    if (userId) {
+      const deletedUser = await User.findOneAndDelete({ userId });
     }
-    const {aadhaarNumber} = req.body;
-    if(aadhaarNumber){
-      const deletedKYC = await KYC.findOneAndDelete({aadhaarNumber});
+    const { aadhaarNumber } = req.body;
+    if (aadhaarNumber) {
+      const deletedKYC = await KYC.findOneAndDelete({ aadhaarNumber });
     }
     console.log(error);
-    res.status(500).json({ message: 'Server error', error:error.message ,success:false});
+    res
+      .status(500)
+      .json({ message: "Server error", error: error.message, success: false });
   }
-}
+};
 exports.getAllUsers = async (req, res) => {
   try {
       const page = parseInt(req.query.page) || 1;  
