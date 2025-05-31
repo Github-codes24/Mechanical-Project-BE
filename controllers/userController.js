@@ -398,6 +398,22 @@ exports.adminAddUser = async (req, res) => {
       .json({ message: "Server error", error: error.message, success: false });
   }
 };
+
+exports.getCustomerTypes = async (req, res) => {
+  try {
+    const customerTypes = ["Retailer", "Wholesaler"];
+    return res.status(200).json({
+      success: true,
+      message: "Customer types fetched successfully",
+      customerTypes,
+    });
+
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({ message: 'Server error', error: error.message, success: false });
+  }
+};
+
 exports.getAllUsers = async (req, res) => {
   try {
       const page = parseInt(req.query.page) || 1;  

@@ -1,5 +1,5 @@
 const express = require("express");
-const { registerUser, loginUser, updateUser, getUserById, submitKYC, getAllUsers, getAllUsersWithSpecificFields, getAdminUserById, adminUpdateUser, deleteUser, adminAddUser, adminUserBlockUnblock, getAllUsersList } = require("../controllers/userController");
+const { registerUser, getCustomerTypes, loginUser, updateUser, getUserById, submitKYC, getAllUsers, getAllUsersWithSpecificFields, getAdminUserById, adminUpdateUser, deleteUser, adminAddUser, adminUserBlockUnblock, getAllUsersList } = require("../controllers/userController");
  const multer = require("multer");
  const { storage } = require("../utils/cloudinary");
  const upload = multer({ storage });
@@ -20,11 +20,17 @@ adminUserRouter.get("/getAllUsersWithSpecificFields",getAllUsersWithSpecificFiel
 
 adminUserRouter.get("/getAllUsers",getAllUsers);
 adminUserRouter.get("/getUserById/:userId",getAdminUserById);
+
 adminUserRouter.post("/addUser",upload.fields([
     { name: 'image', maxCount: 1 },
     { name: 'aadhaarFront', maxCount: 1 },
     { name: 'aadhaarBack', maxCount: 1 },
     { name: 'shopPhoto', maxCount: 1 }]), adminAddUser);
+
+
+// getCustomerTypes is used to fetch the customer types for the user registration form
+adminUserRouter.get("/getCustomerTypes", getCustomerTypes);
+
 adminUserRouter.put("/update/:userDocId",upload.fields([
     { name: 'image', maxCount: 1 },
     { name: 'aadhaarFront', maxCount: 1 },
