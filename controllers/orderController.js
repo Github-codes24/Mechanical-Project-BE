@@ -1075,7 +1075,7 @@ catch (error) {
 }
 const orderSummary = async (req, res) => {
   try {
-    const { startDate, endDate, page = 1, limit = 10 } = req.query;
+    const { startDate, endDate, page = 1, limit = 10, taxType } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
     
     // Build date filter
@@ -1089,6 +1089,15 @@ const orderSummary = async (req, res) => {
         const endDateTime = new Date(endDate);
         endDateTime.setHours(23, 59, 59, 999);
         dateFilter.createdAt.$lte = endDateTime;
+      }
+    }
+
+    // Add tax type filtering
+    if (taxType) {
+      if (taxType === "withTax") {
+        dateFilter["products.withoutTax"] = false;
+      } else if (taxType === "withoutTax") {
+        dateFilter["products.withoutTax"] = true;
       }
     }
 
