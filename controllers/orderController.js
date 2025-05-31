@@ -511,12 +511,12 @@ const addOrder = async (req, res) => {
     for (const product of products) {
       const { productId, quantity,withoutTax } = product;
 
-      if(withoutTax===undefined || withoutTax===null){ 
-        return res.status(400).json({
-          message: `withoutTax is not provided for this product ${productId}`,
-          success: false,
-        })
-      }
+      // if(withoutTax===undefined || withoutTax===null){ 
+      //   return res.status(400).json({
+      //     message: `withoutTax is not provided for this product ${productId}`,
+      //     success: false,
+      //   })
+      // }
  
       // Validate MongoDB ObjectId for productId
       if (!mongoose.Types.ObjectId.isValid(productId)) {
@@ -947,6 +947,7 @@ const getAllOrders = async (req, res) => {
     const searchTitle = req.query.searchTitle || '';
     const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
     const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
+    const taxType = req.query.taxType; // New parameter for tax type filtering
 
     // Search query
     const matchStage = {};
@@ -958,13 +959,22 @@ const getAllOrders = async (req, res) => {
       ];
     }
 
+    // Add tax type filtering
+    if (taxType) {
+      if (taxType === "withTax") {
+        matchStage["products.withoutTax"] = false;
+      } else if (taxType === "withoutTax") {
+        matchStage["products.withoutTax"] = true;
+      }
+    }
+
     // Count total orders (before pagination)
     if (startDate && endDate) {
       matchStage.createdAt = { $gte: startDate, $lte: endDate };
     }
     const totalOrders = await Order.countDocuments(matchStage);
 
-    let query =[]
+    let query = []
 
      
     query.push({ $match: matchStage })
@@ -1000,12 +1010,6 @@ query.push({ $sort: { createdAt: -1 } })
     query.push({ $skip: skip })
     query.push({ $limit: limit })
 
-
-
-
-
-    // Aggregation pipeline
-  
     // Execute aggregation
     const orders = await Order.aggregate(query);
 
@@ -1173,8 +1177,8 @@ const orderSummary = async (req, res) => {
       message: "Internal server error",
       error: error.message,
       success: false,
-    });
-  }
+    });
+  }
 };
 
 // get orderSummaryById 
