@@ -27,11 +27,12 @@ const addProduct = async (req, res) => {
     // Validate required fields
     if (
       !name ||
+      !category ||
       !price 
     ) {
       return res
         .status(400)
-        .json({ success: false, message: "Missing required fields name and price are required" });
+        .json({ success: false, message: "Missing required fields name, category and price are required" });
     }
  
     // Handle image upload

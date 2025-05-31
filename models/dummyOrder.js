@@ -76,7 +76,6 @@ const dummyOrderSchema = new mongoose.Schema(
              },
              deliveryCharge: {
                type: Number,
-               required: true,
                min: 0,
              },
           
@@ -128,7 +127,6 @@ const dummyOrderSchema = new mongoose.Schema(
     },
     deliveryCharge: {
       type: Number,
-      required: true,
       default: 0, // Default value for total items
     },
     adminDeleveryCharge: {

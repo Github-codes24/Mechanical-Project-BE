@@ -443,24 +443,24 @@ const addOrder = async (req, res) => {
       success: false,
       });
     }
-    if (paidAmount === undefined || paidAmount === null) {
-      return res.status(400).json({
-      message: "paidAmount is required",
-      success: false,
-      });
-    }
+    // if (paidAmount === undefined || paidAmount === null) {
+    //   return res.status(400).json({
+    //   message: "paidAmount is required",
+    //   success: false,
+    //   });
+    // }
     if (totalAmount === undefined || totalAmount === null) {
       return res.status(400).json({
       message: "totalAmount is required",
       success: false,
       });
     }
-    if (deliveryCharge === undefined || deliveryCharge === null) {
-      return res.status(400).json({
-      message: "deliveryCharge is required",
-      success: false,
-      });
-    }
+    // if (deliveryCharge === undefined || deliveryCharge === null) {
+    //   return res.status(400).json({
+    //   message: "deliveryCharge is required",
+    //   success: false,
+    //   });
+    // }
  
     // Validate MongoDB ObjectId for userId
     if (!mongoose.Types.ObjectId.isValid(userId)) {
