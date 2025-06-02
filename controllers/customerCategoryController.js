@@ -29,7 +29,7 @@ const createCustomerCategory = async (req, res) => {
     });
   } catch (error) {
     console.error("Error creating category:", error.message);
-    res.status(500).json({ success: false, message: "Internal Server Error" });
+    res.status(500).json({ success: false, message: "Internal Server Error", error: error.message });
   }
 };
  
@@ -88,7 +88,7 @@ const getCustomerCategories = async (req, res) => {
     });
   } catch (error) {
     console.error("Error fetching categories:", error.message);
-    res.status(500).json({ success: false, message: "Internal Server Error" });
+    res.status(500).json({ success: false, message: "Internal Server Error", error: error.message });
   }
 };
  
@@ -137,7 +137,7 @@ const updateCustomerCategory = async (req, res) => {
     });
   } catch (error) {
     console.error("Error updating category:", error.message);
-    res.status(500).json({ success: false, message: "Internal Server Error" });
+    res.status(500).json({ success: false, message: "Internal Server Error", error: error.message });
   }
 };
  
@@ -166,7 +166,7 @@ const deleteCustomerCategory = async (req, res) => {
     });
   } catch (error) {
     console.error("Error deleting category:", error.message);
-    res.status(500).json({ success: false, message: "Internal Server Error" });
+    res.status(500).json({ success: false, message: "Internal Server Error", error: error.message });
   }
 };
  
@@ -201,6 +201,7 @@ const getCustomerCategoryById = async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Internal Server Error",
+      error: error.message,
     });
   }
 };
