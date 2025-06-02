@@ -786,6 +786,114 @@ const addProductForSupplier = async (req, res) => {
     res.status(500).json({ success: false, message: "Internal server error", error: error.message });
   }
 };
+
+const getAdminProductsForSupplier = async (req, res) => {
+  try {
+    const { searchTitle, limit = 10, page = 1 } = req.query;
+    const currentPage = parseInt(page) || 1;
+    const pageSize = parseInt(limit) || 10;
+    
+ 
+    // Initialize aggregation pipeline
+    const query = [];
+    // Filter by search title
+    if (searchTitle) {
+      query.push({
+        $match: {
+          $or: [
+            { name: { $regex: searchTitle, $options: "i" } },
+            { category: { $regex: searchTitle, $options: "i" } },
+          ],
+        },
+      });
+    }
+ 
+   
+ 
+    // Select only the required fields for admin
+    query.push({
+      $project: {
+        _id: 1,
+        name: 1,
+        description: 1,
+        price: 1,
+        tax: 1,
+        category: 1,
+        deliveryCharge:1,
+        image:1,
+        points:1,
+        discount: 1,
+        totalAmountWithTax: 1,
+        totalAmountWithOutTax: 1,
+        createdAt: 1,
+      },
+    });
+ 
+    // Pagination
+    query.push({ $sort: { createdAt: -1 } });
+    query.push({ $skip: (currentPage - 1) * pageSize });
+    query.push({ $limit: pageSize }); 
+ 
+    // Fetch products
+    const products = await SupplierProduct.aggregate(query);
+ 
+    // Count total products (with same search criteria)
+    const countQuery = searchTitle
+      ? {
+          $or: [
+            { name: { $regex: searchTitle, $options: "i" } },
+            { category: { $regex: searchTitle, $options: "i" } },
+          ],
+        }
+      : {};
+    const totalProducts = await SupplierProduct.countDocuments(countQuery);
+    const totalPages = Math.ceil(totalProducts / pageSize);
+ 
+    res.status(200).json({
+      success: true,
+      data: products,
+      currentPage,
+      totalProducts,
+      totalPages,
+      hasNextPage: currentPage < totalPages,
+      hasPrevPage: currentPage > 1,
+    });
+  } catch (error) {
+    console.error("Error fetching admin products:", error);
+    res.status(500).json({ success: false, message: "Internal server error", error: error.message });
+  }
+};
+
+const getAdminProductByIdForSupplier = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if(!id){
+      return res.status(400).json({
+        message:'id is required',
+        success:false
+      })
+    }
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid Product ID" });
+    }
+ 
+    const product = await SupplierProduct.findById(id);
+ 
+    if (!product) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Product not found" });
+    }
+ 
+    res.status(200).json({ success: true, data: product,message:'supplier product fetched successfully'});
+  } catch (error) {
+    console.error("Error fetching product:", error);
+    res.status(500).json({ success: false,error:error.message, message: "Internal server error" });
+  }
+};
  
 module.exports = {
   //admin functions for customer products
@@ -797,6 +905,8 @@ module.exports = {
   getCategories,
   //admin functions for supplier products
   addProductForSupplier,
+  getAdminProductByIdForSupplier,
+  getAdminProductsForSupplier,
   getCategoriesForSupplier,
   //user functions
   getProducts,
