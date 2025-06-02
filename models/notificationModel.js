@@ -10,13 +10,11 @@ const notificationSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
-    users: [
-      {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: "User",
-        required: true,
-      },
-    ],
+    customerTypes: [{
+      type: String,
+      enum: ["Wholesaler", "Retailer"],
+      required: true,
+    }],
     readBy: [
       {
         type: mongoose.Schema.Types.ObjectId,

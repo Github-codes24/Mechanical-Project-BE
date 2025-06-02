@@ -6,50 +6,63 @@ const mongoose = require("mongoose");
 // Send Notification 
 const sendNotification = async (req, res) => {
   try {
-    let { title, message, users, } = req.body;
+    const { title, message, customerTypes } = req.body;
  
-    if (!title || !message || !users) {
-      return res.status(400).json({ success: false, message: "Missing required fields" });
+    if (!title || !message || !customerTypes) {
+      return res.status(400).json({ 
+        success: false, 
+        message: "Title, message and customerTypes are required" 
+      });
     }
- 
-    // Parse `users` (Ensure it's an array)
-    if (typeof users === "string") {
-      users = JSON.parse(users);
+
+    // Validate customerTypes array
+    if (!Array.isArray(customerTypes) || customerTypes.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "customerTypes must be a non-empty array"
+      });
     }
- 
-    if (!Array.isArray(users) || users.length === 0) {
-      return res.status(400).json({ success: false, message: "Users must be an array of user IDs" });
+
+    // Validate each customerType
+    const validTypes = ["Wholesaler", "Retailer"];
+    const invalidTypes = customerTypes.filter(type => !validTypes.includes(type));
+    if (invalidTypes.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid customerTypes: ${invalidTypes.join(", ")}. Must be 'Wholesaler' or 'Retailer'`
+      });
     }
+
+    // Fetch all users of the specified types
+    const usersByType = await User.find({ customerType: { $in: customerTypes } }).select('_id');
+    if (!usersByType || usersByType.length === 0) {
+      return res.status(404).json({ 
+        success: false, 
+        message: `No users found with customerTypes: ${customerTypes.join(", ")}` 
+      });
+    }
+
+    const users = usersByType.map(user => user._id);
  
-       // Check if all participant IDs are valid
-       const isInvalidId = users.some((id) => !mongoose.Types.ObjectId.isValid(id));
-       if (isInvalidId) {
-         return res.status(400).json({
-           message: "Some IDs in participants are invalid",
-           success: false,
-         });
-       }
-    
-       // Validate if all participant IDs exist in the User collection
-       const existingUsers = await User.find({ _id: { $in: users } });
-       if (existingUsers.length !== users.length) {
-         return res.status(400).json({
-           message: "One or more participant IDs are invalid.",
-           status: false,
-         });
-       }
-    users = users.map(user => new mongoose.Types.ObjectId(user));
- 
-    const notification = new Notification({ title, message, users });
+    const notification = new Notification({ title, message, customerTypes });
     await notification.save();
  
     // Emit notification
     emitNotification(users, notification);
  
-    res.status(201).json({message:'notification send successfully', success: true, data: notification });
+    res.status(201).json({
+      message: 'Notification sent successfully', 
+      success: true, 
+      data: notification,
+      totalRecipients: users.length
+    });
   } catch (error) {
     console.error("Error in sending notification:", error);
-    res.status(500).json({ success: false, message: "Internal Server Error",error:error.message });
+    res.status(500).json({ 
+      success: false, 
+      message: "Internal Server Error",
+      error: error.message 
+    });
   }
 };
  
