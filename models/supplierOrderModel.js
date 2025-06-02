@@ -1,85 +1,95 @@
-const mongoose = require('mongoose');
+const mongoose = require("mongoose");
 const Schema = mongoose.Schema;
- 
 
 // Order Schema - now with supplier as a reference
-const OrderSchema = new Schema({
-  // Single supplier reference field
-   
-   supplierId:{
-      type: Schema.Types.ObjectId,
-      ref: 'Supplier',
-      required: true
-    },
-    supplierName:{
-        type: String,
-        default: null,
-    },
-    supplierMobile:{
-        type: String,
-        default: null,
-    },
-    supplierEmail:{
-        type: String,
-      default: null,
-    },
-    supplierAddress:{
-        type: String,
-      default: null,
-    },
-  products: [{
-    productName: {
+const OrderSchema = new Schema(
+  {
+    // Single supplier reference field
+    invoiceNumber: {
       type: String,
       required: true,
-      trim: true
     },
-    quantity: {
+    date: {
+      type: Date,
+      default: Date.now,
+    },
+    supplierId: {
+      type: Schema.Types.ObjectId,
+      ref: "Supplier",
+      required: true,
+    },
+    supplierName: {
+      type: String,
+      default: null,
+    },
+    supplierMobile: {
+      type: String,
+      default: null,
+    },
+    supplierEmail: {
+      type: String,
+      default: null,
+    },
+    supplierAddress: {
+      type: String,
+      default: null,
+    },
+    products: [
+      {
+        productName: {
+          type: String,
+          required: true,
+          trim: true,
+        },
+        quantity: {
+          type: Number,
+          required: true,
+          min: 1,
+        },
+        amount: {
+          type: Number,
+          required: true,
+          min: 0,
+        },
+        taxPercentage: {
+          type: Number,
+          default: 0,
+          min: 0,
+        },
+      },
+    ],
+
+    // Payment Information (Image 3)
+    totalAmount: {
       type: Number,
       required: true,
-      min: 1
+      default: 0,
     },
-    amount: {
-      type: Number,
-      required: true,
-      min: 0
-    },
-    taxPercentage: {
+    paymentInstallments: [
+      {
+        amount: {
+          type: Number,
+          required: true,
+          min: 0,
+        },
+        date: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
+    amountPaid: {
       type: Number,
       default: 0,
-      min: 0
-    }
-  }],
-  
-  // Payment Information (Image 3)
-  totalAmount: {
-    type: Number,
-    required: true,
-    default: 0
-  },
-  paymentInstallments: [{
-    amount: {
-      type: Number,
-      required: true,
-      min: 0
     },
-      date:{
-        type: Date,
-        default: Date.now
-    }
-  }],
-  amountPaid: {
-    type: Number,
-    required: true,
-    default: 0
+    outstandingAmount: {
+      type: Number,
+      default: 0,
+    },
   },
-  outstandingAmount: {
-    type: Number,
-    required: true,
-    default: 0
-  },
-}, { timestamps: true });
- 
- 
-const SupplierOrder = mongoose.model('SupplierOrder', OrderSchema);
- 
+  { timestamps: true }
+);
+
+const SupplierOrder = mongoose.model("SupplierOrder", OrderSchema);
+
 module.exports = SupplierOrder;
