@@ -183,13 +183,19 @@ const getOrderById = async (req, res) => {
 const updateOrderById = async (req, res) => {
     try {
         const id = req.params.id;
-        const { supplierId, supplierName, supplierMobile, supplierEmail, supplierAddress, gstNumber, products, totalAmount, outstandingAmount, paymentInstallments } = req.body;
+        const { invoiceNumber,date,supplierId, supplierName, supplierMobile, supplierEmail, supplierAddress, gstNumber, products, totalAmount, outstandingAmount, paymentInstallments } = req.body;
         if (!mongoose.Types.ObjectId.isValid(id)) {
             return res.status(400).json({ message: 'Invalid order ID', success: false });
         }
         const order = await SupplierOrder.findById(id);
         if (!order) {
             return res.status(404).json({ message: 'Order not found', success: false });
+        }
+        if (invoiceNumber) {
+            order.invoiceNumber = invoiceNumber;
+        }
+        if (date) {
+            order.date = new Date(date);
         }
         if (supplierId) {
             if (!mongoose.Types.ObjectId.isValid(supplierId)) {
