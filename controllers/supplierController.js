@@ -6,7 +6,7 @@ const createSupplier = async (req, res) => {
         const { supplier_name, supplier_Mobile, supplier_email, supplier_address,gstNumber } = req.body;
 
         // Validate the request body
-        if (!supplier_name || !supplier_Mobile || !supplier_email || !supplier_address || !gstNumber) {
+        if (!supplier_name || !supplier_Mobile || !supplier_address ) {
             return res.status(400).json({ success: false, message: 'All fields are required' });
         }
         // Validate the mobile number format
@@ -16,13 +16,15 @@ const createSupplier = async (req, res) => {
         }
         // Validate the email format
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (!emailRegex.test(supplier_email)) {
-            return res.status(400).json({ success: false, message: 'Invalid email format' });
+        if (supplier_email && !supplier_email.trim()) {
+            if (!emailRegex.test(supplier_email)) {
+                return res.status(400).json({ success: false, message: 'Invalid email format' });
+            }
         }
         // Check if the supplier already exists
-        const existingSupplier = await Supplier.findOne({ supplier_email });
+        const existingSupplier = await Supplier.findOne({ supplier_Mobile });
         if (existingSupplier) {
-            return res.status(400).json({ success: false, message: 'Supplier already exists' });
+            return res.status(400).json({ success: false, message: 'Supplier already exists with number' });
         }
 
         // Create a new supplier

@@ -1,29 +1,36 @@
-const mongoose = require('mongoose');
- 
-const supplierSchema = new mongoose.Schema({
+const mongoose = require("mongoose");
+
+const supplierSchema = new mongoose.Schema(
+  {
     supplier_name: {
-        type: String,
-        trim: true
+      type: String,
+      trim: true,
+      required: true,
     },
     supplier_Mobile: {
-        type: String,
-        trim: true
+      type: String,
+      trim: true,
+      unique: true,
+      required: true,
     },
     supplier_email: {
-        type: String,
-        unique: true,
-        trim: true
+      type: String,
+    //   unique: true,
+      trim: true,
     },
     supplier_address: {
-        type: String,
-        trim: true
+      type: String,
+      trim: true,
+      required: true,
     },
-     gstNumber: {
-    type: String,
-    trim: true,
-    default: null
+    gstNumber: {
+      type: String,
+      trim: true,
+      default: null,
+    },
   },
-    },{ timestamps: true });
- 
-const Supplier = mongoose.model('Supplier', supplierSchema);
-module.exports =  Supplier 
+  { timestamps: true }
+);
+
+const Supplier = mongoose.model("Supplier", supplierSchema);
+module.exports = Supplier;
