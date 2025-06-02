@@ -894,6 +894,255 @@ const getAdminProductByIdForSupplier = async (req, res) => {
     res.status(500).json({ success: false,error:error.message, message: "Internal server error" });
   }
 };
+
+const updateProductForSupplier = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if(!id){
+      return res.status(400).json({
+        message:'id is required',
+        success:false,
+      })
+    }
+ 
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid Product ID" });
+    }
+ 
+    const {
+      name,
+      price,
+      tax,
+      category,
+      model,
+      description,
+      discount,
+      points,
+      deliveryCharge,
+     
+    } = req.body;
+  
+    let  existingImages = req.body.existingImages
+    
+    // Handle file uploads
+    let imageUrl = req.body.image || [];
+ 
+    if (req.files?.image) {
+      const uploadedImages = req.files.image.map((file) => file.path);
+      imageUrl = [...imageUrl, ...uploadedImages];
+    }
+     
+   if(imageUrl.length>0){
+    if(!existingImages){
+      return res.status(400).json({
+        message:'existingImages is required',
+        success:false
+      })
+    }
+    existingImages = JSON.parse(existingImages)
+
+    if (!Array.isArray(existingImages)) {
+      return res
+      .status(400)
+      .json({ success: false, message: "Existing images must be an array" });
+    }
+   }
+
+  if(existingImages && imageUrl.length<=0){
+    existingImages = JSON.parse(existingImages)
+    if (!Array.isArray(existingImages)) {
+      return res
+      .status(400)
+      .json({ success: false, message: "Existing images must be an array" });
+    }
+  }
+    const product = await SupplierProduct.findById(id)
+
+    if(!product){
+      return res.status(400).json({
+        message:'product not found',
+        success:false
+      })
+    }
+
+    if(name) product.name = name
+
+    if(price){
+        product.price = parseFloat(price);
+        // Calculate totalAmountWithTax: first add tax, then apply discount
+        const priceValue = parseFloat(price);
+        const taxValue = product.tax || 0; // tax in percentage
+        const discountValue = product.discount || 0; // discount in percentage
+
+        // Add tax first
+        let priceWithTax = priceValue + (priceValue * (taxValue / 100));
+        // Then apply discount
+        let total = priceWithTax;
+        if (discountValue > 0) {
+          total = total - (total * (discountValue / 100));
+
+        }
+        let oldTotalAmountWithTax = product.totalAmountWithTax
+        product.totalAmountWithTax = total;
+
+        product.totalAmountWithOutTax =  discountValue > 0 ? priceValue - (priceValue * (discountValue / 100)) : priceValue;
+
+    }
+
+    if(tax){
+       product.tax = parseFloat(tax)  
+        // Calculate totalAmountWithTax: first add tax, then apply discount
+          const taxValue = parseFloat(tax);
+          const discountValue = product.discount || 0; // discount in percentage
+  
+          // Add tax first
+          let priceWithTax = product.price + (product.price * (taxValue / 100));
+          // Then apply discount
+          let total = priceWithTax;
+          if (discountValue > 0) {
+            total = total - (total * (discountValue / 100));
+          }
+          product.totalAmountWithTax = total;
+    }
+    
+    if(category) product.category = category.toLowerCase()
+    
+    if(model) product.model = model
+
+    if(description) product.description=description
+ 
+    if(discount) {
+     product.discount = parseFloat(discount)
+      // Calculate totalAmountWithTax: first add tax, then apply discount
+        const discountValue = parseFloat(discount); // discount in percentage
+        const taxValue = product.tax || 0; // tax in percentage
+
+        // Add tax first
+        let priceWithTax = product.price + (product.price * (taxValue / 100));
+        // Then apply discount
+        let total = priceWithTax;
+        if (discountValue > 0) {
+          total = total - (total * (discountValue / 100));
+        }
+        product.totalAmountWithTax = total;
+        product.totalAmountWithOutTax =  discountValue > 0 ? product.price - (product.price * (discountValue / 100)) : product.price;
+    }
+
+    if(points) product.points = points
+    
+    if(deliveryCharge) product.deliveryCharge=deliveryCharge
+
+    if (imageUrl.length > 0) {
+      const filteredImages = product.image.filter(
+        (img) => !existingImages.includes(img)
+      );
+      // Delete filtered images from Cloudinary
+      for (const image of filteredImages) {
+        const publicId = image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/"); // Extract public ID from the URL
+        await cloudinary.uploader.destroy(publicId, (error, result) => {
+          if (error) {
+            console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+          } else {
+            console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+          }
+        });
+      }
+      existingImages = [...existingImages, ...imageUrl];
+      product.image = existingImages;
+    }
+
+    // Get filteredImages that are in product.image but not in existingImages
+    
+
+    if(existingImages && imageUrl.length<=0){
+      const filteredImages = product.image.filter(
+        (img) => !existingImages.includes(img)
+      );
+      // Delete filtered images from Cloudinary
+      for (const image of filteredImages) {
+        const publicId = image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");  // Extract public ID from the URL
+        await cloudinary.uploader.destroy(publicId, (error, result) => {
+          if (error) {
+            console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+          } else {
+            console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+          }
+        });
+      }
+      product.image=existingImages
+    } 
+
+    const updatedProduct = await product.save()
+    if (!updatedProduct) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Product not found" });
+    }
+ 
+    res.status(200).json({
+      success: true,
+      message: "Supplier Product updated successfully",
+      data: updatedProduct,
+    });
+  } catch (error) {
+    console.error("Error updating product:", error);
+    res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+const deleteProductForSupplier = async (req, res) => {
+  try {
+
+    const { id } = req.params;
+
+    if(!id){
+      return res.status(400).json({
+        message:'id is required',
+        success:false
+      })
+    }
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid Product ID" });
+    }
+
+    const deletedProduct = await SupplierProduct.findByIdAndDelete(id);
+    // Delete images from Cloudinary
+    // do not delete images from cloudinary if product in orders
+    const orders = await Order.find({ "products.productId": id });
+
+    if(orders.length === 0) {
+    if (deletedProduct.image && deletedProduct.image.length > 0) {
+      for (const image of deletedProduct.image) {
+      const publicId = image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");  // Extract public ID from the URL
+      await cloudinary.uploader.destroy(publicId, (error, result) => {
+        if (error) {
+        console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+        } else {
+        console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+        }
+      });
+      }
+    }
+    }
+    if (!deletedProduct) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Product not found" });
+    }
+ 
+    return res
+      .status(200)
+      .json({ success: true, message: "Product deleted successfully" });
+  } catch (error) {
+    console.error("Error deleting product:", error);
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
  
 module.exports = {
   //admin functions for customer products
@@ -908,6 +1157,8 @@ module.exports = {
   getAdminProductByIdForSupplier,
   getAdminProductsForSupplier,
   getCategoriesForSupplier,
+  updateProductForSupplier,
+  deleteProductForSupplier,
   //user functions
   getProducts,
   getProductById,
