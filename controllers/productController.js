@@ -2,7 +2,12 @@ const Product = require("../models/productModel");
 const mongoose = require("mongoose");
 const User = require("../models/userModel");
 const ProductReview = require("../models/productReviewModel");
+
+// customer category model
 const Category = require("../models/customerCategoryModel");
+// supplier category model
+const SupplierCategory = require("../models/supplierCategoryModel");
+
 const { categories } = require("../constants/categories");
 const Order = require("../models/orderModel");
 const cloudinary = require("cloudinary").v2;
@@ -664,7 +669,7 @@ const deleteProduct = async (req, res) => {
  
 
  
-// Function to get all categories or a specific category by name
+// Function to get all categories name of customer
 const getCategories = async (req, res) => {
   try{
     // fetch all categories form existing products
@@ -676,8 +681,19 @@ const getCategories = async (req, res) => {
     return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
-   
- 
+
+// Function to get all categories name of supplier
+const getCategoriesForSupplier = async (req, res) => {
+  try{
+    // fetch all categories form existing products
+    const categories = await SupplierCategory.distinct("name", { name: { $ne: null } });
+    res.status(200).json({ success: true, data: categories,message:'supplier categories fetched successfully' });
+  }
+  catch (error) {
+    console.error("Error deleting product:", error);
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+}; 
  
 module.exports = {
   addProduct,
@@ -687,5 +703,6 @@ module.exports = {
   deleteProduct,
   getAdminProducts,
   getAdminProductById,
-  getCategories
+  getCategories,
+  getCategoriesForSupplier,
 };
