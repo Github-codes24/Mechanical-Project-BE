@@ -1,4 +1,5 @@
 const Product = require("../models/productModel");
+const SupplierProduct = require("../models/supplierProductsModel");
 const mongoose = require("mongoose");
 const User = require("../models/userModel");
 const ProductReview = require("../models/productReviewModel");
@@ -694,15 +695,110 @@ const getCategoriesForSupplier = async (req, res) => {
     return res.status(500).json({ success: false, message: "Internal server error" });
   }
 }; 
+
+const addProductForSupplier = async (req, res) => {
+  try {
+    const {
+      name,
+      price,
+      tax,
+      category,
+      description,
+      discount,
+      points,
+      model,
+      deliveryCharge,
+      totalAmountWithTax,
+      totalAmountWithOutTax,
+    } = req.body;
+ 
+    // Validate required fields
+    if (
+      !name ||
+      !category ||
+      !price 
+    ) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Missing required fields name, category and price are required" });
+    }
+ 
+    // Handle image upload
+    let imageUrl = [];
+    if (req.files && req.files.image) {
+      imageUrl = req.files.image.map((file) => file.path);
+    }
+ 
+   
+ 
+    // Convert values to numbers safely
+    const priceNumber = parseFloat(price) || 0;
+    const taxNumber = parseFloat(tax) || 0;
+    const discountNumber = parseFloat(discount) || 0;
+    const pointsNumber = parseFloat(points) || 0;
+    const deliveryChargeNumber = parseFloat(deliveryCharge) || 0;
+    let totalAmountWithTaxNumber =  0;
+    let totalAmountWithOutTaxNumber = 0;
+
+
+    if(totalAmountWithTax){
+      totalAmountWithTaxNumber = parseFloat(totalAmountWithTax) || 0;
+    }
+    else{
+      totalAmountWithTaxNumber = priceNumber 
+    }
+
+    if(totalAmountWithOutTax){
+      totalAmountWithOutTaxNumber =parseFloat(totalAmountWithOutTax) || 0;
+    }
+    else{
+      totalAmountWithOutTaxNumber = priceNumber 
+    }
+
+    if(totalAmountWithTaxNumber < totalAmountWithOutTaxNumber){
+      return res.status(400).json({ success: false, message: "Total amount with tax should be greater than or equal to total amount without tax" });
+    }
+ 
+    const product = new SupplierProduct({
+      name,
+      price: priceNumber,
+      tax: taxNumber,
+      category:category?category.toLowerCase() :null,
+      model: model  ,
+      totalAmountWithOutTax: totalAmountWithOutTaxNumber,
+      totalAmountWithTax: totalAmountWithTaxNumber,
+      deliveryCharge: deliveryChargeNumber,
+      description,
+      image: imageUrl,
+      discount: discountNumber,
+      points: pointsNumber,
+    });
+ 
+    await product.save();
+ 
+    res.status(201).json({
+      success: true,
+      message: "Supplier Product added successfully",
+      data: product,
+    });
+  } catch (error) {
+    console.error("Error adding product:", error);
+    res.status(500).json({ success: false, message: "Internal server error", error: error.message });
+  }
+};
  
 module.exports = {
+  //admin functions for customer products
   addProduct,
-  getProducts,
-  getProductById,
+  getAdminProductById,
   updateProduct,
   deleteProduct,
   getAdminProducts,
-  getAdminProductById,
   getCategories,
+  //admin functions for supplier products
+  addProductForSupplier,
   getCategoriesForSupplier,
+  //user functions
+  getProducts,
+  getProductById,
 };

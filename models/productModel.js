@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
- 
+
+// Product model schema for customer
 const productSchema = new mongoose.Schema(
   {
     name: {
