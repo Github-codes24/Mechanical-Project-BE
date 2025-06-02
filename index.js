@@ -21,7 +21,10 @@ const { adminOrderRouter, userOrderRouter } = require('./routers/orderRouter');
 const refferalPointsRouter = require('./routers/refferalRouter');
 const { adminNotificationsRouter } = require('./routers/adminNotfnRouter');
 const supplierRouter = require('./routers/supplierRouter');
+
 const customerCategoryRouter = require('./routers/customerCategoryRouter');
+const supplierCategoryRouter = require('./routers/supplierCategoryRouter');
+
 const supplierOrderRouter = require('./routers/supplierOrderRouter');
  
 require('dotenv').config();
@@ -82,7 +85,10 @@ app.use('/api/admin/orders', adminOrderRouter)
 app.use('/api/admin/refferalPoints', refferalPointsRouter)
 app.use('/api/admin/notifications',adminNotificationsRouter)
 app.use('/api/admin/supplier',supplierRouter);
+
 app.use('/api/admin/customerCategory',customerCategoryRouter)
+app.use('/api/admin/supplierCategory',supplierCategoryRouter);
+
 app.use('/api/admin/supplierOrder',supplierOrderRouter);
 
 
