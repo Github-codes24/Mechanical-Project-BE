@@ -2,7 +2,7 @@ const Product = require("../models/productModel");
 const mongoose = require("mongoose");
 const User = require("../models/userModel");
 const ProductReview = require("../models/productReviewModel");
-const Category = require("../models/categoryModel");
+const Category = require("../models/customerCategoryModel");
 const { categories } = require("../constants/categories");
 const Order = require("../models/orderModel");
 const cloudinary = require("cloudinary").v2;
@@ -675,7 +675,7 @@ const getCategories = async (req, res) => {
     console.error("Error deleting product:", error);
     return res.status(500).json({ success: false, message: "Internal server error" });
   }
-  };
+};
    
  
  

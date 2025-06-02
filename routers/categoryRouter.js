@@ -1,17 +1,17 @@
 const express = require("express");
 const {
-  createCategory,
-  getCategories,
-  deleteCategory,
-  updateCategory,
-  getCategoryById,
-} = require("../controllers/categoryController");
+  createCustomerCategory,
+  getCustomerCategories,
+  deleteCustomerCategory,
+  updateCustomerCategory,
+  getCustomerCategoryById,
+} = require("../controllers/customerCategoryController");
 const categoryRouter = express.Router();
  
-categoryRouter.post("/addCategory", createCategory);
-categoryRouter.get("/getCategory", getCategories);
-categoryRouter.get("/getCategoryById/:id", getCategoryById);
-categoryRouter.put("/updateCategoryById/:id", updateCategory);
-categoryRouter.delete("/deleteCategoryById/:id", deleteCategory);
- 
+categoryRouter.post("/addCustomerCategory", createCustomerCategory);
+categoryRouter.get("/getCustomerCategory", getCustomerCategories);
+categoryRouter.get("/getCustomerCategoryById/:id", getCustomerCategoryById);
+categoryRouter.put("/updateCustomerCategoryById/:id", updateCustomerCategory);
+categoryRouter.delete("/deleteCustomerCategoryById/:id", deleteCustomerCategory);
+
 module.exports = categoryRouter

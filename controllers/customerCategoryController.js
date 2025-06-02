@@ -1,9 +1,8 @@
 const mongoose = require("mongoose");
-const Category = require("../models/categoryModel");
+const Category = require("../models/customerCategoryModel");
  
- 
-// Create a new category
-const createCategory = async (req, res) => {
+// Create a new category for customer
+const createCustomerCategory = async (req, res) => {
   try {
     const { name } = req.body;
  
@@ -35,7 +34,7 @@ const createCategory = async (req, res) => {
 };
  
 // Get all categories
-const getCategories = async (req, res) => {
+const getCustomerCategories = async (req, res) => {
   try {
     const {
       page = 1,
@@ -94,7 +93,7 @@ const getCategories = async (req, res) => {
 };
  
 // Update category by ID
-const updateCategory = async (req, res) => {
+const updateCustomerCategory = async (req, res) => {
   try {
     const { id } = req.params;
     const { name } = req.body;
@@ -143,7 +142,7 @@ const updateCategory = async (req, res) => {
 };
  
 // Delete category by ID
-const deleteCategory = async (req, res) => {
+const deleteCustomerCategory = async (req, res) => {
   try {
     const { id } = req.params;
  
@@ -172,7 +171,7 @@ const deleteCategory = async (req, res) => {
 };
  
 // Get single category by ID
-const getCategoryById = async (req, res) => {
+const getCustomerCategoryById = async (req, res) => {
   try {
     const { id } = req.params;
  
@@ -207,9 +206,9 @@ const getCategoryById = async (req, res) => {
 };
  
 module.exports = {
-  createCategory,
-  getCategories,
-  updateCategory,
-  deleteCategory,
-  getCategoryById,
+  createCustomerCategory,
+  getCustomerCategories,
+  updateCustomerCategory,
+  deleteCustomerCategory,
+  getCustomerCategoryById,
 };
