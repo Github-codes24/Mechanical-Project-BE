@@ -365,7 +365,7 @@ const addSupplierOrderPayment = async (req, res) => {
   try {
     const {
       orderId,
-      customerName,
+      supplierName,
       phoneNumber,
       address,
       paymentAmount,
@@ -375,9 +375,9 @@ const addSupplierOrderPayment = async (req, res) => {
     } = req.body;
 
     // Validate required fields
-    if (!orderId || !customerName || !phoneNumber || !paymentAmount || !paymentMode || !invoiceNumber) {
+    if (!orderId || !supplierName || !phoneNumber || !paymentAmount || !paymentMode || !invoiceNumber) {
       return res.status(400).json({
-        message: "Missing required fields: orderId, customerName, phoneNumber, paymentAmount, paymentMode, and invoiceNumber",
+        message: "Missing required fields: orderId, supplierName, phoneNumber, paymentAmount, paymentMode, and invoiceNumber",
         success: false,
       });
     }
@@ -418,7 +418,7 @@ const addSupplierOrderPayment = async (req, res) => {
     // Create new payment
     const payment = new SupplierPayment({
       orderId,
-      customerName,
+      supplierName,
       phoneNumber,
       address,
       paymentAmount,
@@ -466,12 +466,12 @@ const getAllSupplierPayments = async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
     const skip = (page - 1) * limit;
-    const { searchCustomerName } = req.query;
+    const { searchSupplierName } = req.query;
 
     // Build query
     const query = {};
-    if (searchCustomerName) {
-      query.customerName = { $regex: searchCustomerName, $options: 'i' };
+    if (searchSupplierName) {
+      query.supplierName = { $regex: searchSupplierName, $options: 'i' };
     }
 
     // Get total count
@@ -489,7 +489,7 @@ const getAllSupplierPayments = async (req, res) => {
       paymentId: payment._id,
       orderId: payment.orderId._id,
       invoiceNumber: payment.invoiceNumber,
-      customerName: payment.customerName,
+      supplierName: payment.supplierName,
       phoneNumber: payment.phoneNumber,
       address: payment.address,
       paymentAmount: payment.paymentAmount,
@@ -576,7 +576,7 @@ const updatePayment = async (req, res) => {
   try {
     const { paymentId } = req.params;
     const {
-      customerName,
+      supplierName,
       phoneNumber,
       address,
       paymentAmount,
@@ -631,7 +631,7 @@ const updatePayment = async (req, res) => {
     }
 
     // Update other payment fields
-    if (customerName) payment.customerName = customerName;
+    if (supplierName) payment.supplierName = supplierName;
     if (phoneNumber) payment.phoneNumber = phoneNumber;
     if (address) payment.address = address;
     if (paymentMode) payment.paymentMode = paymentMode;

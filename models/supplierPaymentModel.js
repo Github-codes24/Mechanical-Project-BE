@@ -6,7 +6,7 @@ const supplierPaymentSchema = new mongoose.Schema({
     ref: 'SupplierOrder',
     required: true
   },
-  customerName: {
+  supplierName: {
     type: String,
     required: true
   },
