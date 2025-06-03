@@ -26,7 +26,7 @@ const supplierPaymentSchema = new mongoose.Schema({
   paymentMode: {
     type: String,
     required: true,
-    enum: ['cash', 'online', 'cheque']
+    enum: ['Cash', 'Online']
   },
   remark: {
     type: String,
