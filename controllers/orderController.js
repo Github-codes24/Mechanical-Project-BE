@@ -1927,6 +1927,56 @@ const getAllOrdersOverview = async (req, res) => {
       });
 }
 }
+
+const getUserOrderIds = async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    // Validate userId
+    if (!userId) {
+      return res.status(400).json({
+        message: "userId is required",
+        success: false,
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        message: "Invalid userId",
+        success: false,
+      });
+    }
+
+    // Check if user exists
+    const userExists = await User.findById(userId);
+    if (!userExists) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    // Get orders with only necessary fields
+    const orders = await Order.find({ userId })
+      .select('orderId')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    res.status(200).json({
+      message: "User order IDs retrieved successfully",
+      orders,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching user order IDs:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
 module.exports = {
   createOrder,
   orderHistory,
@@ -1946,4 +1996,5 @@ module.exports = {
   deleteOrder,
   getAllPaymentSlips,
   getAllOrdersOverview,
+  getUserOrderIds,
 };
