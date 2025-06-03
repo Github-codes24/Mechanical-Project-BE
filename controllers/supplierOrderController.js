@@ -7,7 +7,7 @@ const createOrder = async (req, res) => {
     try {
         const { invoiceNumber, date, supplierId, supplierName, supplierMobile, supplierEmail, supplierAddress, gstNumber, products, totalAmount, amountPaid, outstandingAmount } = req.body;
         if (!invoiceNumber || !supplierId || !supplierName) {
-            return res.status(400).json({ message: 'Supplier ID and Name are required', success: false });
+            return res.status(400).json({ message: 'Supplier ID, invoiceNumber and Name are required', success: false });
         }
         if (!mongoose.Types.ObjectId.isValid(supplierId)) {
             return res.status(400).json({ message: 'Invalid Supplier ID', success: false });
