@@ -1076,7 +1076,7 @@ catch (error) {
 }
 const orderSummary = async (req, res) => {
   try {
-    const { startDate, endDate, page = 1, limit = 10, taxType } = req.query;
+    const { startDate, endDate, page = 1, limit = 10, taxType, searchCustomerName } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
     
     // Build date filter
@@ -1100,6 +1100,11 @@ const orderSummary = async (req, res) => {
       } else if (taxType === "withoutTax") {
         dateFilter["products.withoutTax"] = true;
       }
+    }
+
+    // Add customer name search
+    if (searchCustomerName) {
+      dateFilter["deliveryDetails.name"] = { $regex: searchCustomerName, $options: 'i' };
     }
 
     //validate date filter
