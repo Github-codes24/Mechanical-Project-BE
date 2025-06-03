@@ -15,11 +15,13 @@ const {
 const supplierOrderRouter = express.Router();
 
 // Order routes
+
 supplierOrderRouter.post('/create', createOrder);
-supplierOrderRouter.get('/all', getAllOrders);
-supplierOrderRouter.get('/:id', getOrderById);
-supplierOrderRouter.put('/:id', updateOrderById);
-supplierOrderRouter.delete('/:id', deleteOrderById);
+supplierOrderRouter.get('/getAll', getAllOrders);
+supplierOrderRouter.get('/get/:id', getOrderById);
+supplierOrderRouter.put('/update/:id', updateOrderById);
+supplierOrderRouter.delete('/delete/:id', deleteOrderById);
+
 supplierOrderRouter.get('/ids/:supplierId', getSupplierOrderIds);
 
 // Payment routes

@@ -113,26 +113,51 @@ const getAllOrders = async (req, res) => {
         const page = parseInt(req.query.page) || 1;
         const limit = parseInt(req.query.limit) || 10;
         const skip = (page - 1) * limit;
-        const filter = {};
+        const searchTitle = req.query.searchTitle || '';
+        const sortBy = req.query.sortBy || 'createdAt';
+        const sortOrder = req.query.sortOrder === 'asc' ? 1 : -1;
+
+        // Build query
+        const query = {};
+        
+        // Date filter
         if (startDate && endDate) {
-            filter.createdAt = { $gte: startDate, $lte: endDate };
+            query.createdAt = { $gte: startDate, $lte: endDate };
         }
 
+        // Search filter
+        if (searchTitle) {
+            query.$or = [
+                { supplierName: { $regex: searchTitle, $options: 'i' } },
+                { invoiceNumber: { $regex: searchTitle, $options: 'i' } },
+                { orderId: { $regex: searchTitle, $options: 'i' } },
+                { supplierMobile: { $regex: searchTitle, $options: 'i' } },
+                { supplierEmail: { $regex: searchTitle, $options: 'i' } }
+            ];
+        }
+
+        // Get totals
         const totalAmountPaid = await SupplierOrder.aggregate([
-            { $match: filter },
+            { $match: query },
             { $group: { _id: null, totalAmountPaid: { $sum: "$amountPaid" } } }
         ]);
+
         const totalOutstandingAmount = await SupplierOrder.aggregate([
-            { $match: filter },
+            { $match: query },
             { $group: { _id: null, totalOutstandingAmount: { $sum: "$outstandingAmount" } } }
         ]);
-        const totalOrders = await SupplierOrder.countDocuments(filter);
+
+        const totalOrders = await SupplierOrder.countDocuments(query);
         const totalPages = Math.ceil(totalOrders / limit);
-        const orders = await SupplierOrder.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit);
 
+        // Get orders with pagination and sorting
+        const orders = await SupplierOrder.find(query)
+            .sort({ [sortBy]: sortOrder })
+            .skip(skip)
+            .limit(limit)
+            .populate('supplierId', 'supplier_name supplier_Mobile supplier_address supplier_email gstNumber');
 
-
-      return   res.status(200).json({
+        return res.status(200).json({
             message: 'Supplier orders fetched successfully',
             totalAmountPaid: totalAmountPaid[0]?.totalAmountPaid || 0,
             totalOutstandingAmount: totalOutstandingAmount[0]?.totalOutstandingAmount || 0,
@@ -141,11 +166,13 @@ const getAllOrders = async (req, res) => {
             totalPages,
             currentPage: page,
             limit,
+            isNextPage: page * limit < totalOrders,
+            isPreviousPage: page > 1,
             success: true
         });
 
     } catch (error) {
-       return res.status(500).json({ error: error.message, success: false });
+        return res.status(500).json({ error: error.message, success: false });
     }
 };
 
