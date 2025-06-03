@@ -319,18 +319,22 @@ const updateOrderById = async (req, res) => {
         }
 
             if (outstandingAmount) {
-            if (outstandingAmount < 0) {
-                return res.status(400).json({ message: 'Outstanding amount cannot be negative', success: false });
-            }
-            if(totalAmount? order.amountPaid + outstandingAmount > totalAmount: order.amountPaid + outstandingAmount > order.totalAmount){
-                return res.status(400).json({ message: 'Paid amount and outstanding amount cannot exceed total amount', success: false });
-            }
-            if(totalAmount? order.amountPaid + outstandingAmount < totalAmount: order.amountPaid + outstandingAmount < order.totalAmount){
-                return res.status(400).json({ message: 'Paid amount and outstanding amount cannot be less than total amount', success: false });
-            }
-            order.outstandingAmount = outstandingAmount;
+                if (outstandingAmount < 0) {
+                    return res.status(400).json({ message: 'Outstanding amount cannot be negative', success: false });
+                }
 
-        }
+                const currentTotalAmount = totalAmount || order.totalAmount;
+                const sumOfAmounts = order.amountPaid + outstandingAmount;
+
+                if (sumOfAmounts !== currentTotalAmount) {
+                    return res.status(400).json({ 
+                        message: `Paid amount (${order.amountPaid}) + Outstanding amount (${outstandingAmount}) must equal total amount (${currentTotalAmount})`, 
+                        success: false 
+                    });
+                }
+
+                order.outstandingAmount = outstandingAmount;
+            }
 
         await order.save();
        return res.status(200).json({ message: 'Order updated successfully', data: order, success: true });
