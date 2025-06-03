@@ -1,6 +1,6 @@
 const express = require("express"); 
 const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrders,
-    getUserOrderIds, orderSummary, invoice, viewOrderSummaryDetails, paymentSlip, paymentHistory, getProductFromOrderHistory, userOrderSummary, getOrderById, getAllPendingPayments, deleteOrder, getAllPaymentSlips, getAllOrdersOverview } = require("../controllers/orderController");
+   addOrderPayment, getUserOrderIds, orderSummary, invoice, viewOrderSummaryDetails, paymentSlip, paymentHistory, getProductFromOrderHistory, userOrderSummary, getOrderById, getAllPendingPayments, deleteOrder, getAllPaymentSlips, getAllOrdersOverview } = require("../controllers/orderController");
 const userOrderRouter = express.Router();
 const adminOrderRouter = express.Router();
  
@@ -24,5 +24,6 @@ userOrderRouter.get('/getAllPaymentSlips/:userId',getAllPaymentSlips)
 userOrderRouter.get("/getAllOrdersOverview/:userId",getAllOrdersOverview);
 
 adminOrderRouter.get("/getUserOrderIds/:userId", getUserOrderIds);
+adminOrderRouter.post("/addOrderPayment", addOrderPayment);
  
 module.exports = {userOrderRouter,adminOrderRouter};
