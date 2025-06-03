@@ -10,7 +10,8 @@ const {
     getParticularPayment,
     updatePayment,
     deletePayment,
-    getSupplierOrderIds
+    getSupplierOrderIds,
+    getAllSuppliersWithSpecificFields,
 } = require('../controllers/supplierOrderController');
 const supplierOrderRouter = express.Router();
 
@@ -24,7 +25,11 @@ supplierOrderRouter.delete('/delete/:id', deleteOrderById);
 
 supplierOrderRouter.get('/ids/:supplierId', getSupplierOrderIds);
 
+supplierOrderRouter.get('/getAllSuppliersWithSpecificFields', getAllSuppliersWithSpecificFields);
+
 // Payment routes
+
+
 supplierOrderRouter.post('/payment/add', addSupplierOrderPayment);
 supplierOrderRouter.get('/payment/all', getAllSupplierPayments);
 supplierOrderRouter.get('/payment/:paymentId', getParticularPayment);
