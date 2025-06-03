@@ -2074,50 +2074,6 @@ const addOrderPayment = async (req, res) => {
   }
 };
 
-// Get Order Payments
-const getOrderPayments = async (req, res) => {
-  try {
-    const { orderId } = req.params;
-
-    if (!mongoose.Types.ObjectId.isValid(orderId)) {
-      return res.status(400).json({
-        message: "Invalid orderId",
-        success: false,
-      });
-    }
-
-    const order = await Order.findById(orderId);
-    if (!order) {
-      return res.status(404).json({
-        message: "Order not found",
-        success: false,
-      });
-    }
-
-    // Get all payments for this order
-    const payments = await Payment.find({ orderId }).sort({ createdAt: -1 });
-
-    res.status(200).json({
-      message: "Order payments retrieved successfully",
-      payments,
-      orderDetails: {
-        orderId: order.orderId,
-        totalAmount: order.totalAmount,
-        paidAmount: order.paidAmount,
-        pendingAmount: order.pendingAmount,
-        status: order.status
-      },
-      success: true,
-    });
-  } catch (error) {
-    console.error("Error fetching payments:", error);
-    res.status(500).json({
-      message: "Internal server error",
-      error: error.message,
-      success: false,
-    });
-  }
-};
 
 // Get Particular Payment
 const getParticularPayment = async (req, res) => {
@@ -2346,6 +2302,75 @@ const getPaymentModes = async (req, res) => {
   }
 };
 
+// Get All Payments
+const getAllPayments = async (req, res) => {
+  try {
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+
+    // Get all orders with payments
+    const orders = await Order.find({ "payments.0": { $exists: true } })
+      .select('orderId payments totalAmount paidAmount pendingAmount status')
+      .sort({ "payments.date": -1 });
+
+    // Extract and format all payments
+    let allPayments = [];
+    orders.forEach(order => {
+      order.payments.forEach(payment => {
+        allPayments.push({
+          paymentId: payment._id,
+          orderId: order.orderId,
+          customerName: payment.customerDetails?.name || "",
+          phoneNumber: payment.customerDetails?.phone || "",
+          address: payment.customerDetails?.address || "",
+          paymentAmount: payment.amount,
+          paymentMode: payment.mode,
+          remark: payment.remark || "",
+          date: payment.date,
+          customerDetails: payment.customerDetails,
+          orderDetails: {
+            totalAmount: order.totalAmount,
+            paidAmount: order.paidAmount,
+            pendingAmount: order.pendingAmount,
+            status: order.status
+          }
+        });
+      });
+    });
+
+    // Sort payments by date in descending order
+    allPayments.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+    // Get total count
+    const totalPayments = allPayments.length;
+
+    // Apply pagination
+    const paginatedPayments = allPayments.slice(skip, skip + limit);
+
+    res.status(200).json({
+      message: "All payments retrieved successfully",
+      payments: paginatedPayments,
+      pagination: {
+        totalPayments,
+        totalPages: Math.ceil(totalPayments / limit),
+        currentPage: page,
+        limit,
+        isNextPage: page * limit < totalPayments,
+        isPreviousPage: page > 1
+      },
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching all payments:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
 module.exports = {
   createOrder,
   orderHistory,
@@ -2366,10 +2391,11 @@ module.exports = {
   getAllPaymentSlips,
   getAllOrdersOverview,
   getUserOrderIds,
+
   addOrderPayment,
-  getOrderPayments,
   updateOrderPayment,
   deleteOrderPayment,
   getParticularPayment,
   getPaymentModes,
+  getAllPayments,
 };
