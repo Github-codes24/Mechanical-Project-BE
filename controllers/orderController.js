@@ -1994,8 +1994,8 @@ const addOrderPayment = async (req, res) => {
     // Validate required fields
     if (!orderId || !customerName || !phoneNumber || !paymentAmount || !paymentMode) {
       return res.status(400).json({
-        message: "Missing required fields",
-        success: false,
+    message: "Missing required fields: orderId, customerName, phoneNumber, paymentAmount and paymentMode",
+    success: false,
       });
     }
 
@@ -2396,6 +2396,7 @@ module.exports = {
   updateOrderPayment,
   deleteOrderPayment,
   getParticularPayment,
-  getPaymentModes,
   getAllPayments,
+
+  getPaymentModes,
 };

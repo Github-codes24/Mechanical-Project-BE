@@ -1,6 +1,7 @@
 const { default: mongoose } = require('mongoose');
 const Supplier = require('../models/supplierModel');
 const SupplierOrder = require('../models/supplierOrderModel');
+const SupplierPayment = require('../models/supplierPaymentModel');
 
 // Create a new order
 const createOrder = async (req, res) => {
@@ -312,10 +313,459 @@ const deleteOrderById = async (req, res) => {
     }
 };
 
+// Add Supplier Order Payment
+const addSupplierOrderPayment = async (req, res) => {
+  try {
+    const {
+      orderId,
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      remark,
+      invoiceNumber
+    } = req.body;
+
+    // Validate required fields
+    if (!orderId || !customerName || !phoneNumber || !paymentAmount || !paymentMode || !invoiceNumber) {
+      return res.status(400).json({
+        message: "Missing required fields: orderId, customerName, phoneNumber, paymentAmount, paymentMode, and invoiceNumber",
+        success: false,
+      });
+    }
+
+    // Validate MongoDB ObjectId for orderId
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+
+    // Find the order
+    const order = await SupplierOrder.findById(orderId);
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+
+    // Check if payment amount is valid
+    if (paymentAmount <= 0) {
+      return res.status(400).json({
+        message: "Payment amount must be greater than 0",
+        success: false,
+      });
+    }
+
+    // Check if payment amount exceeds outstanding amount
+    if (paymentAmount > order.outstandingAmount) {
+      return res.status(400).json({
+        message: `Payment amount exceeds outstanding amount of ${order.outstandingAmount}`,
+        success: false,
+      });
+    }
+
+    // Create new payment
+    const payment = new SupplierPayment({
+      orderId,
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      remark,
+      invoiceNumber,
+      date: new Date()
+    });
+
+    // Save payment
+    await payment.save();
+
+    // Update order totals
+    order.amountPaid = (order.amountPaid || 0) + paymentAmount;
+    order.outstandingAmount = order.totalAmount - order.amountPaid;
+    order.paymentInstallments.push({
+      amount: paymentAmount,
+      mode: paymentMode,
+      remark: remark || "",
+      date: new Date(),
+      paymentId: payment._id
+    });
+
+    await order.save();
+
+    res.status(201).json({
+      message: "Payment added successfully",
+      payment,
+      order,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error adding payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Get Supplier Order Payments
+const getSupplierOrderPayments = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+
+    const order = await SupplierOrder.findById(orderId);
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+
+    // Get total count of payments
+    const totalPayments = await SupplierPayment.countDocuments({ orderId });
+
+    // Get paginated payments
+    const payments = await SupplierPayment.find({ orderId })
+      .sort({ date: -1 })
+      .skip(skip)
+      .limit(limit);
+
+    res.status(200).json({
+      message: "Order payments retrieved successfully",
+      payments,
+      orderDetails: {
+        orderId: order._id,
+        invoiceNumber: order.invoiceNumber,
+        totalAmount: order.totalAmount,
+        amountPaid: order.amountPaid,
+        outstandingAmount: order.outstandingAmount
+      },
+      pagination: {
+        totalPayments,
+        totalPages: Math.ceil(totalPayments / limit),
+        currentPage: page,
+        limit,
+        isNextPage: page * limit < totalPayments,
+        isPreviousPage: page > 1
+      },
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching payments:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Get All Supplier Payments
+const getAllSupplierPayments = async (req, res) => {
+  try {
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+
+    // Get total count
+    const totalPayments = await SupplierPayment.countDocuments();
+
+    // Get paginated payments with order details
+    const payments = await SupplierPayment.find()
+      .sort({ date: -1 })
+      .skip(skip)
+      .limit(limit)
+      .populate('orderId', 'invoiceNumber totalAmount amountPaid outstandingAmount');
+
+    // Format response
+    const formattedPayments = payments.map(payment => ({
+      paymentId: payment._id,
+      orderId: payment.orderId._id,
+      invoiceNumber: payment.invoiceNumber,
+      customerName: payment.customerName,
+      phoneNumber: payment.phoneNumber,
+      address: payment.address,
+      paymentAmount: payment.paymentAmount,
+      paymentMode: payment.paymentMode,
+      remark: payment.remark,
+      date: payment.date,
+      orderDetails: {
+        totalAmount: payment.orderId.totalAmount,
+        amountPaid: payment.orderId.amountPaid,
+        outstandingAmount: payment.orderId.outstandingAmount
+      }
+    }));
+
+    res.status(200).json({
+      message: "All supplier payments retrieved successfully",
+      payments: formattedPayments,
+      pagination: {
+        totalPayments,
+        totalPages: Math.ceil(totalPayments / limit),
+        currentPage: page,
+        limit,
+        isNextPage: page * limit < totalPayments,
+        isPreviousPage: page > 1
+      },
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching all payments:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Get Supplier Payment Modes
+const getSupplierPaymentModes = async (req, res) => {
+  try {
+    const paymentModes = [
+      {
+        id: "cash",
+        name: "Cash",
+        description: "Payment made in cash"
+      },
+      {
+        id: "online",
+        name: "Online",
+        description: "Payment made through online transfer"
+      },
+      {
+        id: "cheque",
+        name: "Cheque",
+        description: "Payment made through cheque"
+      }
+    ];
+
+    res.status(200).json({
+      message: "Payment modes retrieved successfully",
+      paymentModes,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching payment modes:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Get Particular Payment
+const getParticularPayment = async (req, res) => {
+  try {
+    const { paymentId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+      return res.status(400).json({
+        message: "Invalid paymentId",
+        success: false,
+      });
+    }
+
+    const payment = await SupplierPayment.findById(paymentId)
+      .populate('orderId', 'invoiceNumber totalAmount amountPaid outstandingAmount');
+
+    if (!payment) {
+      return res.status(404).json({
+        message: "Payment not found",
+        success: false,
+      });
+    }
+
+    res.status(200).json({
+      message: "Payment retrieved successfully",
+      payment,
+      orderDetails: {
+        orderId: payment.orderId._id,
+        invoiceNumber: payment.orderId.invoiceNumber,
+        totalAmount: payment.orderId.totalAmount,
+        amountPaid: payment.orderId.amountPaid,
+        outstandingAmount: payment.orderId.outstandingAmount
+      },
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching particular payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Update Payment
+const updatePayment = async (req, res) => {
+  try {
+    const { paymentId } = req.params;
+    const {
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      remark,
+      invoiceNumber
+    } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+      return res.status(400).json({
+        message: "Invalid paymentId",
+        success: false,
+      });
+    }
+
+    const payment = await SupplierPayment.findById(paymentId);
+    if (!payment) {
+      return res.status(404).json({
+        message: "Payment not found",
+        success: false,
+      });
+    }
+
+    const order = await SupplierOrder.findById(payment.orderId);
+    if (!order) {
+      return res.status(404).json({
+        message: "Associated order not found",
+        success: false,
+      });
+    }
+
+    // If payment amount is being updated
+    if (paymentAmount) {
+      if (paymentAmount <= 0) {
+        return res.status(400).json({
+          message: "Payment amount must be greater than 0",
+          success: false,
+        });
+      }
+
+      // Calculate the difference in payment amount
+      const amountDifference = paymentAmount - payment.paymentAmount;
+      
+      // Update order totals
+      order.amountPaid = (order.amountPaid || 0) + amountDifference;
+      order.outstandingAmount = order.totalAmount - order.amountPaid;
+      
+      // Update payment amount
+      payment.paymentAmount = paymentAmount;
+
+      await order.save();
+    }
+
+    // Update other payment fields
+    if (customerName) payment.customerName = customerName;
+    if (phoneNumber) payment.phoneNumber = phoneNumber;
+    if (address) payment.address = address;
+    if (paymentMode) payment.paymentMode = paymentMode;
+    if (remark) payment.remark = remark;
+    if (invoiceNumber) payment.invoiceNumber = invoiceNumber;
+
+    await payment.save();
+
+    res.status(200).json({
+      message: "Payment updated successfully",
+      payment,
+      order,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error updating payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Delete Payment
+const deletePayment = async (req, res) => {
+  try {
+    const { paymentId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+      return res.status(400).json({
+        message: "Invalid paymentId",
+        success: false,
+      });
+    }
+
+    const payment = await SupplierPayment.findById(paymentId);
+    if (!payment) {
+      return res.status(404).json({
+        message: "Payment not found",
+        success: false,
+      });
+    }
+
+    const order = await SupplierOrder.findById(payment.orderId);
+    if (!order) {
+      return res.status(404).json({
+        message: "Associated order not found",
+        success: false,
+      });
+    }
+
+    // Update order totals
+    order.amountPaid = (order.amountPaid || 0) - payment.paymentAmount;
+    order.outstandingAmount = order.totalAmount - order.amountPaid;
+
+    // Remove payment reference from order's paymentInstallments
+    order.paymentInstallments = order.paymentInstallments.filter(
+      installment => installment.paymentId?.toString() !== paymentId
+    );
+
+    // Delete the payment
+    await SupplierPayment.findByIdAndDelete(paymentId);
+    await order.save();
+
+    res.status(200).json({
+      message: "Payment deleted successfully",
+      order,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error deleting payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
 module.exports = {
     createOrder,
     getAllOrders,
     getOrderById,
     updateOrderById,
-    deleteOrderById
+    deleteOrderById,
+    addSupplierOrderPayment,
+    getSupplierOrderPayments,
+    getAllSupplierPayments,
+    getSupplierPaymentModes,
+    getParticularPayment,
+    updatePayment,
+    deletePayment
 };
