@@ -1,5 +1,6 @@
 const Product = require("../models/productModel");
 const Order = require("../models/orderModel");
+const Payment = require("../models/paymentModel");
  
 const { default: mongoose } = require("mongoose");
 const User = require("../models/userModel");
@@ -2006,24 +2007,6 @@ const addOrderPayment = async (req, res) => {
       });
     }
 
-    // Validate payment mode
-    const validPaymentModes = ["Online", "Cash"];
-    if (!validPaymentModes.includes(paymentMode)) {
-      return res.status(400).json({
-        message: "Invalid payment mode. Must be either 'Online' or 'Cash'",
-        success: false,
-      });
-    }
-
-    // Validate phone number format
-    const validPhone = /^\d{10}$/.test(phoneNumber);
-    if (!validPhone) {
-      return res.status(400).json({
-        message: "Invalid phone number format",
-        success: false,
-      });
-    }
-
     // Find the order
     const order = await Order.findById(orderId);
     if (!order) {
@@ -2049,21 +2032,22 @@ const addOrderPayment = async (req, res) => {
       });
     }
 
-    // Create payment record
-    const payment = {
-      amount: paymentAmount,
-      mode: paymentMode,
-      date: new Date(),
-      remark: remark || "",
-      customerDetails: {
-        name: customerName,
-        phone: phoneNumber,
-        address: address || ""
-      }
-    };
+    // Create new payment
+    const payment = new Payment({
+      orderId,
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      remark,
+      date: new Date()
+    });
 
-    // Update order with new payment
-    order.payments.push(payment);
+    // Save payment
+    await payment.save();
+
+    // Update order totals
     order.paidAmount = (order.paidAmount || 0) + paymentAmount;
     order.pendingAmount = order.totalAmount - order.paidAmount;
 
@@ -2076,6 +2060,7 @@ const addOrderPayment = async (req, res) => {
 
     res.status(201).json({
       message: "Payment added successfully",
+      payment,
       order,
       success: true,
     });
@@ -2109,9 +2094,12 @@ const getOrderPayments = async (req, res) => {
       });
     }
 
+    // Get all payments for this order
+    const payments = await Payment.find({ orderId }).sort({ createdAt: -1 });
+
     res.status(200).json({
       message: "Order payments retrieved successfully",
-      payments: order.payments,
+      payments,
       orderDetails: {
         orderId: order.orderId,
         totalAmount: order.totalAmount,
@@ -2131,10 +2119,60 @@ const getOrderPayments = async (req, res) => {
   }
 };
 
+// Get Particular Payment
+const getParticularPayment = async (req, res) => {
+  try {
+    const { paymentId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+      return res.status(400).json({
+        message: "Invalid paymentId",
+        success: false,
+      });
+    }
+
+    const payment = await Payment.findById(paymentId);
+    if (!payment) {
+      return res.status(404).json({
+        message: "Payment not found",
+        success: false,
+      });
+    }
+
+    const order = await Order.findById(payment.orderId);
+    if (!order) {
+      return res.status(404).json({
+        message: "Associated order not found",
+        success: false,
+      });
+    }
+
+    res.status(200).json({
+      message: "Payment retrieved successfully",
+      payment,
+      orderDetails: {
+        orderId: order.orderId,
+        totalAmount: order.totalAmount,
+        paidAmount: order.paidAmount,
+        pendingAmount: order.pendingAmount,
+        status: order.status
+      },
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching particular payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
 // Update Order Payment
 const updateOrderPayment = async (req, res) => {
   try {
-    const { orderId, paymentId } = req.params;
+    const { paymentId } = req.params;
     const {
       customerName,
       phoneNumber,
@@ -2144,25 +2182,14 @@ const updateOrderPayment = async (req, res) => {
       remark
     } = req.body;
 
-    // Validate MongoDB ObjectIds
-    if (!mongoose.Types.ObjectId.isValid(orderId) || !mongoose.Types.ObjectId.isValid(paymentId)) {
+    if (!mongoose.Types.ObjectId.isValid(paymentId)) {
       return res.status(400).json({
-        message: "Invalid orderId or paymentId",
+        message: "Invalid paymentId",
         success: false,
       });
     }
 
-    // Find the order
-    const order = await Order.findById(orderId);
-    if (!order) {
-      return res.status(404).json({
-        message: "Order not found",
-        success: false,
-      });
-    }
-
-    // Find the payment
-    const payment = order.payments.id(paymentId);
+    const payment = await Payment.findById(paymentId);
     if (!payment) {
       return res.status(404).json({
         message: "Payment not found",
@@ -2170,30 +2197,13 @@ const updateOrderPayment = async (req, res) => {
       });
     }
 
-    // Update payment details
-    if (customerName) payment.customerDetails.name = customerName;
-    if (phoneNumber) {
-      const validPhone = /^\d{10}$/.test(phoneNumber);
-      if (!validPhone) {
-        return res.status(400).json({
-          message: "Invalid phone number format",
-          success: false,
-        });
-      }
-      payment.customerDetails.phone = phoneNumber;
+    const order = await Order.findById(payment.orderId);
+    if (!order) {
+      return res.status(404).json({
+        message: "Associated order not found",
+        success: false,
+      });
     }
-    if (address) payment.customerDetails.address = address;
-    if (paymentMode) {
-      const validPaymentModes = ["Online", "Cash"];
-      if (!validPaymentModes.includes(paymentMode)) {
-        return res.status(400).json({
-          message: "Invalid payment mode",
-          success: false,
-        });
-      }
-      payment.mode = paymentMode;
-    }
-    if (remark) payment.remark = remark;
 
     // If payment amount is being updated
     if (paymentAmount) {
@@ -2205,25 +2215,37 @@ const updateOrderPayment = async (req, res) => {
       }
 
       // Calculate the difference in payment amount
-      const amountDifference = paymentAmount - payment.amount;
+      const amountDifference = paymentAmount - payment.paymentAmount;
       
       // Update order totals
       order.paidAmount = (order.paidAmount || 0) + amountDifference;
       order.pendingAmount = order.totalAmount - order.paidAmount;
       
       // Update payment amount
-      payment.amount = paymentAmount;
+      payment.paymentAmount = paymentAmount;
+
+      // Update order status
+      if (order.pendingAmount === 0) {
+        order.status = "Completed";
+      } else {
+        order.status = "Pending";
+      }
+
+      await order.save();
     }
 
-    // Update order status if fully paid
-    if (order.pendingAmount === 0) {
-      order.status = "Completed";
-    }
+    // Update other payment fields
+    if (customerName) payment.customerName = customerName;
+    if (phoneNumber) payment.phoneNumber = phoneNumber;
+    if (address) payment.address = address;
+    if (paymentMode) payment.paymentMode = paymentMode;
+    if (remark) payment.remark = remark;
 
-    await order.save();
+    await payment.save();
 
     res.status(200).json({
       message: "Payment updated successfully",
+      payment,
       order,
       success: true,
     });
@@ -2240,27 +2262,16 @@ const updateOrderPayment = async (req, res) => {
 // Delete Order Payment
 const deleteOrderPayment = async (req, res) => {
   try {
-    const { orderId, paymentId } = req.params;
+    const { paymentId } = req.params;
 
-    // Validate MongoDB ObjectIds
-    if (!mongoose.Types.ObjectId.isValid(orderId) || !mongoose.Types.ObjectId.isValid(paymentId)) {
+    if (!mongoose.Types.ObjectId.isValid(paymentId)) {
       return res.status(400).json({
-        message: "Invalid orderId or paymentId",
+        message: "Invalid paymentId",
         success: false,
       });
     }
 
-    // Find the order
-    const order = await Order.findById(orderId);
-    if (!order) {
-      return res.status(404).json({
-        message: "Order not found",
-        success: false,
-      });
-    }
-
-    // Find the payment
-    const payment = order.payments.id(paymentId);
+    const payment = await Payment.findById(paymentId);
     if (!payment) {
       return res.status(404).json({
         message: "Payment not found",
@@ -2268,18 +2279,25 @@ const deleteOrderPayment = async (req, res) => {
       });
     }
 
-    // Update order totals
-    order.paidAmount = (order.paidAmount || 0) - payment.amount;
-    order.pendingAmount = order.totalAmount - order.paidAmount;
+    const order = await Order.findById(payment.orderId);
+    if (!order) {
+      return res.status(404).json({
+        message: "Associated order not found",
+        success: false,
+      });
+    }
 
-    // Remove the payment
-    order.payments.pull(paymentId);
+    // Update order totals
+    order.paidAmount = (order.paidAmount || 0) - payment.paymentAmount;
+    order.pendingAmount = order.totalAmount - order.paidAmount;
 
     // Update order status
     if (order.pendingAmount > 0) {
       order.status = "Pending";
     }
 
+    // Delete the payment
+    await Payment.findByIdAndDelete(paymentId);
     await order.save();
 
     res.status(200).json({
@@ -2289,6 +2307,37 @@ const deleteOrderPayment = async (req, res) => {
     });
   } catch (error) {
     console.error("Error deleting payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Get Payment Modes
+const getPaymentModes = async (req, res) => {
+  try {
+    const paymentModes = [
+      {
+        id: "cash",
+        name: "Cash",
+        description: "Payment made in cash"
+      },
+      {
+        id: "online",
+        name: "Online",
+        description: "Payment made through online transfer"
+      }
+    ];
+
+    res.status(200).json({
+      message: "Payment modes retrieved successfully",
+      paymentModes,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching payment modes:", error);
     res.status(500).json({
       message: "Internal server error",
       error: error.message,
@@ -2317,9 +2366,10 @@ module.exports = {
   getAllPaymentSlips,
   getAllOrdersOverview,
   getUserOrderIds,
-  
   addOrderPayment,
   getOrderPayments,
   updateOrderPayment,
   deleteOrderPayment,
+  getParticularPayment,
+  getPaymentModes,
 };

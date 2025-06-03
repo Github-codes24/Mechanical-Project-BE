@@ -1,45 +1,52 @@
 const mongoose = require("mongoose");
- 
+
 const paymentSchema = new mongoose.Schema(
   {
-    userId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User", // Reference to the User model
-      required: true,
-    },
     orderId: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "Order", // Reference to the Order model
+      ref: "Order",
       required: true,
     },
-    
-    paymentStatus: {
-      type: String,
-      enum: ["Pending", "Completed", "Failed"],
-      required: true,
-      default: "Pending",
-    },
-    totalAmount: {
-      type: Number,
-      required: true,
-    },
-    paidAmount: {
-      type: Number,
-      required: true,
-      default: 0,
-    },
-    pendingAmount: {
-      type: Number,
-      required: true,
-      default: 0,
-    },
-    transactionId: {
+    customerName: {
       type: String,
       required: true,
     },
+    phoneNumber: {
+      type: String,
+      required: true,
+      validate: {
+        validator: function(v) {
+          return /^\d{10}$/.test(v);
+        },
+        message: props => `${props.value} is not a valid phone number!`
+      }
+    },
+    address: {
+      type: String,
+      default: "",
+    },
+    paymentAmount: {
+      type: Number,
+      required: true,
+      min: [0, "Payment amount cannot be negative"]
+    },
+    paymentMode: {
+      type: String,
+      required: true,
+      enum: ["Cash", "Online"],
+    },
+    remark: {
+      type: String,
+      default: "",
+    },
+    date: {
+      type: Date,
+      default: Date.now,
+    }
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
- 
-const Payment = mongoose.model("Payment", paymentSchema);
-module.exports = Payment;
+
+module.exports = mongoose.model("Payment", paymentSchema);
