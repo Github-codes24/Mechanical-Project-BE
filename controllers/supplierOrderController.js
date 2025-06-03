@@ -497,12 +497,19 @@ const getAllSupplierPayments = async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
     const skip = (page - 1) * limit;
+    const { searchCustomerName } = req.query;
+
+    // Build query
+    const query = {};
+    if (searchCustomerName) {
+      query.customerName = { $regex: searchCustomerName, $options: 'i' };
+    }
 
     // Get total count
-    const totalPayments = await SupplierPayment.countDocuments();
+    const totalPayments = await SupplierPayment.countDocuments(query);
 
     // Get paginated payments with order details
-    const payments = await SupplierPayment.find()
+    const payments = await SupplierPayment.find(query)
       .sort({ date: -1 })
       .skip(skip)
       .limit(limit)
@@ -777,6 +784,7 @@ module.exports = {
     getOrderById,
     updateOrderById,
     deleteOrderById,
+    
     addSupplierOrderPayment,
     getSupplierOrderPayments,
     getAllSupplierPayments,

@@ -2308,49 +2308,46 @@ const getAllPayments = async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
     const skip = (page - 1) * limit;
+    const { searchCustomerName } = req.query;
 
-    // Get all orders with payments
-    const orders = await Order.find({ "payments.0": { $exists: true } })
-      .select('orderId payments totalAmount paidAmount pendingAmount status')
-      .sort({ "payments.date": -1 });
-
-    // Extract and format all payments
-    let allPayments = [];
-    orders.forEach(order => {
-      order.payments.forEach(payment => {
-        allPayments.push({
-          paymentId: payment._id,
-          orderId: order.orderId,
-          customerName: payment.customerDetails?.customerName || "",
-          phoneNumber: payment.customerDetails?.phoneNumber || "",
-          address: payment.customerDetails?.address || "",
-          paymentAmount: payment.paymentAmount,
-          paymentMode: payment.paymentMode,
-          remark: payment.remark || "",
-          date: payment.date,
-          customerDetails: payment.customerDetails,
-          orderDetails: {
-            totalAmount: order.totalAmount,
-            paidAmount: order.paidAmount,
-            pendingAmount: order.pendingAmount,
-            status: order.status
-          }
-        });
-      });
-    });
-
-    // Sort payments by date in descending order
-    allPayments.sort((a, b) => new Date(b.date) - new Date(a.date));
+    // Build query
+    const query = {};
+    if (searchCustomerName) {
+      query.customerName = { $regex: searchCustomerName, $options: 'i' };
+    }
 
     // Get total count
-    const totalPayments = allPayments.length;
+    const totalPayments = await Payment.countDocuments(query);
 
-    // Apply pagination
-    const paginatedPayments = allPayments.slice(skip, skip + limit);
+    // Get paginated payments with order details
+    const payments = await Payment.find(query)
+      .sort({ date: -1 })
+      .skip(skip)
+      .limit(limit)
+      .populate('orderId', 'orderId totalAmount paidAmount pendingAmount status');
+
+    // Format response
+    const formattedPayments = payments.map(payment => ({
+      paymentId: payment._id,
+      orderId: payment.orderId.orderId,
+      customerName: payment.customerName,
+      phoneNumber: payment.phoneNumber,
+      address: payment.address,
+      paymentAmount: payment.paymentAmount,
+      paymentMode: payment.paymentMode,
+      remark: payment.remark || "",
+      date: payment.date,
+      orderDetails: {
+        totalAmount: payment.orderId.totalAmount,
+        paidAmount: payment.orderId.paidAmount,
+        pendingAmount: payment.orderId.pendingAmount,
+        status: payment.orderId.status
+      }
+    }));
 
     res.status(200).json({
       message: "All payments retrieved successfully",
-      payments: paginatedPayments,
+      payments: formattedPayments,
       pagination: {
         totalPayments,
         totalPages: Math.ceil(totalPayments / limit),
