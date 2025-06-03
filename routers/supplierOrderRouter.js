@@ -12,9 +12,16 @@ const {
     deletePayment,
     getSupplierOrderIds,
     getAllSuppliersWithSpecificFields,
+    supplierOrderSummary,
+    viewSupplierOrderSummaryDetails,
+    deleteOrder
 } = require('../controllers/supplierOrderController');
 const supplierOrderRouter = express.Router();
 
+//summary routes
+supplierOrderRouter.get('/summary', supplierOrderSummary);
+supplierOrderRouter.get('/summary/:orderId', viewSupplierOrderSummaryDetails);
+supplierOrderRouter.delete('/delete/:orderId', deleteOrder);
 // Order routes
 
 supplierOrderRouter.post('/create', createOrder);

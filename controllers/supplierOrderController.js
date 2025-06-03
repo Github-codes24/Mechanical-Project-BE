@@ -772,6 +772,223 @@ const getAllSuppliersWithSpecificFields = async (req, res) => {
     }
 };
 
+// Get Supplier Order Summary
+const supplierOrderSummary = async (req, res) => {
+  try {
+    const { startDate, endDate, page = 1, limit = 10, searchSupplierName } = req.query;
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+    
+    // Build date filter
+    let dateFilter = {};
+    if (startDate || endDate) {
+      dateFilter.createdAt = {};
+      if (startDate) {
+        dateFilter.createdAt.$gte = new Date(startDate);
+      }
+      if (endDate) {
+        const endDateTime = new Date(endDate);
+        endDateTime.setHours(23, 59, 59, 999);
+        dateFilter.createdAt.$lte = endDateTime;
+      }
+    }
+
+    // Add supplier name search
+    if (searchSupplierName) {
+      dateFilter.supplierName = { $regex: searchSupplierName, $options: 'i' };
+    }
+
+    //validate date filter
+    if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
+      return res.status(400).json({
+        message: "Invalid date range",
+        success: false,
+      });
+    }
+
+    // Get total orders count
+    const totalOrders = await SupplierOrder.countDocuments(dateFilter);
+
+    // Get total amount paid
+    const totalAmountPaid = await SupplierOrder.aggregate([
+      { $match: dateFilter },
+      { $group: { _id: null, total: { $sum: "$amountPaid" } } }
+    ]);
+
+    // Get total outstanding amount
+    const totalOutstandingAmount = await SupplierOrder.aggregate([
+      { $match: dateFilter },
+      { $group: { _id: null, total: { $sum: "$outstandingAmount" } } }
+    ]);
+
+    // Get total amount
+    const totalAmount = await SupplierOrder.aggregate([
+      { $match: dateFilter },
+      { $group: { _id: null, total: { $sum: "$totalAmount" } } }
+    ]);
+
+    // Get paginated orders
+    const orders = await SupplierOrder.find(dateFilter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(parseInt(limit))
+      .populate('supplierId', 'supplier_name supplier_Mobile supplier_address supplier_email gstNumber');
+
+    res.status(200).json({
+      message: "Supplier order summary retrieved successfully",
+      success: true,
+      summary: {
+        totalOrdersProcessed: totalOrders,
+        totalAmountPaid: totalAmountPaid[0]?.total || 0,
+        totalOutstandingAmount: totalOutstandingAmount[0]?.total || 0,
+        totalAmount: totalAmount[0]?.total || 0,
+        dateRange: {
+          startDate: startDate || null,
+          endDate: endDate || null
+        }
+      },
+      orders,
+      totalOrders,
+      totalPages: Math.ceil(totalOrders / parseInt(limit)),
+      currentPage: parseInt(page),
+      limit: parseInt(limit),
+      isNextPage: page * parseInt(limit) < totalOrders,
+      isPreviousPage: page > 1,
+    });
+  } catch (error) {
+    console.log("Error in supplier order summary:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// View Supplier Order Summary Details
+const viewSupplierOrderSummaryDetails = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+ 
+    // Validate order ID
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Valid Order ID is required",
+        success: false,
+      });
+    }
+ 
+    // Fetch the order
+    const order = await SupplierOrder.findById(orderId)
+      .populate('supplierId', 'supplier_name supplier_Mobile supplier_address supplier_email gstNumber');
+ 
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+ 
+    // Prepare product details
+    const productDetails = [];
+    order.products.forEach((item, index) => {
+      productDetails.push({
+        "SR.No": index + 1,
+        "Product Name": item.productName || "Unknown Product",
+        "Quantity": item.quantity,
+        "Unit Price": item.amount,
+        "Total Amount": item.amount * item.quantity,
+        "Tax Percentage": item.taxPercentage || 0,
+        "Tax Amount": ((item.amount * item.taxPercentage) / 100) * item.quantity || 0
+      });
+    });
+ 
+    const paidAmount = order.amountPaid || 0; 
+    const outstandingAmount = order.outstandingAmount || 0;
+    const totalAmount = order.totalAmount || 0;
+ 
+    // Response formatting
+    const response = {
+      "Supplier Name": order.supplierName || "Not provided",
+      "Phone Number": order.supplierMobile || "Not provided",
+      "Address": order.supplierAddress || "Not provided",
+      "Email": order.supplierEmail || "Not provided",
+      "GST Number": order.gstNumber || "Not provided",
+      "Invoice Number": order.invoiceNumber || "Not provided",
+      "Order ID": order.orderId || "Not provided",
+      "Product Details": productDetails,
+      "Total Amount": totalAmount.toFixed(2),
+      "Paid Amount": paidAmount.toFixed(2),
+      "Outstanding Amount": outstandingAmount.toFixed(2),
+      "Payment Installments": order.paymentInstallments.map(installment => ({
+        amount: installment.amount.toFixed(2),
+        date: new Date(installment.date).toLocaleDateString(),
+        mode: installment.mode || "Not specified",
+        remark: installment.remark || ""
+      }))
+    };
+ 
+    return res.status(200).json({
+      message: "Supplier order summary retrieved successfully",
+      data: response,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching supplier order summary:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Delete Supplier Order
+const deleteOrder = async (req, res) => {
+  try {
+    const { orderId } = req.params; // Extract orderId from request parameters
+    
+    // Validate orderId
+    if (!orderId) {
+      return res.status(400).json({
+        message: "OrderId is required",
+        success: false,
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+
+    // Find and delete the order
+    const deletedOrder = await SupplierOrder.findByIdAndDelete(orderId);
+
+    if (!deletedOrder) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+
+    // Delete associated payments
+    await SupplierPayment.deleteMany({ orderId: orderId });
+
+    return res.status(200).json({
+      message: "Order deleted successfully",
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error deleting order:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
 module.exports = {
     createOrder,
     getAllOrders,
@@ -785,5 +1002,9 @@ module.exports = {
     updatePayment,
     deletePayment,
     getSupplierOrderIds,
-    getAllSuppliersWithSpecificFields
+    getAllSuppliersWithSpecificFields,
+    
+    supplierOrderSummary,
+    viewSupplierOrderSummaryDetails,
+    deleteOrder
 };
