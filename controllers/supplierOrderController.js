@@ -429,68 +429,6 @@ const addSupplierOrderPayment = async (req, res) => {
   }
 };
 
-// Get Supplier Order Payments
-const getSupplierOrderPayments = async (req, res) => {
-  try {
-    const { orderId } = req.params;
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
-    const skip = (page - 1) * limit;
-
-    if (!mongoose.Types.ObjectId.isValid(orderId)) {
-      return res.status(400).json({
-        message: "Invalid orderId",
-        success: false,
-      });
-    }
-
-    const order = await SupplierOrder.findById(orderId);
-    if (!order) {
-      return res.status(404).json({
-        message: "Order not found",
-        success: false,
-      });
-    }
-
-    // Get total count of payments
-    const totalPayments = await SupplierPayment.countDocuments({ orderId });
-
-    // Get paginated payments
-    const payments = await SupplierPayment.find({ orderId })
-      .sort({ date: -1 })
-      .skip(skip)
-      .limit(limit);
-
-    res.status(200).json({
-      message: "Order payments retrieved successfully",
-      payments,
-      orderDetails: {
-        orderId: order._id,
-        invoiceNumber: order.invoiceNumber,
-        totalAmount: order.totalAmount,
-        amountPaid: order.amountPaid,
-        outstandingAmount: order.outstandingAmount
-      },
-      pagination: {
-        totalPayments,
-        totalPages: Math.ceil(totalPayments / limit),
-        currentPage: page,
-        limit,
-        isNextPage: page * limit < totalPayments,
-        isPreviousPage: page > 1
-      },
-      success: true,
-    });
-  } catch (error) {
-    console.error("Error fetching payments:", error);
-    res.status(500).json({
-      message: "Internal server error",
-      error: error.message,
-      success: false,
-    });
-  }
-};
-
 // Get All Supplier Payments
 const getAllSupplierPayments = async (req, res) => {
   try {
@@ -557,41 +495,6 @@ const getAllSupplierPayments = async (req, res) => {
   }
 };
 
-// Get Supplier Payment Modes
-const getSupplierPaymentModes = async (req, res) => {
-  try {
-    const paymentModes = [
-      {
-        id: "cash",
-        name: "Cash",
-        description: "Payment made in cash"
-      },
-      {
-        id: "online",
-        name: "Online",
-        description: "Payment made through online transfer"
-      },
-      {
-        id: "cheque",
-        name: "Cheque",
-        description: "Payment made through cheque"
-      }
-    ];
-
-    res.status(200).json({
-      message: "Payment modes retrieved successfully",
-      paymentModes,
-      success: true,
-    });
-  } catch (error) {
-    console.error("Error fetching payment modes:", error);
-    res.status(500).json({
-      message: "Internal server error",
-      error: error.message,
-      success: false,
-    });
-  }
-};
 
 // Get Particular Payment
 const getParticularPayment = async (req, res) => {
@@ -778,6 +681,56 @@ const deletePayment = async (req, res) => {
   }
 };
 
+// Get Supplier Order IDs
+const getSupplierOrderIds = async (req, res) => {
+  try {
+    const { supplierId } = req.params;
+
+    // Validate supplierId
+    if (!supplierId) {
+      return res.status(400).json({
+        message: "supplierId is required",
+        success: false,
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(supplierId)) {
+      return res.status(400).json({
+        message: "Invalid supplierId",
+        success: false,
+      });
+    }
+
+    // Check if supplier exists
+    const supplierExists = await Supplier.findById(supplierId);
+    if (!supplierExists) {
+      return res.status(404).json({
+        message: "Supplier not found",
+        success: false,
+      });
+    }
+
+    // Get orders with only necessary fields
+    const orders = await SupplierOrder.find({ supplierId })
+      .select('orderId')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    res.status(200).json({
+      message: "Supplier order IDs retrieved successfully",
+      orders,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching supplier order IDs:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
 module.exports = {
     createOrder,
     getAllOrders,
@@ -786,10 +739,9 @@ module.exports = {
     deleteOrderById,
     
     addSupplierOrderPayment,
-    getSupplierOrderPayments,
     getAllSupplierPayments,
-    getSupplierPaymentModes,
     getParticularPayment,
     updatePayment,
-    deletePayment
+    deletePayment,
+    getSupplierOrderIds
 };
