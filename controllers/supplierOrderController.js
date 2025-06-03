@@ -2,6 +2,7 @@ const { default: mongoose } = require('mongoose');
 const Supplier = require('../models/supplierModel');
 const SupplierOrder = require('../models/supplierOrderModel');
 const SupplierPayment = require('../models/supplierPaymentModel');
+const generateSupplierOrderId = require('../utils/generateSupplierOrderId');
 
 // Create a new order
 const createOrder = async (req, res) => {
@@ -13,6 +14,12 @@ const createOrder = async (req, res) => {
         if (!mongoose.Types.ObjectId.isValid(supplierId)) {
             return res.status(400).json({ message: 'Invalid Supplier ID', success: false });
         }
+        // Generate orderId automatically
+        const orderId = await generateSupplierOrderId();
+        if (!orderId) {
+            return res.status(500).json({ message: 'Error generating order ID', success: false });
+        }
+        
         const supplier = await Supplier.findById(supplierId);
         if (!supplier) {
             return res.status(404).json({ message: 'Supplier not found', success: false });
@@ -74,6 +81,7 @@ const createOrder = async (req, res) => {
             }
         }
         const order = new SupplierOrder({
+            orderId,
             invoiceNumber,
             date: date ? new Date(date) : new Date(),
             supplierId,
@@ -184,13 +192,21 @@ const getOrderById = async (req, res) => {
 const updateOrderById = async (req, res) => {
     try {
         const id = req.params.id;
-        const { invoiceNumber,date,supplierId, supplierName, supplierMobile, supplierEmail, supplierAddress, gstNumber, products, totalAmount, outstandingAmount, paymentInstallments } = req.body;
+        const { orderId, invoiceNumber, date, supplierId, supplierName, supplierMobile, supplierEmail, supplierAddress, gstNumber, products, totalAmount, outstandingAmount, paymentInstallments } = req.body;
         if (!mongoose.Types.ObjectId.isValid(id)) {
             return res.status(400).json({ message: 'Invalid order ID', success: false });
         }
         const order = await SupplierOrder.findById(id);
         if (!order) {
             return res.status(404).json({ message: 'Order not found', success: false });
+        }
+        if (orderId) {
+            // Check if the new orderId already exists for a different order
+            const existingOrder = await SupplierOrder.findOne({ orderId, _id: { $ne: id } });
+            if (existingOrder) {
+                return res.status(400).json({ message: 'Order ID already exists', success: false });
+            }
+            order.orderId = orderId;
         }
         if (invoiceNumber) {
             order.invoiceNumber = invoiceNumber;

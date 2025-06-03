@@ -5,6 +5,11 @@ const Schema = mongoose.Schema;
 const OrderSchema = new Schema(
   {
     // Single supplier reference field
+    orderId: {
+      type: String,
+      required: true,
+      unique: true,
+    },
     invoiceNumber: {
       type: String,
       required: true,
