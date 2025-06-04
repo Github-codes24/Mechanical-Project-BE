@@ -452,7 +452,7 @@ const getAllPendingPayments = async (req, res) => {
 
 const addOrder = async (req, res) => {
   try {
-    const { userId, products, deliveryDetails, paidAmount, deliveryCharge, totalAmount } = req.body;
+    const { userId, products, deliveryDetails, paidAmount = 0, deliveryCharge, totalAmount } = req.body;
     
     // Validate required fields
     if (!userId) {
@@ -469,9 +469,9 @@ const addOrder = async (req, res) => {
       });
     }
 
-    if (paidAmount === undefined || paidAmount === null || paidAmount < 0) {
+    if (paidAmount < 0) {
       return res.status(400).json({
-        message: "paidAmount is required and should be a non-negative number",
+        message: "paidAmount should be a non-negative number",
         success: false,
       });
     }
