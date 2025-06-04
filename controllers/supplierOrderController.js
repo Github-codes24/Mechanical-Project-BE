@@ -539,12 +539,18 @@ const getParticularPayment = async (req, res) => {
       });
     }
 
-    const payment = await SupplierPayment.findById(paymentId)
-      .populate('orderId', 'invoiceNumber totalAmount amountPaid outstandingAmount');
-
+    const payment = await SupplierPayment.findById(paymentId);
     if (!payment) {
       return res.status(404).json({
         message: "Payment not found",
+        success: false,
+      });
+    }
+
+    const order = await SupplierOrder.findById(payment.orderId);
+    if (!order) {
+      return res.status(404).json({
+        message: "Associated order not found",
         success: false,
       });
     }
@@ -553,11 +559,21 @@ const getParticularPayment = async (req, res) => {
       message: "Payment retrieved successfully",
       payment,
       orderDetails: {
-        orderId: payment.orderId._id,
-        invoiceNumber: payment.orderId.invoiceNumber,
-        totalAmount: payment.orderId.totalAmount,
-        amountPaid: payment.orderId.amountPaid,
-        outstandingAmount: payment.orderId.outstandingAmount
+        orderId: order.orderId,
+        totalAmount: order.totalAmount,
+        paidAmount: order.paidAmount,
+        pendingAmount: order.pendingAmount,
+        status: order.status,
+        supplierOrderId: order._id,
+        supplierOrderNumber: order.supplierOrderNumber,
+        supplierName: order.supplierName,
+        supplierPhone: order.supplierMobile,
+        supplierAddress: order.supplierAddress,
+        supplierEmail: order.supplierEmail,
+        products: order.products,
+        deliveryCharge: order.deliveryCharge,
+        createdAt: order.createdAt,
+        updatedAt: order.updatedAt
       },
       success: true,
     });
