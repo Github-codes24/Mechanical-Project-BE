@@ -452,48 +452,37 @@ const getAllPendingPayments = async (req, res) => {
 
 const addOrder = async (req, res) => {
   try {
-    const { userId, products, deliveryDetails, paidAmount ,deliveryCharge,totalAmount} = req.body;
+    const { userId, products, deliveryDetails, paidAmount, deliveryCharge, totalAmount } = req.body;
     
-    console.log('req.body',req.body);
-
-    if(paidAmount<=0) return res.status(400).json({
-        message: 'paidAmount is required and should be a positive number',
-        success: false
-    }
-    )
- 
     // Validate required fields
     if (!userId) {
       return res.status(400).json({
-      message: "userId is required",
-      success: false,
+        message: "userId is required",
+        success: false,
       });
     }
+
     if (!products || !Array.isArray(products) || products.length === 0) {
       return res.status(400).json({
-      message: "products is required and should be a non-empty array",
-      success: false,
+        message: "products is required and should be a non-empty array",
+        success: false,
       });
     }
-    // if (paidAmount === undefined || paidAmount === null) {
-    //   return res.status(400).json({
-    //   message: "paidAmount is required",
-    //   success: false,
-    //   });
-    // }
-    if (totalAmount === undefined || totalAmount === null) {
+
+    if (paidAmount === undefined || paidAmount === null || paidAmount < 0) {
       return res.status(400).json({
-      message: "totalAmount is required",
-      success: false,
+        message: "paidAmount is required and should be a non-negative number",
+        success: false,
       });
     }
-    // if (deliveryCharge === undefined || deliveryCharge === null) {
-    //   return res.status(400).json({
-    //   message: "deliveryCharge is required",
-    //   success: false,
-    //   });
-    // }
- 
+
+    if (totalAmount === undefined || totalAmount === null || totalAmount < 0) {
+      return res.status(400).json({
+        message: "totalAmount is required and should be a non-negative number",
+        success: false,
+      });
+    }
+
     // Validate MongoDB ObjectId for userId
     if (!mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({
@@ -501,7 +490,7 @@ const addOrder = async (req, res) => {
         success: false,
       });
     }
- 
+
     // Check if the user exists
     const userExists = await User.findById(userId);
     if (!userExists) {
@@ -510,55 +499,55 @@ const addOrder = async (req, res) => {
         success: false,
       });
     }
- 
+
+    // Validate delivery details
+    if (deliveryDetails) {
+      if (!deliveryDetails.phone || !/^\d{10}$/.test(deliveryDetails.phone)) {
+        return res.status(400).json({
+          message: "Valid phone number is required",
+          success: false,
+        });
+      }
+      if (deliveryDetails.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(deliveryDetails.email)) {
+        return res.status(400).json({
+          message: "Invalid email format",
+          success: false,
+        });
+      }
+    }
+
     // Fetch delivery details from user if not provided
-    let finalDeliveryDetails = deliveryDetails;
- 
-    if (!deliveryDetails) {
-      finalDeliveryDetails = {
-        name: userExists.fullName,
-        phone: userExists.phone,
-        address: userExists.address,
-        email: userExists.email,
-      };
-    }else{
-          if(!deliveryDetails.name)  finalDeliveryDetails.name=userExists.fullName
-          if(!deliveryDetails.address)  finalDeliveryDetails.address=userExists.address
-          if(!deliveryDetails.phone)  finalDeliveryDetails.phone=userExists.phone
-          if(!deliveryDetails.email)  finalDeliveryDetails.email=userExists.email
-    }
+    let finalDeliveryDetails = {
+      name: deliveryDetails?.name || userExists.fullName,
+      phone: deliveryDetails?.phone || userExists.phone,
+      address: deliveryDetails?.address || userExists.address,
+      email: deliveryDetails?.email || userExists.email,
+    };
 
-    for (let key in deliveryDetails) {
-      if(key ==="phone"){
-        const validPhone = /^\d{10}$/.test(deliveryDetails[key]);
-        if(!validPhone) return res.status(400).json({message: "Invalid phone number", success: false});
-    }
-  }
- 
-    // Calculate total amount
-     
-    const items = [];
+    // Calculate total amount and validate products
     let calculateTotalAmount = 0;
- 
-    for (const product of products) {
-      const { productId, quantity,withoutTax } = product;
+    const items = [];
 
-      // if(withoutTax===undefined || withoutTax===null){ 
-      //   return res.status(400).json({
-      //     message: `withoutTax is not provided for this product ${productId}`,
-      //     success: false,
-      //   })
-      // }
- 
-      // Validate MongoDB ObjectId for productId
+    for (const product of products) {
+      const { productId, quantity, withoutTax } = product;
+
+      // Validate product ID
       if (!mongoose.Types.ObjectId.isValid(productId)) {
         return res.status(400).json({
           message: `Invalid productId: ${productId}`,
           success: false,
         });
       }
- 
-      // Fetch product details from the database
+
+      // Validate quantity
+      if (!quantity || quantity <= 0) {
+        return res.status(400).json({
+          message: `Invalid quantity for product: ${productId}`,
+          success: false,
+        });
+      }
+
+      // Fetch product details
       const productDetails = await Product.findById(productId);
       if (!productDetails) {
         return res.status(404).json({
@@ -566,25 +555,22 @@ const addOrder = async (req, res) => {
           success: false,
         });
       }
- 
 
-   
+      // Check product availability
+      if (productDetails.stock < quantity) {
+        return res.status(400).json({
+          message: `Insufficient stock for product: ${productDetails.name}`,
+          success: false,
+        });
+      }
+
       // Calculate total price for the product
       const productFinalPrice = withoutTax
-        ? productDetails.totalAmountWithOutTax  
-        : productDetails.totalAmountWithTax ;
+        ? productDetails.totalAmountWithOutTax
+        : productDetails.totalAmountWithTax;
       const productTotal = productFinalPrice * quantity;
       calculateTotalAmount += productTotal;
- 
 
-       
-      if(totalAmount<paidAmount){
-        return res.status(400).json({
-          message:'amount is greater than total amount',
-          success:false,
-        })
-      }
- 
       // Add product details to the items array
       items.push({
         productId,
@@ -602,41 +588,39 @@ const addOrder = async (req, res) => {
         totalAmountWithTax: productDetails.totalAmountWithTax,
         totalAmountWithOutTax: productDetails.totalAmountWithOutTax,
         deliveryCharge: productDetails.deliveryCharge,
-        withoutTax:withoutTax,
+        withoutTax: withoutTax || false,
       });
     }
 
-
-   
-    
-
-    // Compare only up to two decimals for total amount validation
-    const expectedTotal = Number((calculateTotalAmount + deliveryCharge).toFixed(2));
+    // Validate total amount
+    const expectedTotal = Number((calculateTotalAmount + (deliveryCharge || 0)).toFixed(2));
     const providedTotal = Number(Number(totalAmount).toFixed(2));
+    
     if (expectedTotal !== providedTotal) {
-      console.log('calculateTotalAmount', calculateTotalAmount);
-      console.log('expectedTotal', expectedTotal);
-      console.log('providedTotal', providedTotal);
-      console.log('deliveryCharge', deliveryCharge);
-
       return res.status(400).json({
-      message: `Total amount does not match the sum of product amounts and delivery charge. It should be equal to ${expectedTotal}`,
-      success: false,
+        message: `Total amount does not match the sum of product amounts and delivery charge. It should be equal to ${expectedTotal}`,
+        success: false,
       });
     }
- 
-    // Calculate total payable amount
-    const totalPayableAmount = totalAmount 
-    const newOrderId =await generateOrderId() ; // Generate a new order ID based on the count of existing orders
-    const status= totalPayableAmount===paidAmount?"Completed":"Pending"
-    
-    // Create a new order
-    // Ensure amounts are rounded to two decimals
+
+    // Validate paid amount
+    if (paidAmount > totalAmount) {
+      return res.status(400).json({
+        message: 'Paid amount cannot be greater than total amount',
+        success: false,
+      });
+    }
+
+    // Generate order ID and determine status
+    const newOrderId = await generateOrderId();
+    const status = totalAmount === paidAmount ? "Completed" : "Pending";
+
+    // Create new order with rounded amounts
     const roundedTotalProductsAmount = Number(calculateTotalAmount.toFixed(2));
-    const roundedTotalAmount = Number(totalPayableAmount.toFixed(2));
+    const roundedTotalAmount = Number(totalAmount.toFixed(2));
     const roundedPaidAmount = Number(paidAmount.toFixed(2));
-    const roundedPendingAmount = Number((totalPayableAmount - paidAmount).toFixed(2));
-    const roundedDeliveryCharge = Number(deliveryCharge.toFixed(2));
+    const roundedPendingAmount = Number((totalAmount - paidAmount).toFixed(2));
+    const roundedDeliveryCharge = Number((deliveryCharge || 0).toFixed(2));
 
     const newOrder = new Order({
       orderId: newOrderId,
@@ -652,19 +636,24 @@ const addOrder = async (req, res) => {
       invoiceNo: await generateInvoiceNo(),
       orderCreatedBy: "admin",
     });
-    newOrder.payments.push({
-      amount: roundedPaidAmount
-    });
-    // Save the order to the database
+
+    // Add initial payment if paidAmount > 0
+    if (roundedPaidAmount > 0) {
+      newOrder.payments.push({
+        amount: roundedPaidAmount
+      });
+    }
+
+    // Save the order
     const savedOrder = await newOrder.save();
- 
+
     res.status(201).json({
       message: "Order added successfully",
       order: savedOrder,
       success: true,
     });
   } catch (error) {
-    console.log("Error in addOrder:", error);
+    console.error("Error in addOrder:", error);
     res.status(500).json({
       message: "Internal server error",
       error: error.message,
