@@ -781,14 +781,14 @@ const supplierOrderSummary = async (req, res) => {
     // Build date filter
     let dateFilter = {};
     if (startDate || endDate) {
-      dateFilter.createdAt = {};
+      dateFilter.date = {};
       if (startDate) {
-        dateFilter.createdAt.$gte = new Date(startDate);
+        dateFilter.date.$gte = new Date(startDate);
       }
       if (endDate) {
         const endDateTime = new Date(endDate);
         endDateTime.setHours(23, 59, 59, 999);
-        dateFilter.createdAt.$lte = endDateTime;
+        dateFilter.date.$lte = endDateTime;
       }
     }
 

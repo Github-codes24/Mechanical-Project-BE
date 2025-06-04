@@ -1127,7 +1127,7 @@ const orderSummary = async (req, res) => {
       dateFilter["deliveryDetails.name"] = { $regex: searchCustomerName, $options: 'i' };
     }
 
-    //validate date filter
+    // Validate date filter
     if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
       return res.status(400).json({
         message: "Invalid date range",
@@ -1138,51 +1138,101 @@ const orderSummary = async (req, res) => {
     // Get total orders count
     const totalOrders = await Order.countDocuments(dateFilter);
 
-    // Get total amount received
+    // Get total amount received (paid amount)
     const totalAmountReceived = await Order.aggregate([
       { $match: dateFilter },
-      { $group: { _id: null, total: { $sum: "$paidAmount" } } }
+      { $group: { 
+        _id: null, 
+        total: { $sum: { $round: ["$paidAmount", 2] } } 
+      }}
     ]);
 
-    // Get total tax invoice amount
+    // Get total tax invoice amount (products with tax)
     const totalTaxInvoiceResult = await Order.aggregate([
       { $match: dateFilter },
-      { $unwind: "$products" }, // Unwind the products array
-      { $match: { "products.withoutTax": false } }, // Filter products where withoutTax is false
-      { $group: { _id: null, total: { $sum: { $multiply: ["$products.totalAmountWithTax", "$products.quantity"] } } } },
+      { $unwind: "$products" },
+      { $match: { "products.withoutTax": false } },
+      { $group: { 
+        _id: null, 
+        total: { 
+          $sum: { 
+            $round: [
+              { $multiply: ["$products.totalAmountWithTax", "$products.quantity"] },
+              2
+            ]
+          }
+        }
+      }}
     ]);
-    const totalTaxInvoiceAmount = totalTaxInvoiceResult.length > 0 ? totalTaxInvoiceResult[0].total : 0; // Default to 0 if no results found
 
-    // Get total delivery memo amount
+    // Get total delivery memo amount (products without tax)
     const deliveryMemoResult = await Order.aggregate([
-      {
-      $match: dateFilter
-      },
-      {
-      $unwind: "$products" // Unwind the products array
-      },
+      { $match: dateFilter },
+      { $unwind: "$products" },
       { $match: { "products.withoutTax": true } },
-      {
-      $group: {
-        _id: null,
-        total: { $sum: { $multiply: ["$products.totalAmountWithOutTax", "$products.quantity"] }  }
-      }
-      }
+      { $group: { 
+        _id: null, 
+        total: { 
+          $sum: { 
+            $round: [
+              { $multiply: ["$products.totalAmountWithOutTax", "$products.quantity"] },
+              2
+            ]
+          }
+        }
+      }}
     ]);
-    const totalDeliveryMemoAmount = deliveryMemoResult.length > 0 ? deliveryMemoResult[0].total : 0; // Default to 0 if no results found
-    
 
     // Get total pending amount
     const totalPendingAmount = await Order.aggregate([
       { $match: dateFilter },
-      { $group: { _id: null, total: { $sum: "$pendingAmount" } } }
+      { $group: { 
+        _id: null, 
+        total: { $sum: { $round: ["$pendingAmount", 2] } } 
+      }}
     ]);
 
-    // Get paginated orders
-    const orders = await Order.find(dateFilter)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit))
+    // Get paginated orders with detailed information
+    const orders = await Order.aggregate([
+      { $match: dateFilter },
+      { $sort: { createdAt: -1 } },
+      { $skip: skip },
+      { $limit: parseInt(limit) },
+      {
+        $project: {
+          _id: 1,
+          orderId: 1,
+          createdAt: 1,
+          status: 1,
+          totalAmount: { $round: ["$totalAmount", 2] },
+          paidAmount: { $round: ["$paidAmount", 2] },
+          pendingAmount: { $round: ["$pendingAmount", 2] },
+          deliveryCharge: { $round: ["$deliveryCharge", 2] },
+          deliveryDetails: 1,
+          products: {
+            $map: {
+              input: "$products",
+              as: "product",
+              in: {
+                name: "$$product.name",
+                quantity: "$$product.quantity",
+                price: { $round: ["$$product.price", 2] },
+                totalAmount: { 
+                  $round: [
+                    { $multiply: [
+                      "$$product.withoutTax" ? "$$product.totalAmountWithOutTax" : "$$product.totalAmountWithTax",
+                      "$$product.quantity"
+                    ]},
+                    2
+                  ]
+                },
+                withoutTax: "$$product.withoutTax"
+              }
+            }
+          }
+        }
+      }
+    ]);
 
     res.status(200).json({
       message: "Order summary retrieved successfully",
@@ -1190,8 +1240,8 @@ const orderSummary = async (req, res) => {
       summary: {
         totalOrdersProcessed: totalOrders,
         totalAmountReceived: totalAmountReceived[0]?.total || 0,
-        totalTaxInvoiceAmount: totalTaxInvoiceAmount || 0,
-        totalDeliveryMemoAmount: totalDeliveryMemoAmount || 0,
+        totalTaxInvoiceAmount: totalTaxInvoiceResult[0]?.total || 0,
+        totalDeliveryMemoAmount: deliveryMemoResult[0]?.total || 0,
         totalPendingAmount: totalPendingAmount[0]?.total || 0,
         dateRange: {
           startDate: startDate || null,
@@ -1199,15 +1249,15 @@ const orderSummary = async (req, res) => {
         }
       },
       orders,
-        totalOrders,
-        totalPages: Math.ceil(totalOrders / parseInt(limit)),
-        currentPage: parseInt(page),
-        limit: parseInt(limit),
-        isNextPage: page * parseInt(limit) < totalOrders,
-        isPreviousPage: page > 1,
+      totalOrders,
+      totalPages: Math.ceil(totalOrders / parseInt(limit)),
+      currentPage: parseInt(page),
+      limit: parseInt(limit),
+      isNextPage: page * parseInt(limit) < totalOrders,
+      isPreviousPage: page > 1,
     });
   } catch (error) {
-    console.log("Error in order summary:", error);
+    console.error("Error in order summary:", error);
     res.status(500).json({
       message: "Internal server error",
       error: error.message,
