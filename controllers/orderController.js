@@ -20,14 +20,8 @@ const createOrder = async (req, res) => {
   try {
     const { userId, products, deliveryDetails } = req.body;
   
- 
     // Validate required fields
-    if (
-      !userId ||
-      !products ||
-      !Array.isArray(products) ||
-      products.length === 0
-    ) {
+    if (!userId || !products || !Array.isArray(products) || products.length === 0) {
       return res.status(400).json({
         message: "Missing or invalid required fields",
         success: false,
@@ -36,51 +30,61 @@ const createOrder = async (req, res) => {
  
     // Validate MongoDB ObjectId for userId
     if (!mongoose.Types.ObjectId.isValid(userId)) {
-      return res
-        .status(400)
-        .json({ message: "Invalid userId", success: false });
+      return res.status(400).json({ 
+        message: "Invalid userId", 
+        success: false 
+      });
     }
  
     // Check if the user exists
     const userExists = await User.findById(userId);
     if (!userExists) {
-      return res
-        .status(404)
-        .json({ message: "User not found", success: false });
+      return res.status(404).json({ 
+        message: "User not found", 
+        success: false 
+      });
     }
  
-    // check if user is blocked
+    // Check if user is blocked
     if (userExists.isBlock) {
       return res.status(400).json({
         message: "User is blocked",
         success: false,
       });
     }
-    // Fetch delivery details from user if not provided
-    let finalDeliveryDetails = deliveryDetails;
- 
-    if (!deliveryDetails) {
-      finalDeliveryDetails = {
-        name: userExists.fullName,
-        phone: userExists.phone,
-        address: userExists.address,
-        email: userExists.email,
-      };
-    }else{
-          if(!deliveryDetails.name)  finalDeliveryDetails.name=userExists.fullName
-          if(!deliveryDetails.address)  finalDeliveryDetails.address=userExists.address
-          if(!deliveryDetails.phone)  finalDeliveryDetails.phone=userExists.phone
-          if(!deliveryDetails.email)  finalDeliveryDetails.email=userExists.email
+
+    // Validate delivery details
+    if (deliveryDetails) {
+      if (deliveryDetails.phone && !/^\d{10}$/.test(deliveryDetails.phone)) {
+        return res.status(400).json({
+          message: "Invalid phone number format",
+          success: false,
+        });
+      }
+      if (deliveryDetails.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(deliveryDetails.email)) {
+        return res.status(400).json({
+          message: "Invalid email format",
+          success: false,
+        });
+      }
     }
  
-    // Calculate total amount
+    // Fetch delivery details from user if not provided
+    let finalDeliveryDetails = deliveryDetails || {
+      name: userExists.fullName,
+      phone: userExists.phone,
+      address: userExists.address,
+      email: userExists.email,
+    };
+ 
+    // Calculate total amount and validate products
     let totalAmount = 0;
     const items = [];
  
     for (const product of products) {
       const { productId, quantity } = product;
  
-      // Validate MongoDB ObjectId for productId
+      // Validate product ID
       if (!mongoose.Types.ObjectId.isValid(productId)) {
         return res.status(400).json({
           message: `Invalid productId: ${productId}`,
@@ -88,7 +92,15 @@ const createOrder = async (req, res) => {
         });
       }
  
-      // Fetch product details from the database
+      // Validate quantity
+      if (!quantity || quantity <= 0) {
+        return res.status(400).json({
+          message: `Invalid quantity for product: ${productId}`,
+          success: false,
+        });
+      }
+ 
+      // Fetch product details
       const productDetails = await Product.findById(productId);
       if (!productDetails) {
         return res.status(404).json({
@@ -96,9 +108,17 @@ const createOrder = async (req, res) => {
           success: false,
         });
       }
+
+      // Check product availability
+      if (productDetails.stock < quantity) {
+        return res.status(400).json({
+          message: `Insufficient stock for product: ${productDetails.name}`,
+          success: false,
+        });
+      }
  
       // Calculate total price for the product
-      const productTotal = (productDetails.totalAmountWithTax  * quantity);
+      const productTotal = (productDetails.totalAmountWithTax * quantity);
       totalAmount += productTotal;
  
       // Add product details to the items array
@@ -118,13 +138,11 @@ const createOrder = async (req, res) => {
         deliveryCharge: productDetails.deliveryCharge,
         quantity,
         totalAmount: productTotal,
-        withoutTax:false,
+        withoutTax: false,
       });
     }
  
-    // Generate a unique dummyOrderId
-    
-    // Calculate delivery charge from each product's delivery charge
+    // Calculate delivery charge
     let deliveryCharge = 0;
     for (const product of products) {
       const productDetails = await Product.findById(product.productId);
@@ -133,13 +151,12 @@ const createOrder = async (req, res) => {
       }
     }
  
-    const totalPayableAmout = totalAmount + deliveryCharge;
+    const totalPayableAmount = totalAmount + deliveryCharge;
  
-    // Create a dummy order
-    // Round amounts to two decimals
+    // Create a dummy order with rounded amounts
     const roundedTotalProductsAmount = Number(totalAmount.toFixed(2));
     const roundedDeliveryCharge = Number(deliveryCharge.toFixed(2));
-    const roundedTotalPayableAmount = Number(totalPayableAmout.toFixed(2));
+    const roundedTotalPayableAmount = Number(totalPayableAmount.toFixed(2));
 
     const dummyOrderData = {
       userId,
@@ -149,16 +166,30 @@ const createOrder = async (req, res) => {
       deliveryCharge: roundedDeliveryCharge,
       totalPayableAmout: roundedTotalPayableAmount,
     };
-    const newDummyOrder = new dummyOrder(dummyOrderData);
-    // Save the order to the database
-    const savedDummyOrder = await newDummyOrder.save();
- 
-    res.status(201).json({
-      message: "Dummy order created successfully",
-      dummyOrder: savedDummyOrder,
-      success: true,
-    });
+
+    // Use transaction to ensure data consistency
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
+    try {
+      const newDummyOrder = new dummyOrder(dummyOrderData);
+      const savedDummyOrder = await newDummyOrder.save({ session });
+
+      await session.commitTransaction();
+      session.endSession();
+
+      res.status(201).json({
+        message: "Dummy order created successfully",
+        dummyOrder: savedDummyOrder,
+        success: true,
+      });
+    } catch (error) {
+      await session.abortTransaction();
+      session.endSession();
+      throw error;
+    }
   } catch (error) {
+    console.error("Error in createOrder:", error);
     res.status(500).json({
       message: "Internal server error",
       error: error.message,
