@@ -21,7 +21,7 @@ const supplierOrderRouter = express.Router();
 //summary routes
 supplierOrderRouter.get('/summary', supplierOrderSummary);
 supplierOrderRouter.get('/summary/:orderId', viewSupplierOrderSummaryDetails);
-supplierOrderRouter.delete('/delete/:orderId', deleteOrder);
+supplierOrderRouter.delete('/deleteSummary/:orderId', deleteOrder);
 // Order routes
 
 supplierOrderRouter.post('/create', createOrder);
