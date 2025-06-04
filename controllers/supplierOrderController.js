@@ -560,20 +560,10 @@ const getParticularPayment = async (req, res) => {
       payment,
       orderDetails: {
         orderId: order.orderId,
-        totalAmount: order.totalAmount,
-        paidAmount: order.paidAmount,
-        pendingAmount: order.pendingAmount,
-        status: order.status,
-        supplierOrderId: order._id,
-        supplierOrderNumber: order.supplierOrderNumber,
-        supplierName: order.supplierName,
-        supplierPhone: order.supplierMobile,
-        supplierAddress: order.supplierAddress,
-        supplierEmail: order.supplierEmail,
-        products: order.products,
-        deliveryCharge: order.deliveryCharge,
-        createdAt: order.createdAt,
-        updatedAt: order.updatedAt
+        invoiceNumber: payment.orderId.invoiceNumber,
+        totalAmount: payment.orderId.totalAmount,
+        amountPaid: payment.orderId.amountPaid,
+        outstandingAmount: payment.orderId.outstandingAmount
       },
       success: true,
     });
