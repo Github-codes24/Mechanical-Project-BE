@@ -36,28 +36,49 @@ const createOrder = async (req, res) => {
                 return res.status(400).json({ message: 'Invalid email format', success: false });
             }
         }
+
+        // Calculate total amount and validate products
+        let calculatedTotalAmount = 0;
+        const validatedProducts = [];
+
         if (products && products.length > 0) {
-            products.forEach(product => {
-                if (!product.productName || !product.quantity || !product.amount) {
+            for (const product of products) {
+                const { productName, quantity, amount, withoutTax, taxPercentage } = product;
+
+                if (!productName || !quantity || !amount) {
                     return res.status(400).json({ message: 'Product name, quantity, and amount are required', success: false });
                 }
-                if (product.quantity <= 0) {
+                if (quantity <= 0) {
                     return res.status(400).json({ message: 'Quantity must be greater than zero', success: false });
                 }
-                if (product.amount < 0) {
+                if (amount < 0) {
                     return res.status(400).json({ message: 'Amount cannot be negative', success: false });
                 }
-            });
+
+                // Calculate product total based on withoutTax flag
+                const productTotal = amount * quantity;
+                calculatedTotalAmount += productTotal;
+
+                // Add product to validated list with withoutTax flag
+                validatedProducts.push({
+                    ...product,
+                    withoutTax: withoutTax || false,
+                    taxPercentage: taxPercentage || 0
+                });
+            }
         }
 
+        // Validate total amount
         if (totalAmount) {
             if (totalAmount < 0) {
                 return res.status(400).json({ message: 'Total amount cannot be negative', success: false });
             }
-            const allProductsTotal = products.reduce((acc, product) => acc + (product.amount * product.quantity), 0);
-            // if (totalAmount !== allProductsTotal) {
-            //     return res.status(400).json({ message: 'Total amount does not match the sum of product amount', success: false });
-            // }
+            if (Math.abs(totalAmount - calculatedTotalAmount) > 0.01) { // Allow for small floating point differences
+                return res.status(400).json({ 
+                    message: `Total amount (${totalAmount}) does not match the sum of product amounts (${calculatedTotalAmount})`, 
+                    success: false 
+                });
+            }
         }
 
         let paymentInstallments = [];
@@ -73,13 +94,14 @@ const createOrder = async (req, res) => {
                 amount: amountPaid,
                 date: new Date()
             });
-            
         }
+
         if (outstandingAmount) {
             if (outstandingAmount < 0) {
                 return res.status(400).json({ message: 'Outstanding amount cannot be negative', success: false });
             }
         }
+
         const order = new SupplierOrder({
             orderId,
             invoiceNumber,
@@ -90,18 +112,18 @@ const createOrder = async (req, res) => {
             supplierEmail,
             supplierAddress,
             gstNumber,
-            products,
-            totalAmount,
+            products: validatedProducts,
+            totalAmount: calculatedTotalAmount,
             amountPaid,
             paymentInstallments,
             outstandingAmount
         });
 
         await order.save();
-       return  res.status(201).json({ message: 'Supplier order created successfully', data: order, success: true });
+        return res.status(201).json({ message: 'Supplier order created successfully', data: order, success: true });
 
     } catch (error) {
-       return res.status(500).json({ message: "Internal server error", error: error.message, success: false });
+        return res.status(500).json({ message: "Internal server error", error: error.message, success: false });
     }
 };
 
@@ -116,6 +138,7 @@ const getAllOrders = async (req, res) => {
         const searchTitle = req.query.searchTitle || '';
         const sortBy = req.query.sortBy || 'createdAt';
         const sortOrder = req.query.sortOrder === 'asc' ? 1 : -1;
+        const taxType = req.query.taxType; // New parameter for tax type filtering
 
         // Build query
         const query = {};
@@ -134,6 +157,15 @@ const getAllOrders = async (req, res) => {
                 { supplierMobile: { $regex: searchTitle, $options: 'i' } },
                 { supplierEmail: { $regex: searchTitle, $options: 'i' } }
             ];
+        }
+
+        // Add tax type filtering
+        if (taxType) {
+            if (taxType === "withTax") {
+                query["products.withoutTax"] = false;
+            } else if (taxType === "withoutTax") {
+                query["products.withoutTax"] = true;
+            }
         }
 
         // Get totals
@@ -255,8 +287,8 @@ const updateOrderById = async (req, res) => {
             order.supplierName = supplierName;
         }
         if (supplierMobile) {
-            const nobileRegex = /^[0-9]{10}$/;
-            if (!nobileRegex.test(supplierMobile)) {
+            const mobileRegex = /^[0-9]{10}$/;
+            if (!mobileRegex.test(supplierMobile)) {
                 return res.status(400).json({ message: 'Invalid mobile number format', success: false });
             }
             order.supplierMobile = supplierMobile;
@@ -274,72 +306,72 @@ const updateOrderById = async (req, res) => {
         if (gstNumber) {
             order.gstNumber = gstNumber;
         }
-        if (products ) {
-            products.forEach(product => {
-                if (!product.productName || !product.quantity || !product.amount) {
+
+        // Calculate total amount and validate products
+        let calculatedTotalAmount = 0;
+        const validatedProducts = [];
+
+        if (products && products.length > 0) {
+            for (const product of products) {
+                const { productName, quantity, amount, withoutTax, taxPercentage } = product;
+
+                if (!productName || !quantity || !amount) {
                     return res.status(400).json({ message: 'Product name, quantity, and amount are required', success: false });
                 }
-                if (product.quantity <= 0) {
+                if (quantity <= 0) {
                     return res.status(400).json({ message: 'Quantity must be greater than zero', success: false });
                 }
-                if (product.amount < 0) {
+                if (amount < 0) {
                     return res.status(400).json({ message: 'Amount cannot be negative', success: false });
                 }
-            });
-            order.products = products;
+
+                // Calculate product total based on withoutTax flag
+                const productTotal = amount * quantity;
+                calculatedTotalAmount += productTotal;
+
+                // Add product to validated list with withoutTax flag
+                validatedProducts.push({
+                    ...product,
+                    withoutTax: withoutTax || false,
+                    taxPercentage: taxPercentage || 0
+                });
+            }
         }
+
+        // Validate total amount
         if (totalAmount) {
             if (totalAmount < 0) {
                 return res.status(400).json({ message: 'Total amount cannot be negative', success: false });
             }
-            const allProductsTotal = products.reduce((acc, product) => acc + (product.amount * product.quantity), 0);
-            if (totalAmount !== allProductsTotal) {
-                return res.status(400).json({ message: 'Total amount does not match the sum of product amount', success: false });
+            if (Math.abs(totalAmount - calculatedTotalAmount) > 0.01) { // Allow for small floating point differences
+                return res.status(400).json({ 
+                    message: `Total amount (${totalAmount}) does not match the sum of product amounts (${calculatedTotalAmount})`, 
+                    success: false 
+                });
             }
             order.totalAmount = totalAmount;
         }
-       
-    
-        if (paymentInstallments && paymentInstallments.length > 0) {
-            paymentInstallments.forEach(installment => {
-                if (!installment.amount || !installment.date) {
-                    return res.status(400).json({ message: 'Installment amount and date are required', success: false });
-                }
-                if (installment.amount < 0) {
-                    return res.status(400).json({ message: 'Installment amount cannot be negative', success: false });
-                }
-            });
-            const totalPaid = paymentInstallments.reduce((acc, installment) => acc + installment.amount, 0);
-            if (totalAmount? totalPaid > totalAmount: totalPaid > order.totalAmount) {
-                return res.status(400).json({ message: 'Total paid amount cannot exceed total amount', success: false });
+
+        if (outstandingAmount) {
+            if (outstandingAmount < 0) {
+                return res.status(400).json({ message: 'Outstanding amount cannot be negative', success: false });
             }
-            order.paymentInstallments=paymentInstallments;
-            order.amountPaid=totalPaid;
-            order.outstandingAmount=totalAmount - totalPaid;
+            order.outstandingAmount = outstandingAmount;
         }
 
-            if (outstandingAmount) {
-                if (outstandingAmount < 0) {
-                    return res.status(400).json({ message: 'Outstanding amount cannot be negative', success: false });
-                }
+        if (paymentInstallments && Array.isArray(paymentInstallments)) {
+            order.paymentInstallments = paymentInstallments;
+        }
 
-                const currentTotalAmount = totalAmount || order.totalAmount;
-                const sumOfAmounts = order.amountPaid + outstandingAmount;
-
-                if (sumOfAmounts !== currentTotalAmount) {
-                    return res.status(400).json({ 
-                        message: `Paid amount (${order.amountPaid}) + Outstanding amount (${outstandingAmount}) must equal total amount (${currentTotalAmount})`, 
-                        success: false 
-                    });
-                }
-
-                order.outstandingAmount = outstandingAmount;
-            }
+        if (validatedProducts.length > 0) {
+            order.products = validatedProducts;
+        }
 
         await order.save();
-       return res.status(200).json({ message: 'Order updated successfully', data: order, success: true });
+        return res.status(200).json({ message: 'Order updated successfully', data: order, success: true });
+
     } catch (error) {
-       return res.status(400).json({ error: error.message, success: false });
+        return res.status(500).json({ error: error.message, success: false });
     }
 };
 
