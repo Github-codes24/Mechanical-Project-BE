@@ -122,7 +122,7 @@ const getAllOrders = async (req, res) => {
         
         // Date filter
         if (startDate && endDate) {
-            query.createdAt = { $gte: startDate, $lte: endDate };
+            query.date = { $gte: startDate, $lte: endDate };
         }
 
         // Search filter

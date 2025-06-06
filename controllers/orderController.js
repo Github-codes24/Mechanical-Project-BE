@@ -1071,7 +1071,7 @@ const getOrderById = async (req, res) => {
       });
     }
 
-    const order = await Order.findById(orderId)
+    const order = await Order.findById(orderId);
 
     if (!order) {
       return res.status(404).json({
@@ -1080,24 +1080,30 @@ const getOrderById = async (req, res) => {
       });
     }
 
-   
+    // Get user's total pending amount
+    const user = await User.findById(order.userId);
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
 
     res.status(200).json({
       message: "Order retrieved successfully",
       success: true,
       order,
-    })
+      totalOrdersPendingAmount: user.totalOrdersPendingAmount
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
 
-
-}
-catch (error) {
-  res.status(500).json({
-    message: "Internal server error",
-    error: error.message,
-    success: false,
-  });
-}
-}
 const orderSummary = async (req, res) => {
   try {
     const { startDate, endDate, page = 1, limit = 10, taxType, searchCustomerName } = req.query;
