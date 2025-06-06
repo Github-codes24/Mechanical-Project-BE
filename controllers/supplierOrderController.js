@@ -422,7 +422,7 @@ const addSupplierOrderPayment = async (req, res) => {
     }
 
     // Find the supplier
-    const supplier = await Supplier.findOne({ phone: phoneNumber });
+    const supplier = await Supplier.findOne({ supplier_Mobile: phoneNumber });
     if (!supplier) {
       return res.status(404).json({
         message: "Supplier not found",
