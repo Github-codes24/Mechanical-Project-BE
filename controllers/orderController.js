@@ -2171,14 +2171,6 @@ const getParticularPayment = async (req, res) => {
       });
     }
 
-    const order = await Order.findById(payment.orderId);
-    if (!order) {
-      return res.status(404).json({
-        message: "Associated order not found",
-        success: false,
-      });
-    }
-
     res.status(200).json({
       message: "Payment retrieved successfully",
       payment,
