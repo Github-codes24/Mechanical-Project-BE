@@ -2436,7 +2436,7 @@ const getAllUsersFromPayments = async (req, res) => {
     if (search) {
       query = {
         $or: [
-          { name: { $regex: search, $options: 'i' } },
+          { fullName: { $regex: search, $options: 'i' } },
           { phone: { $regex: search, $options: 'i' } }
         ]
       };
@@ -2545,7 +2545,7 @@ const getUserPayments = async (req, res) => {
       success: true,
       data: {
         user: {
-          name: user.name,
+          name: user.fullName,
           phone: user.phone,
           email: user.email,
           customerType: user.customerType,

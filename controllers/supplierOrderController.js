@@ -1031,15 +1031,15 @@ const getAllSuppliersFromPayments = async (req, res) => {
     if (search) {
       query = {
         $or: [
-          { name: { $regex: search, $options: 'i' } },
-          { phone: { $regex: search, $options: 'i' } }
+          { supplier_name: { $regex: search, $options: 'i' } },
+          { supplier_Mobile: { $regex: search, $options: 'i' } }
         ]
       };
     }
 
     // Find suppliers who have payments
     const suppliers = await Supplier.find(query)
-      .select('name phone email totalOrdersPendingAmount')
+      .select('supplier_name supplier_Mobile supplier_email totalOrdersPendingAmount')
       .skip(skip)
       .limit(itemsPerPage)
       .sort({ totalOrdersPendingAmount: -1 });
@@ -1124,7 +1124,7 @@ const getSupplierPayments = async (req, res) => {
     const totalPaid = await SupplierPayment.aggregate([
       {
         $match: {
-          phoneNumber: supplier.phone,
+          phoneNumber: supplier.supplier_Mobile,
           ...dateFilter
         }
       },
@@ -1140,9 +1140,9 @@ const getSupplierPayments = async (req, res) => {
       success: true,
       data: {
         supplier: {
-          name: supplier.name,
-          phone: supplier.phone,
-          email: supplier.email,
+          name: supplier.supplier_name,
+          phone: supplier.supplier_Mobile,
+          email: supplier.supplier_email,
           totalOrdersPendingAmount: supplier.totalOrdersPendingAmount
         },
         payments,
