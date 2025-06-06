@@ -2471,16 +2471,22 @@ const getAllUsersFromPayments = async (req, res) => {
 const getUserPayments = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { page = 1, limit = 10, startDate, endDate } = req.query;
+    const { page = 1, limit = 10 } = req.query;
     const currentPage = Number(page);
     const itemsPerPage = Number(limit);
     const skip = (currentPage - 1) * itemsPerPage;
 
-    // Validate userId
+    if (!userId) {
+      return res.status(400).json({
+        message: "userId is required",
+        success: false,
+      });
+    }
+
     if (!mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({
+        message: "Invalid userId",
         success: false,
-        message: "Invalid user ID"
       });
     }
 
@@ -2488,79 +2494,71 @@ const getUserPayments = async (req, res) => {
     const user = await User.findById(userId);
     if (!user) {
       return res.status(404).json({
+        message: "User not found",
         success: false,
-        message: "User not found"
       });
     }
 
-    // Build date filter if provided
-    let dateFilter = {};
-    if (startDate || endDate) {
-      dateFilter.createdAt = {};
-      if (startDate) dateFilter.createdAt.$gte = new Date(startDate);
-      if (endDate) dateFilter.createdAt.$lte = new Date(endDate);
-    }
-
-    // Find all payments for the user
-    const payments = await Payment.find({
-      phoneNumber: user.phone,
-      ...dateFilter
-    })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(itemsPerPage);
-
-    // Get total count for pagination
-    const total = await Payment.countDocuments({
-      phoneNumber: user.phone,
-      ...dateFilter
+    // Get total count of payments
+    const totalPayments = await Payment.countDocuments({
+      phoneNumber: user.phone
     });
-    const totalPages = Math.ceil(total / itemsPerPage);
 
-    // Calculate total paid amount
-    const totalPaid = await Payment.aggregate([
-      {
-        $match: {
-          phoneNumber: user.phone,
-          ...dateFilter
-        }
-      },
-      {
-        $group: {
-          _id: null,
-          total: { $sum: "$paymentAmount" }
-        }
+    // Get paginated payments for the user
+    const payments = await Payment.find({
+      phoneNumber: user.phone
+    })
+    .sort({ date: -1 })
+    .skip(skip)
+    .limit(itemsPerPage);
+
+    // Calculate total pending amount
+    const totalPendingAmount = user.totalOrdersPendingAmount || 0;
+
+    // Format payment details with additional information
+    const formattedPayments = payments.map(payment => {
+      // Find the payment's position in the sorted array
+      const paymentIndex = payments.findIndex(p => p._id.toString() === payment._id.toString());
+      
+      // Calculate the balance after this payment
+      // For each payment, we need to add back all payments that came after it
+      let balanceAfterPayment = totalPendingAmount;
+      for (let i = 0; i < paymentIndex; i++) {
+        balanceAfterPayment += payments[i].paymentAmount;
       }
-    ]);
+
+      return {
+        date: payment.date,
+        paymentAmount: payment.paymentAmount,
+        paymentMode: payment.paymentMode,
+        balanceAfterPayment: balanceAfterPayment,
+        newOrderPendingAmount: balanceAfterPayment
+      };
+    });
 
     res.status(200).json({
-      success: true,
+      message: "User payments retrieved successfully",
       data: {
-        user: {
-          name: user.fullName,
-          phone: user.phone,
-          email: user.email,
-          customerType: user.customerType,
-          totalOrdersPendingAmount: user.totalOrdersPendingAmount
-        },
-        payments,
-        totalPaid: totalPaid[0]?.total || 0,
+        payments: formattedPayments,
+        totalPendingAmount,
+        totalPayments,
         pagination: {
-          total,
+          total: totalPayments,
           currentPage,
           itemsPerPage,
-          totalPages,
-          hasNextPage: currentPage < totalPages,
+          totalPages: Math.ceil(totalPayments / itemsPerPage),
+          hasNextPage: currentPage < Math.ceil(totalPayments / itemsPerPage),
           hasPreviousPage: currentPage > 1
         }
-      }
+      },
+      success: true,
     });
   } catch (error) {
-    console.error("Error in getUserPayments:", error);
+    console.error("Error fetching user payments:", error);
     res.status(500).json({
-      success: false,
       message: "Internal server error",
-      error: error.message
+      error: error.message,
+      success: false,
     });
   }
 };
