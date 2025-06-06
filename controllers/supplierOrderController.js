@@ -1027,6 +1027,155 @@ const deleteOrder = async (req, res) => {
   }
 };
 
+// Get all suppliers from payments
+const getAllSuppliersFromPayments = async (req, res) => {
+  try {
+    const { page = 1, limit = 10, search } = req.query;
+    const currentPage = Number(page);
+    const itemsPerPage = Number(limit);
+    const skip = (currentPage - 1) * itemsPerPage;
+
+    // Build query for suppliers who have payments
+    let query = {};
+    if (search) {
+      query = {
+        $or: [
+          { name: { $regex: search, $options: 'i' } },
+          { phone: { $regex: search, $options: 'i' } }
+        ]
+      };
+    }
+
+    // Find suppliers who have payments
+    const suppliers = await Supplier.find(query)
+      .select('name phone email totalOrdersPendingAmount')
+      .skip(skip)
+      .limit(itemsPerPage)
+      .sort({ totalOrdersPendingAmount: -1 });
+
+    // Get total count for pagination
+    const total = await Supplier.countDocuments(query);
+    const totalPages = Math.ceil(total / itemsPerPage);
+
+    res.status(200).json({
+      success: true,
+      data: suppliers,
+      pagination: {
+        total,
+        currentPage,
+        itemsPerPage,
+        totalPages,
+        hasNextPage: currentPage < totalPages,
+        hasPreviousPage: currentPage > 1
+      }
+    });
+  } catch (error) {
+    console.error("Error in getAllSuppliersFromPayments:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message
+    });
+  }
+};
+
+// Get all payments for a specific supplier
+const getSupplierPayments = async (req, res) => {
+  try {
+    const { supplierId } = req.params;
+    const { page = 1, limit = 10, startDate, endDate } = req.query;
+    const currentPage = Number(page);
+    const itemsPerPage = Number(limit);
+    const skip = (currentPage - 1) * itemsPerPage;
+
+    // Validate supplierId
+    if (!mongoose.Types.ObjectId.isValid(supplierId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid supplier ID"
+      });
+    }
+
+    // Check if supplier exists
+    const supplier = await Supplier.findById(supplierId);
+    if (!supplier) {
+      return res.status(404).json({
+        success: false,
+        message: "Supplier not found"
+      });
+    }
+
+    // Build date filter if provided
+    let dateFilter = {};
+    if (startDate || endDate) {
+      dateFilter.createdAt = {};
+      if (startDate) dateFilter.createdAt.$gte = new Date(startDate);
+      if (endDate) dateFilter.createdAt.$lte = new Date(endDate);
+    }
+
+    // Find all payments for the supplier
+    const payments = await SupplierPayment.find({
+      phoneNumber: supplier.phone,
+      ...dateFilter
+    })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(itemsPerPage);
+
+    // Get total count for pagination
+    const total = await SupplierPayment.countDocuments({
+      phoneNumber: supplier.phone,
+      ...dateFilter
+    });
+    const totalPages = Math.ceil(total / itemsPerPage);
+
+    // Calculate total paid amount
+    const totalPaid = await SupplierPayment.aggregate([
+      {
+        $match: {
+          phoneNumber: supplier.phone,
+          ...dateFilter
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: "$paymentAmount" }
+        }
+      }
+    ]);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        supplier: {
+          name: supplier.name,
+          phone: supplier.phone,
+          email: supplier.email,
+          totalOrdersPendingAmount: supplier.totalOrdersPendingAmount
+        },
+        payments,
+        totalPaid: totalPaid[0]?.total || 0,
+        pagination: {
+          total,
+          currentPage,
+          itemsPerPage,
+          totalPages,
+          hasNextPage: currentPage < totalPages,
+          hasPreviousPage: currentPage > 1
+        }
+      }
+    });
+  } catch (error) {
+    console.error("Error in getSupplierPayments:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message
+    });
+  }
+};
+
 module.exports = {
     createOrder,
     getAllOrders,
@@ -1044,5 +1193,7 @@ module.exports = {
     
     supplierOrderSummary,
     viewSupplierOrderSummaryDetails,
-    deleteOrder
+    deleteOrder,
+    getAllSuppliersFromPayments,
+    getSupplierPayments
 };

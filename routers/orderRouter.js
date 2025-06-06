@@ -1,6 +1,6 @@
 const express = require("express"); 
 const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrders,
-   addOrderPayment, getAllPayments, getParticularPayment, updateOrderPayment, deleteOrderPayment, getUserOrderIds, orderSummary, invoice, viewOrderSummaryDetails, paymentSlip, paymentHistory, getProductFromOrderHistory, userOrderSummary, getOrderById, getAllPendingPayments, deleteOrder, getAllPaymentSlips, getAllOrdersOverview } = require("../controllers/orderController");
+   addOrderPayment, getAllPayments, getParticularPayment, updateOrderPayment, deleteOrderPayment, getUserOrderIds, orderSummary, invoice, viewOrderSummaryDetails, paymentSlip, paymentHistory, getProductFromOrderHistory, userOrderSummary, getOrderById, getAllPendingPayments, deleteOrder, getAllPaymentSlips, getAllOrdersOverview, getAllUsersFromPayments, getUserPayments } = require("../controllers/orderController");
 const userOrderRouter = express.Router();
 const adminOrderRouter = express.Router();
  
@@ -29,5 +29,9 @@ adminOrderRouter.get("/getAllPayments", getAllPayments);
 adminOrderRouter.get("/getParticularPayment/:paymentId", getParticularPayment);
 adminOrderRouter.put("/updateOrderPayment/:paymentId", updateOrderPayment);
 adminOrderRouter.delete("/deleteOrderPayment/:paymentId", deleteOrderPayment);
- 
+
+// Payment routes
+userOrderRouter.get('/payments/users', getAllUsersFromPayments);
+userOrderRouter.get('/payments/user/:userId', getUserPayments);
+
 module.exports = {userOrderRouter,adminOrderRouter};

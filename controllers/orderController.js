@@ -669,14 +669,14 @@ const addOrder = async (req, res) => {
 const editOrder = async (req, res) => {
   try {
     const { orderId } = req.params; // Extract orderId from request parameters
-    let {  oldProducts,newProducts, deliveryDetails, status, paidAmount:pA,deliveryCharge,totalAmount} = req.body;
-    const paidAmount = Number(pA)
+    let { oldProducts, newProducts, deliveryDetails, status, paidAmount: pA, deliveryCharge, totalAmount } = req.body;
+    const paidAmount = Number(pA);
 
-    if(paidAmount<=0) return res.status(400).json({
+    if (paidAmount <= 0) return res.status(400).json({
       message: 'paidAmount is required and should be a positive number',
       success: false
-  })
- 
+    });
+
     // Validate MongoDB ObjectId for orderId
     if (!mongoose.Types.ObjectId.isValid(orderId)) {
       return res.status(400).json({
@@ -684,7 +684,7 @@ const editOrder = async (req, res) => {
         success: false,
       });
     }
- 
+
     // Find the order by ID
     const order = await Order.findById(orderId);
     if (!order) {
@@ -693,125 +693,133 @@ const editOrder = async (req, res) => {
         success: false,
       });
     }
- 
- 
-    
-      let calculateTotalAmount = 0;
-    let products=[]
-     if(oldProducts){
-      if(!Array.isArray(oldProducts) ){
+
+    // Find the user to update totalOrdersPendingAmount
+    const user = await User.findById(order.userId);
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    // Store the old pending amount to calculate the difference
+    const oldPendingAmount = order.pendingAmount;
+
+    let calculateTotalAmount = 0;
+    let products = [];
+    if (oldProducts) {
+      if (!Array.isArray(oldProducts)) {
         return res.status(400).json({
-          message: "oldProducts should be an array  ",
+          message: "oldProducts should be an array",
           success: false,
         });
       }
       for (const product of oldProducts) {
-        const { quantity,withoutTax,totalAmountWithTax,totalAmountWithOutTax } = product;
+        const { quantity, withoutTax, totalAmountWithTax, totalAmountWithOutTax } = product;
         const productFinalPrice = withoutTax
-        ? totalAmountWithOutTax  
-        : totalAmountWithTax ;
-      const productTotal = productFinalPrice * quantity;
-      calculateTotalAmount += productTotal;
-      products.push(product)
-       
-      }
-
-     }
-
-      if(newProducts){
-        if(!Array.isArray(newProducts) || newProducts.length === 0){
-          return res.status(400).json({
-            message: "newProducts should be an array and not empty",
-            success: false,
-          });
-        }
-
-        // check newProducts already exist in oldProducts
-        const existingProductIds = oldProducts?.map(product => product.productId.toString());
-        const newProductIds = newProducts?.map(product => product.productId.toString());
-        const duplicateProducts = newProductIds?.filter(productId => existingProductIds?.includes(productId));
-        if (duplicateProducts?.length > 0) {
-          return res.status(400).json({
-            message: `Products with IDs ${duplicateProducts.join(", ")} already exist in the order`,
-            success: false,
-          });
-        }
-    if (newProducts && Array.isArray(newProducts) && newProducts.length > 0 ) {
-    
-      for (const product of newProducts) {
-        const { productId, quantity,withoutTax } = product;
- 
-        // Validate MongoDB ObjectId for productId
-        if (!mongoose.Types.ObjectId.isValid(productId)) {
-          return res.status(400).json({
-            message: `Invalid productId: ${productId}`,
-            success: false,
-          });
-        }
- 
-        // Fetch product details from the database
-        const productDetails = await Product.findById(productId);
-        if (!productDetails) {
-          return res.status(404).json({
-            message: `Product with ID ${productId} not found`,
-            success: false,
-          });
-        }
-        const productFinalPrice = withoutTax
-        ? productDetails.totalAmountWithOutTax 
-        : productDetails.totalAmountWithTax ;
-      const productTotal = productFinalPrice * quantity;
-      calculateTotalAmount += productTotal;
-
-      let item = {
-        productId,
-        name: productDetails.name,
-        price: productDetails.price,
-        points: productDetails.points,
-        discount: productDetails.discount,
-        tax: productDetails.tax,
-        model: productDetails.model,
-        category: productDetails.category,
-        description: productDetails.description,
-        image: productDetails.image,
-        totalAmountWithTax: productDetails.totalAmountWithTax,
-        totalAmountWithOutTax: productDetails.totalAmountWithOutTax,
-        deliveryCharge: productDetails.deliveryCharge,
-        quantity,
-        withoutTax,
-      };
-      products.push(item)
+          ? totalAmountWithOutTax
+          : totalAmountWithTax;
+        const productTotal = productFinalPrice * quantity;
+        calculateTotalAmount += productTotal;
+        products.push(product);
       }
     }
 
+    if (newProducts) {
+      if (!Array.isArray(newProducts) || newProducts.length === 0) {
+        return res.status(400).json({
+          message: "newProducts should be an array and not empty",
+          success: false,
+        });
+      }
+
+      // check newProducts already exist in oldProducts
+      const existingProductIds = oldProducts?.map(product => product.productId.toString());
+      const newProductIds = newProducts?.map(product => product.productId.toString());
+      const duplicateProducts = newProductIds?.filter(productId => existingProductIds?.includes(productId));
+      if (duplicateProducts?.length > 0) {
+        return res.status(400).json({
+          message: `Products with IDs ${duplicateProducts.join(", ")} already exist in the order`,
+          success: false,
+        });
+      }
+
+      if (newProducts && Array.isArray(newProducts) && newProducts.length > 0) {
+        for (const product of newProducts) {
+          const { productId, quantity, withoutTax } = product;
+
+          // Validate MongoDB ObjectId for productId
+          if (!mongoose.Types.ObjectId.isValid(productId)) {
+            return res.status(400).json({
+              message: `Invalid productId: ${productId}`,
+              success: false,
+            });
+          }
+
+          // Fetch product details from the database
+          const productDetails = await Product.findById(productId);
+          if (!productDetails) {
+            return res.status(404).json({
+              message: `Product with ID ${productId} not found`,
+              success: false,
+            });
+          }
+          const productFinalPrice = withoutTax
+            ? productDetails.totalAmountWithOutTax
+            : productDetails.totalAmountWithTax;
+          const productTotal = productFinalPrice * quantity;
+          calculateTotalAmount += productTotal;
+
+          let item = {
+            productId,
+            name: productDetails.name,
+            price: productDetails.price,
+            points: productDetails.points,
+            discount: productDetails.discount,
+            tax: productDetails.tax,
+            model: productDetails.model,
+            category: productDetails.category,
+            description: productDetails.description,
+            image: productDetails.image,
+            totalAmountWithTax: productDetails.totalAmountWithTax,
+            totalAmountWithOutTax: productDetails.totalAmountWithOutTax,
+            deliveryCharge: productDetails.deliveryCharge,
+            quantity,
+            withoutTax,
+          };
+          products.push(item);
+        }
+      }
     }
 
-    if(products && products.length > 0){
-      order.totalAmount=deliveryCharge?calculateTotalAmount+deliveryCharge:calculateTotalAmount+order.deliveryCharge
-      order.totalProductsAmount=calculateTotalAmount
-      order.pendingAmount=order.totalAmount-order.paidAmount
-      order.products=products
+    if (products && products.length > 0) {
+      order.totalAmount = deliveryCharge ? calculateTotalAmount + deliveryCharge : calculateTotalAmount + order.deliveryCharge;
+      order.totalProductsAmount = calculateTotalAmount;
+      order.pendingAmount = order.totalAmount - order.paidAmount;
+      order.products = products;
     }
-     if(deliveryCharge){
-      if(deliveryCharge<0){
+
+    if (deliveryCharge) {
+      if (deliveryCharge < 0) {
         return res.status(400).json({
           message: 'deliveryCharge should be a positive number',
           success: false
-      })
+        });
       }
-      order.deliveryCharge=deliveryCharge
-      if(order.totalAmount-deliveryCharge!==order.totalProductsAmount){
-        order.totalAmount=order.totalProductsAmount+deliveryCharge
-      order.pendingAmount=order.totalAmount-order.paidAmount
+      order.deliveryCharge = deliveryCharge;
+      if (order.totalAmount - deliveryCharge !== order.totalProductsAmount) {
+        order.totalAmount = order.totalProductsAmount + deliveryCharge;
+        order.pendingAmount = order.totalAmount - order.paidAmount;
       }
-     }
+    }
 
-     if(totalAmount){
-      if(totalAmount<0){
+    if (totalAmount) {
+      if (totalAmount < 0) {
         return res.status(400).json({
           message: 'totalAmount should be a positive number',
           success: false
-      })
+        });
       }
       const expectedTotal = deliveryCharge
         ? Number((order.totalProductsAmount + deliveryCharge).toFixed(2))
@@ -822,7 +830,7 @@ const editOrder = async (req, res) => {
           success: false
         });
       }
-      
+
       const totalPaidBefore = paidAmount ? Number((order.paidAmount + paidAmount).toFixed(2)) : Number(order.paidAmount.toFixed(2));
       if (Number(totalPaidBefore.toFixed(2)) > Number(totalAmount.toFixed(2))) {
         return res.status(400).json({
@@ -831,44 +839,43 @@ const editOrder = async (req, res) => {
         });
       }
 
-      order.totalAmount=totalAmount
-      order.pendingAmount=order.totalAmount-order.paidAmount
-     }
-    
-    if(paidAmount){
-     const totalPaidBefore = order.payments.reduce((sum, pay) => sum + (pay.amount || 0), 0);
+      order.totalAmount = totalAmount;
+      order.pendingAmount = order.totalAmount - order.paidAmount;
+    }
 
-     // Compare only up to two decimals
-     const totalPaid = Number((totalPaidBefore + paidAmount).toFixed(2));
-     const totalAmount = Number(order.totalAmount.toFixed(2));
-     if(totalPaid > totalAmount){
-       return res.status(400).json({
-      message:'amount is greater than total amount',
-      success:false,
-       })
-     }
-      order.paidAmount =totalPaidBefore+ paidAmount;
+    if (paidAmount) {
+      const totalPaidBefore = order.payments.reduce((sum, pay) => sum + (pay.amount || 0), 0);
+
+      // Compare only up to two decimals
+      const totalPaid = Number((totalPaidBefore + paidAmount).toFixed(2));
+      const totalAmount = Number(order.totalAmount.toFixed(2));
+      if (totalPaid > totalAmount) {
+        return res.status(400).json({
+          message: 'amount is greater than total amount',
+          success: false,
+        });
+      }
+      order.paidAmount = totalPaidBefore + paidAmount;
       order.pendingAmount = order.totalAmount - order.paidAmount;
       order.payments.push({
-        amount:paidAmount
-      })
-      if(order.totalAmount===order.paidAmount){
-        order.status="Completed"
-          const refferalPoints= await ReferralPoints.findOne({});
-        
-          const reward = order.products.reduce(
-            (sum, product) => sum + (product.points || 0) * product.quantity,
-            0
-          );
-          const redeemAmount = (reward / 100) * refferalPoints.amount; 
-          const redemptionEntry = {
-            type: "Points Added",
-            status: "Accept",
-            points: reward,
-            amount: redeemAmount,
-            createdAt: new Date(),
-          };
-        
+        amount: paidAmount
+      });
+      if (order.totalAmount === order.paidAmount) {
+        order.status = "Completed";
+        const refferalPoints = await ReferralPoints.findOne({});
+
+        const reward = order.products.reduce(
+          (sum, product) => sum + (product.points || 0) * product.quantity,
+          0
+        );
+        const redeemAmount = (reward / 100) * refferalPoints.amount;
+        const redemptionEntry = {
+          type: "Points Added",
+          status: "Accept",
+          points: reward,
+          amount: redeemAmount,
+          createdAt: new Date(),
+        };
 
         const updatedRefferal = await Referral.findOneAndUpdate(
           { userId: order.userId },
@@ -879,23 +886,21 @@ const editOrder = async (req, res) => {
         );
       }
     }
-    
 
-    
     // Update delivery details if provided
-
     for (let key in deliveryDetails) {
-      if(key ==="phone"){
+      if (key === "phone") {
         const validPhone = /^\d{10}$/.test(deliveryDetails[key]);
-        if(!validPhone) return res.status(400).json({message: "Invalid phone number", success: false});
+        if (!validPhone) return res.status(400).json({ message: "Invalid phone number", success: false });
+      }
     }
-  }
     if (deliveryDetails) {
       order.deliveryDetails = {
         ...order.deliveryDetails,
         ...deliveryDetails,
       };
     }
+
     // Update status if provided
     if (status) {
       const validStatuses = ["Pending", "Completed", "Canceled"];
@@ -906,28 +911,27 @@ const editOrder = async (req, res) => {
         });
       }
       //if status is completed then set paidAmount=totalAmount
-      if(status==="Completed"){
-        if(order.pendingAmount>0){
+      if (status === "Completed") {
+        if (order.pendingAmount > 0) {
           return res.status(400).json({
             message: "Pending amount should be 0 to set status as completed",
             success: false,
           });
         }
-        const refferalPoints= await ReferralPoints.findOne({});
-        
-          const reward = order.products.reduce(
-            (sum, product) => sum + (product.points || 0) * product.quantity,
-            0
-          );
-          const redeemAmount = (reward / 100) * refferalPoints.amount; 
-          const redemptionEntry = {
-            type: "Points Added",
-            status: "Accept",
-            points: reward,
-            amount: redeemAmount,
-            createdAt: new Date(),
-          };
-        
+        const refferalPoints = await ReferralPoints.findOne({});
+
+        const reward = order.products.reduce(
+          (sum, product) => sum + (product.points || 0) * product.quantity,
+          0
+        );
+        const redeemAmount = (reward / 100) * refferalPoints.amount;
+        const redemptionEntry = {
+          type: "Points Added",
+          status: "Accept",
+          points: reward,
+          amount: redeemAmount,
+          createdAt: new Date(),
+        };
 
         const updatedRefferal = await Referral.findOneAndUpdate(
           { userId: order.userId },
@@ -936,18 +940,22 @@ const editOrder = async (req, res) => {
             $inc: { "earnings.totalPoints": reward }
           }
         );
-              console.log('updatedRefferal',updatedRefferal)
-        order.paidAmount=order.totalAmount
-        order.pendingAmount=0
+        console.log('updatedRefferal', updatedRefferal);
+        order.paidAmount = order.totalAmount;
+        order.pendingAmount = 0;
       }
       order.status = status;
     }
-     
-     
-    // Save the updated order
-   await order.save();
 
-   
+    // Save the updated order
+    await order.save();
+
+    // Update user's totalOrdersPendingAmount
+    const newPendingAmount = order.pendingAmount;
+    const pendingAmountDifference = newPendingAmount - oldPendingAmount;
+    user.totalOrdersPendingAmount = (user.totalOrdersPendingAmount || 0) + pendingAmountDifference;
+    await user.save();
+
     res.status(200).json({
       message: "Order updated successfully",
       order,
@@ -2415,6 +2423,156 @@ const getAllPayments = async (req, res) => {
   }
 };
 
+// Get all users from payments
+const getAllUsersFromPayments = async (req, res) => {
+  try {
+    const { page = 1, limit = 10, search } = req.query;
+    const currentPage = Number(page);
+    const itemsPerPage = Number(limit);
+    const skip = (currentPage - 1) * itemsPerPage;
+
+    // Build query for users who have payments
+    let query = {};
+    if (search) {
+      query = {
+        $or: [
+          { name: { $regex: search, $options: 'i' } },
+          { phone: { $regex: search, $options: 'i' } }
+        ]
+      };
+    }
+
+    // Find users who have payments
+    const users = await User.find(query)
+      .select('name phone email customerType totalOrdersPendingAmount')
+      .skip(skip)
+      .limit(itemsPerPage)
+      .sort({ totalOrdersPendingAmount: -1 });
+
+    // Get total count for pagination
+    const total = await User.countDocuments(query);
+    const totalPages = Math.ceil(total / itemsPerPage);
+
+    res.status(200).json({
+      success: true,
+      data: users,
+      pagination: {
+        total,
+        currentPage,
+        itemsPerPage,
+        totalPages,
+        hasNextPage: currentPage < totalPages,
+        hasPreviousPage: currentPage > 1
+      }
+    });
+  } catch (error) {
+    console.error("Error in getAllUsersFromPayments:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message
+    });
+  }
+};
+
+// Get all payments for a specific user
+const getUserPayments = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { page = 1, limit = 10, startDate, endDate } = req.query;
+    const currentPage = Number(page);
+    const itemsPerPage = Number(limit);
+    const skip = (currentPage - 1) * itemsPerPage;
+
+    // Validate userId
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID"
+      });
+    }
+
+    // Check if user exists
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found"
+      });
+    }
+
+    // Build date filter if provided
+    let dateFilter = {};
+    if (startDate || endDate) {
+      dateFilter.createdAt = {};
+      if (startDate) dateFilter.createdAt.$gte = new Date(startDate);
+      if (endDate) dateFilter.createdAt.$lte = new Date(endDate);
+    }
+
+    // Find all payments for the user
+    const payments = await Payment.find({
+      phoneNumber: user.phone,
+      ...dateFilter
+    })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(itemsPerPage);
+
+    // Get total count for pagination
+    const total = await Payment.countDocuments({
+      phoneNumber: user.phone,
+      ...dateFilter
+    });
+    const totalPages = Math.ceil(total / itemsPerPage);
+
+    // Calculate total paid amount
+    const totalPaid = await Payment.aggregate([
+      {
+        $match: {
+          phoneNumber: user.phone,
+          ...dateFilter
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: "$paymentAmount" }
+        }
+      }
+    ]);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        user: {
+          name: user.name,
+          phone: user.phone,
+          email: user.email,
+          customerType: user.customerType,
+          totalOrdersPendingAmount: user.totalOrdersPendingAmount
+        },
+        payments,
+        totalPaid: totalPaid[0]?.total || 0,
+        pagination: {
+          total,
+          currentPage,
+          itemsPerPage,
+          totalPages,
+          hasNextPage: currentPage < totalPages,
+          hasPreviousPage: currentPage > 1
+        }
+      }
+    });
+  } catch (error) {
+    console.error("Error in getUserPayments:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message
+    });
+  }
+};
+
 module.exports = {
   createOrder,
   orderHistory,
@@ -2443,4 +2601,6 @@ module.exports = {
   getAllPayments,
 
   getPaymentModes,
+  getAllUsersFromPayments,
+  getUserPayments
 };
