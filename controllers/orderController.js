@@ -2174,13 +2174,13 @@ const getParticularPayment = async (req, res) => {
     res.status(200).json({
       message: "Payment retrieved successfully",
       payment,
-      orderDetails: {
-        orderId: order.orderId,
-        totalAmount: order.totalAmount,
-        paidAmount: order.paidAmount,
-        pendingAmount: order.pendingAmount,
-        status: order.status
-      },
+      // orderDetails: {
+      //   orderId: order.orderId,
+      //   totalAmount: order.totalAmount,
+      //   paidAmount: order.paidAmount,
+      //   pendingAmount: order.pendingAmount,
+      //   status: order.status
+      // },
       success: true,
     });
   } catch (error) {
