@@ -31,7 +31,7 @@ adminOrderRouter.put("/updateOrderPayment/:paymentId", updateOrderPayment);
 adminOrderRouter.delete("/deleteOrderPayment/:paymentId", deleteOrderPayment);
 
 // Payment routes
-userOrderRouter.get('/payments/users', getAllUsersFromPayments);
-userOrderRouter.get('/payments/user/:userId', getUserPayments);
+adminOrderRouter.get('/payments/users', getAllUsersFromPayments);
+adminOrderRouter.get('/payments/user/:userId', getUserPayments);
 
 module.exports = {userOrderRouter,adminOrderRouter};
