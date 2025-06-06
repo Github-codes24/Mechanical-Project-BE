@@ -1,11 +1,6 @@
 const mongoose = require('mongoose');
 
 const supplierPaymentSchema = new mongoose.Schema({
-  orderId: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'SupplierOrder',
-    required: true
-  },
   supplierName: {
     type: String,
     required: true

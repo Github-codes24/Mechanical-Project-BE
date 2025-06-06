@@ -120,6 +120,11 @@ const createOrder = async (req, res) => {
         });
 
         await order.save();
+
+        // Update supplier's totalOrdersPendingAmount
+        supplier.totalOrdersPendingAmount = (supplier.totalOrdersPendingAmount || 0) + order.outstandingAmount;
+        await supplier.save();
+
         return res.status(201).json({ message: 'Supplier order created successfully', data: order, success: true });
 
     } catch (error) {
@@ -259,6 +264,10 @@ const updateOrderById = async (req, res) => {
         if (!order) {
             return res.status(404).json({ message: 'Order not found', success: false });
         }
+
+        // Store the old outstanding amount to calculate the difference
+        const oldOutstandingAmount = order.outstandingAmount;
+
         if (orderId) {
             // Check if the new orderId already exists for a different order
             const existingOrder = await SupplierOrder.findOne({ orderId, _id: { $ne: id } });
@@ -306,12 +315,10 @@ const updateOrderById = async (req, res) => {
         if (gstNumber) {
             order.gstNumber = gstNumber;
         }
-
-        // Calculate total amount and validate products
-        let calculatedTotalAmount = 0;
-        const validatedProducts = [];
-
         if (products && products.length > 0) {
+            let calculatedTotalAmount = 0;
+            const validatedProducts = [];
+
             for (const product of products) {
                 const { productName, quantity, amount, withoutTax, taxPercentage } = product;
 
@@ -336,42 +343,43 @@ const updateOrderById = async (req, res) => {
                     taxPercentage: taxPercentage || 0
                 });
             }
-        }
 
-        // Validate total amount
+            order.products = validatedProducts;
+            order.totalAmount = calculatedTotalAmount;
+            order.outstandingAmount = calculatedTotalAmount - (order.amountPaid || 0);
+        }
         if (totalAmount) {
             if (totalAmount < 0) {
                 return res.status(400).json({ message: 'Total amount cannot be negative', success: false });
             }
-            if (Math.abs(totalAmount - calculatedTotalAmount) > 0.01) { // Allow for small floating point differences
-                return res.status(400).json({ 
-                    message: `Total amount (${totalAmount}) does not match the sum of product amounts (${calculatedTotalAmount})`, 
-                    success: false 
-                });
-            }
             order.totalAmount = totalAmount;
+            order.outstandingAmount = totalAmount - (order.amountPaid || 0);
         }
-
         if (outstandingAmount) {
             if (outstandingAmount < 0) {
                 return res.status(400).json({ message: 'Outstanding amount cannot be negative', success: false });
             }
             order.outstandingAmount = outstandingAmount;
         }
-
         if (paymentInstallments && Array.isArray(paymentInstallments)) {
             order.paymentInstallments = paymentInstallments;
         }
 
-        if (validatedProducts.length > 0) {
-            order.products = validatedProducts;
+        await order.save();
+
+        // Find the supplier to update totalOrdersPendingAmount
+        const supplier = await Supplier.findById(order.supplierId);
+        if (supplier) {
+            // Calculate the difference in outstanding amount
+            const outstandingAmountDifference = order.outstandingAmount - oldOutstandingAmount;
+            supplier.totalOrdersPendingAmount = (supplier.totalOrdersPendingAmount || 0) + outstandingAmountDifference;
+            await supplier.save();
         }
 
-        await order.save();
-        return res.status(200).json({ message: 'Order updated successfully', data: order, success: true });
-
+        res.status(200).json({ message: 'Order updated successfully', data: order, success: true });
     } catch (error) {
-        return res.status(500).json({ error: error.message, success: false });
+        console.error('Error updating order:', error);
+        res.status(500).json({ message: 'Internal server error', error: error.message, success: false });
     }
 };
 
@@ -396,7 +404,6 @@ const deleteOrderById = async (req, res) => {
 const addSupplierOrderPayment = async (req, res) => {
   try {
     const {
-      orderId,
       supplierName,
       phoneNumber,
       address,
@@ -407,26 +414,18 @@ const addSupplierOrderPayment = async (req, res) => {
     } = req.body;
 
     // Validate required fields
-    if (!orderId || !supplierName || !phoneNumber || !paymentAmount || !paymentMode || !invoiceNumber) {
+    if (!supplierName || !phoneNumber || !paymentAmount || !paymentMode || !invoiceNumber) {
       return res.status(400).json({
-        message: "Missing required fields: orderId, supplierName, phoneNumber, paymentAmount, paymentMode, and invoiceNumber",
+        message: "Missing required fields: supplierName, phoneNumber, paymentAmount, paymentMode, and invoiceNumber",
         success: false,
       });
     }
 
-    // Validate MongoDB ObjectId for orderId
-    if (!mongoose.Types.ObjectId.isValid(orderId)) {
-      return res.status(400).json({
-        message: "Invalid orderId",
-        success: false,
-      });
-    }
-
-    // Find the order
-    const order = await SupplierOrder.findById(orderId);
-    if (!order) {
+    // Find the supplier
+    const supplier = await Supplier.findOne({ phone: phoneNumber });
+    if (!supplier) {
       return res.status(404).json({
-        message: "Order not found",
+        message: "Supplier not found",
         success: false,
       });
     }
@@ -439,17 +438,16 @@ const addSupplierOrderPayment = async (req, res) => {
       });
     }
 
-    // Check if payment amount exceeds outstanding amount
-    if (paymentAmount > order.outstandingAmount) {
+    // Check if payment amount exceeds total pending amount
+    if (paymentAmount > supplier.totalOrdersPendingAmount) {
       return res.status(400).json({
-        message: `Payment amount exceeds outstanding amount of ${order.outstandingAmount}`,
+        message: `Payment amount exceeds total pending amount of ${supplier.totalOrdersPendingAmount}`,
         success: false,
       });
     }
 
     // Create new payment
     const payment = new SupplierPayment({
-      orderId,
       supplierName,
       phoneNumber,
       address,
@@ -463,23 +461,14 @@ const addSupplierOrderPayment = async (req, res) => {
     // Save payment
     await payment.save();
 
-    // Update order totals
-    order.amountPaid = (order.amountPaid || 0) + paymentAmount;
-    order.outstandingAmount = order.totalAmount - order.amountPaid;
-    order.paymentInstallments.push({
-      amount: paymentAmount,
-      mode: paymentMode,
-      remark: remark || "",
-      date: new Date(),
-      paymentId: payment._id
-    });
-
-    await order.save();
+    // Update supplier's total pending amount
+    supplier.totalOrdersPendingAmount = (supplier.totalOrdersPendingAmount || 0) - paymentAmount;
+    await supplier.save();
 
     res.status(201).json({
       message: "Payment added successfully",
       payment,
-      order,
+      supplier,
       success: true,
     });
   } catch (error) {
@@ -638,10 +627,11 @@ const updatePayment = async (req, res) => {
       });
     }
 
-    const order = await SupplierOrder.findById(payment.orderId);
-    if (!order) {
+    // Find the supplier
+    const supplier = await Supplier.findOne({ phone: payment.phoneNumber });
+    if (!supplier) {
       return res.status(404).json({
-        message: "Associated order not found",
+        message: "Supplier not found",
         success: false,
       });
     }
@@ -658,14 +648,20 @@ const updatePayment = async (req, res) => {
       // Calculate the difference in payment amount
       const amountDifference = paymentAmount - payment.paymentAmount;
       
-      // Update order totals
-      order.amountPaid = (order.amountPaid || 0) + amountDifference;
-      order.outstandingAmount = order.totalAmount - order.amountPaid;
+      // Check if new total would exceed supplier's total pending amount
+      if (amountDifference > supplier.totalOrdersPendingAmount) {
+        return res.status(400).json({
+          message: `Payment amount difference exceeds supplier's total pending amount of ${supplier.totalOrdersPendingAmount}`,
+          success: false,
+        });
+      }
+
+      // Update supplier's total pending amount
+      supplier.totalOrdersPendingAmount = (supplier.totalOrdersPendingAmount || 0) - amountDifference;
+      await supplier.save();
       
       // Update payment amount
       payment.paymentAmount = paymentAmount;
-
-      await order.save();
     }
 
     // Update other payment fields
@@ -681,7 +677,7 @@ const updatePayment = async (req, res) => {
     res.status(200).json({
       message: "Payment updated successfully",
       payment,
-      order,
+      supplier,
       success: true,
     });
   } catch (error) {
@@ -714,30 +710,25 @@ const deletePayment = async (req, res) => {
       });
     }
 
-    const order = await SupplierOrder.findById(payment.orderId);
-    if (!order) {
+    // Find the supplier
+    const supplier = await Supplier.findOne({ phone: payment.phoneNumber });
+    if (!supplier) {
       return res.status(404).json({
-        message: "Associated order not found",
+        message: "Supplier not found",
         success: false,
       });
     }
 
-    // Update order totals
-    order.amountPaid = (order.amountPaid || 0) - payment.paymentAmount;
-    order.outstandingAmount = order.totalAmount - order.amountPaid;
-
-    // Remove payment reference from order's paymentInstallments
-    order.paymentInstallments = order.paymentInstallments.filter(
-      installment => installment.paymentId?.toString() !== paymentId
-    );
+    // Update supplier's total pending amount
+    supplier.totalOrdersPendingAmount = (supplier.totalOrdersPendingAmount || 0) + payment.paymentAmount;
+    await supplier.save();
 
     // Delete the payment
     await SupplierPayment.findByIdAndDelete(paymentId);
-    await order.save();
 
     res.status(200).json({
       message: "Payment deleted successfully",
-      order,
+      supplier,
       success: true,
     });
   } catch (error) {
