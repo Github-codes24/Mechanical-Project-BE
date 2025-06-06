@@ -794,7 +794,7 @@ const getSupplierOrderIds = async (req, res) => {
 // Get All Suppliers with Specific Fields
 const getAllSuppliersWithSpecificFields = async (req, res) => {
     try {
-        const suppliers = await Supplier.find({}, { _id: 1, supplier_name: 1, supplier_address: 1, supplier_Mobile: 1 });
+        const suppliers = await Supplier.find({}, { _id: 1, supplier_name: 1, supplier_address: 1, supplier_Mobile: 1, totalOrdersPendingAmount: 1 });
         return res.status(200).json({ success: true, message: "Suppliers list fetched successfully", data: suppliers });
     } catch (error) {
         res.status(500).json({ message: 'Server error', error: error.message, success: false });
