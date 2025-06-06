@@ -524,14 +524,14 @@ const addOrder = async (req, res) => {
       email: deliveryDetails?.email || userExists.email,
     };
 
-    // Calculate total amount and validate products
+    // Calculate total amount and prepare items array
     let calculateTotalAmount = 0;
     const items = [];
 
     for (const product of products) {
       const { productId, quantity, withoutTax } = product;
 
-      // Validate product ID
+      // Validate MongoDB ObjectId for productId
       if (!mongoose.Types.ObjectId.isValid(productId)) {
         return res.status(400).json({
           message: `Invalid productId: ${productId}`,
@@ -646,6 +646,10 @@ const addOrder = async (req, res) => {
 
     // Save the order
     const savedOrder = await newOrder.save();
+
+    // Update user's total pending amount
+    userExists.totalOrdersPendingAmount = (userExists.totalOrdersPendingAmount || 0) + roundedPendingAmount;
+    await userExists.save();
 
     res.status(201).json({
       message: "Order added successfully",
@@ -2057,7 +2061,6 @@ const getUserOrderIds = async (req, res) => {
 const addOrderPayment = async (req, res) => {
   try {
     const {
-      orderId,
       customerName,
       phoneNumber,
       address,
@@ -2067,26 +2070,9 @@ const addOrderPayment = async (req, res) => {
     } = req.body;
 
     // Validate required fields
-    if (!orderId || !customerName || !phoneNumber || !paymentAmount || !paymentMode) {
+    if (!customerName || !phoneNumber || !paymentAmount || !paymentMode) {
       return res.status(400).json({
-    message: "Missing required fields: orderId, customerName, phoneNumber, paymentAmount and paymentMode",
-    success: false,
-      });
-    }
-
-    // Validate MongoDB ObjectId for orderId
-    if (!mongoose.Types.ObjectId.isValid(orderId)) {
-      return res.status(400).json({
-        message: "Invalid orderId",
-        success: false,
-      });
-    }
-
-    // Find the order
-    const order = await Order.findById(orderId);
-    if (!order) {
-      return res.status(404).json({
-        message: "Order not found",
+        message: "Missing required fields: customerName, phoneNumber, paymentAmount and paymentMode",
         success: false,
       });
     }
@@ -2099,17 +2085,25 @@ const addOrderPayment = async (req, res) => {
       });
     }
 
-    // Check if payment amount exceeds pending amount
-    if (paymentAmount > order.pendingAmount) {
+    // Find the user by phone number
+    const user = await User.findOne({ phone: phoneNumber });
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found with the provided phone number",
+        success: false,
+      });
+    }
+
+    // Check if payment amount exceeds total pending amount
+    if (paymentAmount > user.totalOrdersPendingAmount) {
       return res.status(400).json({
-        message: `Payment amount exceeds pending amount of ${order.pendingAmount}`,
+        message: `Payment amount exceeds total pending amount of ${user.totalOrdersPendingAmount}`,
         success: false,
       });
     }
 
     // Create new payment
     const payment = new Payment({
-      orderId,
       customerName,
       phoneNumber,
       address,
@@ -2122,21 +2116,14 @@ const addOrderPayment = async (req, res) => {
     // Save payment
     await payment.save();
 
-    // Update order totals
-    order.paidAmount = (order.paidAmount || 0) + paymentAmount;
-    order.pendingAmount = order.totalAmount - order.paidAmount;
-
-    // Update order status if fully paid
-    if (order.pendingAmount === 0) {
-      order.status = "Completed";
-    }
-
-    await order.save();
+    // Update user's total pending amount
+    user.totalOrdersPendingAmount = user.totalOrdersPendingAmount - paymentAmount;
+    await user.save();
 
     res.status(201).json({
       message: "Payment added successfully",
       payment,
-      order,
+      user,
       success: true,
     });
   } catch (error) {
@@ -2228,10 +2215,11 @@ const updateOrderPayment = async (req, res) => {
       });
     }
 
-    const order = await Order.findById(payment.orderId);
-    if (!order) {
+    // Find the user by phone number
+    const user = await User.findOne({ phone: payment.phoneNumber });
+    if (!user) {
       return res.status(404).json({
-        message: "Associated order not found",
+        message: "User not found",
         success: false,
       });
     }
@@ -2248,21 +2236,12 @@ const updateOrderPayment = async (req, res) => {
       // Calculate the difference in payment amount
       const amountDifference = paymentAmount - payment.paymentAmount;
       
-      // Update order totals
-      order.paidAmount = (order.paidAmount || 0) + amountDifference;
-      order.pendingAmount = order.totalAmount - order.paidAmount;
+      // Update user's total pending amount
+      user.totalOrdersPendingAmount = user.totalOrdersPendingAmount + amountDifference;
+      await user.save();
       
       // Update payment amount
       payment.paymentAmount = paymentAmount;
-
-      // Update order status
-      if (order.pendingAmount === 0) {
-        order.status = "Completed";
-      } else {
-        order.status = "Pending";
-      }
-
-      await order.save();
     }
 
     // Update other payment fields
@@ -2277,7 +2256,7 @@ const updateOrderPayment = async (req, res) => {
     res.status(200).json({
       message: "Payment updated successfully",
       payment,
-      order,
+      user,
       success: true,
     });
   } catch (error) {
@@ -2310,30 +2289,25 @@ const deleteOrderPayment = async (req, res) => {
       });
     }
 
-    const order = await Order.findById(payment.orderId);
-    if (!order) {
+    // Find the user by phone number
+    const user = await User.findOne({ phone: payment.phoneNumber });
+    if (!user) {
       return res.status(404).json({
-        message: "Associated order not found",
+        message: "User not found",
         success: false,
       });
     }
 
-    // Update order totals
-    order.paidAmount = (order.paidAmount || 0) - payment.paymentAmount;
-    order.pendingAmount = order.totalAmount - order.paidAmount;
-
-    // Update order status
-    if (order.pendingAmount > 0) {
-      order.status = "Pending";
-    }
+    // Update user's total pending amount
+    user.totalOrdersPendingAmount = user.totalOrdersPendingAmount + payment.paymentAmount;
+    await user.save();
 
     // Delete the payment
     await Payment.findByIdAndDelete(paymentId);
-    await order.save();
 
     res.status(200).json({
       message: "Payment deleted successfully",
-      order,
+      user,
       success: true,
     });
   } catch (error) {
