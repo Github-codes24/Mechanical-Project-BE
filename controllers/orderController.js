@@ -2539,6 +2539,7 @@ const getUserPayments = async (req, res) => {
     res.status(200).json({
       message: "User payments retrieved successfully",
       data: {
+        userName: user.fullName,
         payments: formattedPayments,
         totalPendingAmount,
         totalPayments,

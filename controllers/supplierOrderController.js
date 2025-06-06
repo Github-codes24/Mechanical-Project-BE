@@ -1136,6 +1136,7 @@ const getSupplierPayments = async (req, res) => {
     res.status(200).json({
       message: "Supplier payments retrieved successfully",
       data: {
+        supplierName: supplier.supplier_name,
         payments: formattedPayments,
         totalPendingAmount,
         totalPayments,
