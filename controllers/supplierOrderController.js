@@ -1074,7 +1074,7 @@ const getAllSuppliersFromPayments = async (req, res) => {
 const getSupplierPayments = async (req, res) => {
   try {
     const { supplierId } = req.params;
-    const { page = 1, limit = 10, startDate, endDate } = req.query;
+    const { page = 1, limit = 10 } = req.query;
     const currentPage = Number(page);
     const itemsPerPage = Number(limit);
     const skip = (currentPage - 1) * itemsPerPage;
@@ -1096,73 +1096,66 @@ const getSupplierPayments = async (req, res) => {
       });
     }
 
-    // Build date filter if provided
-    let dateFilter = {};
-    if (startDate || endDate) {
-      dateFilter.createdAt = {};
-      if (startDate) dateFilter.createdAt.$gte = new Date(startDate);
-      if (endDate) dateFilter.createdAt.$lte = new Date(endDate);
-    }
-
-    // Find all payments for the supplier
-    const payments = await SupplierPayment.find({
-      phoneNumber: supplier.phone,
-      ...dateFilter
-    })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(itemsPerPage);
-
-    // Get total count for pagination
-    const total = await SupplierPayment.countDocuments({
-      phoneNumber: supplier.phone,
-      ...dateFilter
+    // Get total count of payments
+    const totalPayments = await SupplierPayment.countDocuments({
+      phoneNumber: supplier.supplier_Mobile
     });
-    const totalPages = Math.ceil(total / itemsPerPage);
 
-    // Calculate total paid amount
-    const totalPaid = await SupplierPayment.aggregate([
-      {
-        $match: {
-          phoneNumber: supplier.supplier_Mobile,
-          ...dateFilter
-        }
-      },
-      {
-        $group: {
-          _id: null,
-          total: { $sum: "$paymentAmount" }
-        }
+    // Get paginated payments for the supplier
+    const payments = await SupplierPayment.find({
+      phoneNumber: supplier.supplier_Mobile
+    })
+    .sort({ date: -1 })
+    .skip(skip)
+    .limit(itemsPerPage);
+
+    // Calculate total pending amount
+    const totalPendingAmount = supplier.totalOrdersPendingAmount || 0;
+
+    // Format payment details with additional information
+    const formattedPayments = payments.map(payment => {
+      // Find the payment's position in the sorted array
+      const paymentIndex = payments.findIndex(p => p._id.toString() === payment._id.toString());
+      
+      // Calculate the balance after this payment
+      // For each payment, we need to add back all payments that came after it
+      let balanceAfterPayment = totalPendingAmount;
+      for (let i = 0; i < paymentIndex; i++) {
+        balanceAfterPayment += payments[i].paymentAmount;
       }
-    ]);
+
+      return {
+        date: payment.date,
+        paymentAmount: payment.paymentAmount,
+        paymentMode: payment.paymentMode,
+        balanceAfterPayment: balanceAfterPayment,
+        newOrderPendingAmount: balanceAfterPayment
+      };
+    });
 
     res.status(200).json({
-      success: true,
+      message: "Supplier payments retrieved successfully",
       data: {
-        supplier: {
-          name: supplier.supplier_name,
-          phone: supplier.supplier_Mobile,
-          email: supplier.supplier_email,
-          totalOrdersPendingAmount: supplier.totalOrdersPendingAmount
-        },
-        payments,
-        totalPaid: totalPaid[0]?.total || 0,
+        payments: formattedPayments,
+        totalPendingAmount,
+        totalPayments,
         pagination: {
-          total,
+          total: totalPayments,
           currentPage,
           itemsPerPage,
-          totalPages,
-          hasNextPage: currentPage < totalPages,
+          totalPages: Math.ceil(totalPayments / itemsPerPage),
+          hasNextPage: currentPage < Math.ceil(totalPayments / itemsPerPage),
           hasPreviousPage: currentPage > 1
         }
-      }
+      },
+      success: true,
     });
   } catch (error) {
-    console.error("Error in getSupplierPayments:", error);
+    console.error("Error fetching supplier payments:", error);
     res.status(500).json({
-      success: false,
       message: "Internal server error",
-      error: error.message
+      error: error.message,
+      success: false,
     });
   }
 };
