@@ -236,7 +236,7 @@ exports.getUserById = async (req, res) => {
 
 exports.getAllUsersWithSpecificFields = async (req, res) => {
   try {
-      const users = await User.find({ isBlock: false }, { _id: 1, fullName: 1, address: 1, phone: 1 });
+      const users = await User.find({ isBlock: false }, { _id: 1, fullName: 1, address: 1, phone: 1, totalOrdersPendingAmount });
       return res.status(200).json({ success: true, message: "Users list fetched successfully", data: users });
     
   } catch (error) {
