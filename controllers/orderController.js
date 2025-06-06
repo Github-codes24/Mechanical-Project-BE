@@ -2368,30 +2368,22 @@ const getAllPayments = async (req, res) => {
     // Get total count
     const totalPayments = await Payment.countDocuments(query);
 
-    // Get paginated payments with order details
+    // Get paginated payments
     const payments = await Payment.find(query)
       .sort({ date: -1 })
       .skip(skip)
-      .limit(limit)
-      .populate('orderId', 'orderId totalAmount paidAmount pendingAmount status');
+      .limit(limit);
 
     // Format response
     const formattedPayments = payments.map(payment => ({
       paymentId: payment._id,
-      orderId: payment.orderId.orderId,
       customerName: payment.customerName,
       phoneNumber: payment.phoneNumber,
       address: payment.address,
       paymentAmount: payment.paymentAmount,
       paymentMode: payment.paymentMode,
       remark: payment.remark || "",
-      date: payment.date,
-      orderDetails: {
-        totalAmount: payment.orderId.totalAmount,
-        paidAmount: payment.orderId.paidAmount,
-        pendingAmount: payment.orderId.pendingAmount,
-        status: payment.orderId.status
-      }
+      date: payment.date
     }));
 
     res.status(200).json({
