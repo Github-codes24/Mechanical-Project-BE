@@ -1,4 +1,6 @@
 const Supplier = require('../models/supplierModel');
+const SupplierOrder = require('../models/supplierOrderModel');
+const SupplierPayment = require('../models/supplierPaymentModel');
 
 // Create a new supplier
 const createSupplier = async (req, res) => {
@@ -140,9 +142,25 @@ const deleteSupplier = async (req, res) => {
             });
         }
 
+        // Delete all orders associated with this supplier
+        const deletedOrders = await SupplierOrder.deleteMany({ supplierId: id });
+
+        // Delete all payments associated with this supplier
+        const deletedPayments = await SupplierPayment.deleteMany({ 
+            phoneNumber: existingSupplier.supplier_Mobile 
+        });
+
         // Delete the supplier
         await Supplier.findByIdAndDelete(id);
-        res.status(200).json({ success: true, message: 'Supplier deleted successfully' });
+
+        res.status(200).json({ 
+            success: true, 
+            message: 'Supplier and associated data deleted successfully',
+            data: {
+                deletedOrdersCount: deletedOrders.deletedCount,
+                deletedPaymentsCount: deletedPayments.deletedCount
+            }
+        });
     } catch (error) {
         res.status(500).json({ success: false, message: 'Error deleting supplier', error: error.message });
     }

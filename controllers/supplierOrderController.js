@@ -390,13 +390,49 @@ const deleteOrderById = async (req, res) => {
         if (!mongoose.Types.ObjectId.isValid(id)) {
             return res.status(400).json({ message: 'Invalid order ID', success: false });
         }
-        const order = await SupplierOrder.findByIdAndDelete(id);
+
+        // Find the order first to get supplier details
+        const order = await SupplierOrder.findById(id);
         if (!order) {
             return res.status(404).json({ message: 'Order not found', success: false });
         }
-        return res.status(200).json({ message: 'Order deleted successfully', success: true });
+
+        // Find the supplier
+        const supplier = await Supplier.findById(order.supplierId);
+        if (supplier) {
+            // Update supplier's total pending amount
+            supplier.totalOrdersPendingAmount = Math.max(0, (supplier.totalOrdersPendingAmount || 0) - order.outstandingAmount);
+            await supplier.save();
+        }
+
+        // Delete all payments associated with this order's invoice number
+        const deletedPayments = await SupplierPayment.deleteMany({ 
+            invoiceNumber: order.invoiceNumber,
+            phoneNumber: order.supplierMobile 
+        });
+
+        // Delete the order
+        await SupplierOrder.findByIdAndDelete(id);
+
+        return res.status(200).json({ 
+            message: 'Order and associated payments deleted successfully', 
+            success: true,
+            data: {
+                supplier: supplier ? {
+                    name: supplier.supplier_name,
+                    phone: supplier.supplier_Mobile,
+                    totalOrdersPendingAmount: supplier.totalOrdersPendingAmount
+                } : null,
+                deletedPaymentsCount: deletedPayments.deletedCount
+            }
+        });
     } catch (error) {
-       return res.status(500).json({ error: error.message, success: false });
+        console.error('Error deleting order:', error);
+        return res.status(500).json({ 
+            message: 'Internal server error', 
+            error: error.message, 
+            success: false 
+        });
     }
 };
 
@@ -685,53 +721,57 @@ const updatePayment = async (req, res) => {
 
 // Delete Payment
 const deletePayment = async (req, res) => {
-  try {
-    const { paymentId } = req.params;
+    try {
+        const { paymentId } = req.params;
 
-    if (!mongoose.Types.ObjectId.isValid(paymentId)) {
-      return res.status(400).json({
-        message: "Invalid paymentId",
-        success: false,
-      });
+        if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+            return res.status(400).json({
+                message: "Invalid paymentId",
+                success: false,
+            });
+        }
+
+        const payment = await SupplierPayment.findById(paymentId);
+        if (!payment) {
+            return res.status(404).json({
+                message: "Payment not found",
+                success: false,
+            });
+        }
+
+        // Find the supplier
+        const supplier = await Supplier.findOne({ supplier_Mobile: payment.phoneNumber });
+        if (!supplier) {
+            return res.status(404).json({
+                message: "Supplier not found",
+                success: false,
+            });
+        }
+
+        // Update supplier's total pending amount
+        supplier.totalOrdersPendingAmount = (supplier.totalOrdersPendingAmount || 0) + payment.paymentAmount;
+        await supplier.save();
+
+        // Delete the payment
+        await SupplierPayment.findByIdAndDelete(paymentId);
+
+        res.status(200).json({
+            message: "Payment deleted successfully",
+            supplier: {
+                name: supplier.supplier_name,
+                phone: supplier.supplier_Mobile,
+                totalOrdersPendingAmount: supplier.totalOrdersPendingAmount
+            },
+            success: true,
+        });
+    } catch (error) {
+        console.error("Error deleting payment:", error);
+        res.status(500).json({
+            message: "Internal server error",
+            error: error.message,
+            success: false,
+        });
     }
-
-    const payment = await SupplierPayment.findById(paymentId);
-    if (!payment) {
-      return res.status(404).json({
-        message: "Payment not found",
-        success: false,
-      });
-    }
-
-    // Find the supplier
-    const supplier = await Supplier.findOne({ supplier_Mobile: payment.phoneNumber });
-    if (!supplier) {
-      return res.status(404).json({
-        message: "Supplier not found",
-        success: false,
-      });
-    }
-
-    // Update supplier's total pending amount
-    supplier.totalOrdersPendingAmount = (supplier.totalOrdersPendingAmount || 0) + payment.paymentAmount;
-    await supplier.save();
-
-    // Delete the payment
-    await SupplierPayment.findByIdAndDelete(paymentId);
-
-    res.status(200).json({
-      message: "Payment deleted successfully",
-      supplier,
-      success: true,
-    });
-  } catch (error) {
-    console.error("Error deleting payment:", error);
-    res.status(500).json({
-      message: "Internal server error",
-      error: error.message,
-      success: false,
-    });
-  }
 };
 
 // Get Supplier Order IDs

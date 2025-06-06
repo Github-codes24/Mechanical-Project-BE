@@ -1372,14 +1372,14 @@ const viewOrderSummaryDetails = async (req, res) => {
 // delete order by id
 const deleteOrder = async (req, res) => {
   try {
-    const { orderId } = req.params; // Extract orderId from request parameters
-    // Validate MongoDB ObjectId for orderId
-  if(!orderId){
-    return res.status(400).json({
+    const { orderId } = req.params;
+    
+    if(!orderId){
+      return res.status(400).json({
         message: "OrderId is required",
         success: false,
       });
-  }
+    }
 
     if (!mongoose.Types.ObjectId.isValid(orderId)) {
       return res.status(400).json({
@@ -1388,19 +1388,33 @@ const deleteOrder = async (req, res) => {
       });
     }
 
- 
-    // Delete the order from the database
-    const deletedOrder = await Order.findByIdAndDelete(orderId);
-
-    if (!deletedOrder) {
+    // Find the order first to get user details
+    const order = await Order.findById(orderId);
+    if (!order) {
       return res.status(404).json({
         message: "Order not found",
         success: false,
       });
     }
- 
+
+    // Find the user
+    const user = await User.findById(order.userId);
+    if (user) {
+      // Update user's total pending amount
+      user.totalOrdersPendingAmount = Math.max(0, (user.totalOrdersPendingAmount || 0) - order.outstandingAmount);
+      await user.save();
+    }
+
+    // Delete all payments associated with this order
+    const deletedPayments = await Payment.deleteMany({ 
+      orderId: orderId 
+    });
+
+    // Delete the order
+    await Order.findByIdAndDelete(orderId);
+
     return res.status(200).json({
-      message: "Order deleted successfully",
+      message: "Order and associated payments deleted successfully",
       success: true,
     });
   } catch (error) {
