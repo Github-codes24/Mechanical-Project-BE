@@ -3,7 +3,7 @@ const Supplier = require('../models/supplierModel');
 // Create a new supplier
 const createSupplier = async (req, res) => {
     try {
-        const { supplier_name, supplier_Mobile, supplier_email, supplier_address,gstNumber } = req.body;
+        const { supplier_name, supplier_Mobile, supplier_email, supplier_address, gstNumber } = req.body;
 
         // Validate the request body
         if (!supplier_name || !supplier_Mobile || !supplier_address ) {
@@ -33,7 +33,8 @@ const createSupplier = async (req, res) => {
             supplier_Mobile,
             supplier_email,
             supplier_address,
-            gstNumber
+            gstNumber,
+            totalOrdersPendingAmount: 0
         });
 
         await newSupplier.save();
@@ -90,7 +91,7 @@ const getSupplierById = async (req, res) => {
 const updateSupplier = async (req, res) => {
     try {
         const { id } = req.params;
-        const { supplier_name, supplier_Mobile, supplier_email, supplier_address, gstNumber} = req.body;
+        const { supplier_name, supplier_Mobile, supplier_email, supplier_address, gstNumber } = req.body;
 
         // Validate the mobile number format
         if (supplier_Mobile && !/^[0-9]{10}$/.test(supplier_Mobile)) {
@@ -105,7 +106,6 @@ const updateSupplier = async (req, res) => {
         if (!existingSupplier) {
             return res.status(404).json({ success: false, message: 'Supplier not found' });
         }
-
 
         // Update the supplier
         existingSupplier.supplier_name = supplier_name || existingSupplier.supplier_name;
@@ -130,6 +130,14 @@ const deleteSupplier = async (req, res) => {
         const existingSupplier = await Supplier.findById(id);
         if (!existingSupplier) {
             return res.status(404).json({ success: false, message: 'Supplier not found' });
+        }
+
+        // Check if supplier has any pending amount
+        if (existingSupplier.totalOrdersPendingAmount > 0) {
+            return res.status(400).json({ 
+                success: false, 
+                message: 'Cannot delete supplier with pending amount. Please clear all pending amounts first.' 
+            });
         }
 
         // Delete the supplier
