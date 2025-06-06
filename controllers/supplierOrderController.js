@@ -498,17 +498,15 @@ const getAllSupplierPayments = async (req, res) => {
     // Get total count
     const totalPayments = await SupplierPayment.countDocuments(query);
 
-    // Get paginated payments with order details
+    // Get paginated payments
     const payments = await SupplierPayment.find(query)
       .sort({ date: -1 })
       .skip(skip)
-      .limit(limit)
-      .populate('orderId', 'invoiceNumber totalAmount amountPaid outstandingAmount');
+      .limit(limit);
 
     // Format response
     const formattedPayments = payments.map(payment => ({
       paymentId: payment._id,
-      orderId: payment.orderId._id,
       invoiceNumber: payment.invoiceNumber,
       supplierName: payment.supplierName,
       phoneNumber: payment.phoneNumber,
@@ -516,12 +514,7 @@ const getAllSupplierPayments = async (req, res) => {
       paymentAmount: payment.paymentAmount,
       paymentMode: payment.paymentMode,
       remark: payment.remark,
-      date: payment.date,
-      orderDetails: {
-        totalAmount: payment.orderId.totalAmount,
-        amountPaid: payment.orderId.amountPaid,
-        outstandingAmount: payment.orderId.outstandingAmount
-      }
+      date: payment.date
     }));
 
     res.status(200).json({
@@ -547,7 +540,6 @@ const getAllSupplierPayments = async (req, res) => {
   }
 };
 
-
 // Get Particular Payment
 const getParticularPayment = async (req, res) => {
   try {
@@ -568,10 +560,11 @@ const getParticularPayment = async (req, res) => {
       });
     }
 
-    const order = await SupplierOrder.findById(payment.orderId);
-    if (!order) {
+    // Find the supplier
+    const supplier = await Supplier.findOne({ supplier_Mobile: payment.phoneNumber });
+    if (!supplier) {
       return res.status(404).json({
-        message: "Associated order not found",
+        message: "Supplier not found",
         success: false,
       });
     }
@@ -579,12 +572,12 @@ const getParticularPayment = async (req, res) => {
     res.status(200).json({
       message: "Payment retrieved successfully",
       payment,
-      orderDetails: {
-        orderId: order.orderId,
-        invoiceNumber: payment.orderId.invoiceNumber,
-        totalAmount: payment.orderId.totalAmount,
-        amountPaid: payment.orderId.amountPaid,
-        outstandingAmount: payment.orderId.outstandingAmount
+      supplier: {
+        name: supplier.supplier_name,
+        phone: supplier.supplier_Mobile,
+        email: supplier.supplier_email,
+        address: supplier.supplier_address,
+        totalOrdersPendingAmount: supplier.totalOrdersPendingAmount
       },
       success: true,
     });
@@ -628,7 +621,7 @@ const updatePayment = async (req, res) => {
     }
 
     // Find the supplier
-    const supplier = await Supplier.findOne({ phone: payment.phoneNumber });
+    const supplier = await Supplier.findOne({ supplier_Mobile: payment.phoneNumber });
     if (!supplier) {
       return res.status(404).json({
         message: "Supplier not found",
@@ -711,7 +704,7 @@ const deletePayment = async (req, res) => {
     }
 
     // Find the supplier
-    const supplier = await Supplier.findOne({ phone: payment.phoneNumber });
+    const supplier = await Supplier.findOne({ supplier_Mobile: payment.phoneNumber });
     if (!supplier) {
       return res.status(404).json({
         message: "Supplier not found",
