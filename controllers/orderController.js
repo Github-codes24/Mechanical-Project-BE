@@ -2444,7 +2444,7 @@ const getAllUsersFromPayments = async (req, res) => {
 
     // Find users who have payments
     const users = await User.find(query)
-      .select('name phone email customerType totalOrdersPendingAmount')
+      .select('fullName phone email customerType totalOrdersPendingAmount')
       .skip(skip)
       .limit(itemsPerPage)
       .sort({ totalOrdersPendingAmount: -1 });
