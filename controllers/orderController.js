@@ -592,17 +592,6 @@ const addOrder = async (req, res) => {
       });
     }
 
-    // Validate total amount
-    const expectedTotal = Number((calculateTotalAmount + (deliveryCharge || 0)).toFixed(2));
-    const providedTotal = Number(Number(totalAmount).toFixed(2));
-    
-    if (expectedTotal !== providedTotal) {
-      return res.status(400).json({
-        message: `Total amount does not match the sum of product amounts and delivery charge. It should be equal to ${expectedTotal}`,
-        success: false,
-      });
-    }
-
     // Validate paid amount
     if (paidAmount > totalAmount) {
       return res.status(400).json({
@@ -616,7 +605,6 @@ const addOrder = async (req, res) => {
     const status = totalAmount === paidAmount ? "Completed" : "Pending";
 
     // Create new order with rounded amounts
-    const roundedTotalProductsAmount = Number(calculateTotalAmount.toFixed(2));
     const roundedTotalAmount = Number(totalAmount.toFixed(2));
     const roundedPaidAmount = Number(paidAmount.toFixed(2));
     const roundedPendingAmount = Number((totalAmount - paidAmount).toFixed(2));
@@ -628,7 +616,6 @@ const addOrder = async (req, res) => {
       products: items,
       deliveryDetails: finalDeliveryDetails,
       status,
-      totalProductsAmount: roundedTotalProductsAmount,
       totalAmount: roundedTotalAmount,
       paidAmount: roundedPaidAmount,
       pendingAmount: roundedPendingAmount,

@@ -73,12 +73,6 @@ const createOrder = async (req, res) => {
             if (totalAmount < 0) {
                 return res.status(400).json({ message: 'Total amount cannot be negative', success: false });
             }
-            if (Math.abs(totalAmount - calculatedTotalAmount) > 0.01) { // Allow for small floating point differences
-                return res.status(400).json({ 
-                    message: `Total amount (${totalAmount}) does not match the sum of product amounts (${calculatedTotalAmount})`, 
-                    success: false 
-                });
-            }
         }
 
         let paymentInstallments = [];
@@ -113,7 +107,7 @@ const createOrder = async (req, res) => {
             supplierAddress,
             gstNumber,
             products: validatedProducts,
-            totalAmount: calculatedTotalAmount,
+            totalAmount,
             amountPaid,
             paymentInstallments,
             outstandingAmount
