@@ -43,7 +43,7 @@ const createOrder = async (req, res) => {
 
         if (products && products.length > 0) {
             for (const product of products) {
-                const { productName, quantity, amount, withoutTax, taxPercentage } = product;
+                const { productName, quantity, price, amount, withoutTax, taxPercentage } = product;
 
                 if (!productName || !quantity || !amount) {
                     return res.status(400).json({ message: 'Product name, quantity, and amount are required', success: false });
