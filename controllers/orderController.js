@@ -734,7 +734,7 @@ const editOrder = async (req, res) => {
 
       if (newProducts && Array.isArray(newProducts) && newProducts.length > 0) {
         for (const product of newProducts) {
-          const { productId, quantity, withoutTax } = product;
+          const { productId, quantity, amount, withoutTax } = product;
 
           // Validate MongoDB ObjectId for productId
           if (!mongoose.Types.ObjectId.isValid(productId)) {
@@ -761,7 +761,7 @@ const editOrder = async (req, res) => {
           let item = {
             productId,
             name: productDetails.name,
-            price: productDetails.price,
+            price: amount,
             points: productDetails.points,
             discount: productDetails.discount,
             tax: productDetails.tax,
@@ -811,20 +811,20 @@ const editOrder = async (req, res) => {
       const expectedTotal = deliveryCharge
         ? Number((order.totalProductsAmount + deliveryCharge).toFixed(2))
         : Number((order.totalProductsAmount + order.deliveryCharge).toFixed(2));
-      if (Number(totalAmount.toFixed(2)) !== expectedTotal) {
-        return res.status(400).json({
-          message: `totalAmount should be equal to totalProductsAmount+deliveryCharge it should be equal to ${expectedTotal}`,
-          success: false
-        });
-      }
+      // if (Number(totalAmount.toFixed(2)) !== expectedTotal) {
+      //   return res.status(400).json({
+      //     message: `totalAmount should be equal to totalProductsAmount+deliveryCharge it should be equal to ${expectedTotal}`,
+      //     success: false
+      //   });
+      // }
 
       const totalPaidBefore = paidAmount ? Number((order.paidAmount + paidAmount).toFixed(2)) : Number(order.paidAmount.toFixed(2));
-      if (Number(totalPaidBefore.toFixed(2)) > Number(totalAmount.toFixed(2))) {
-        return res.status(400).json({
-          message: 'amount is greater than total amount',
-          success: false,
-        });
-      }
+      // if (Number(totalPaidBefore.toFixed(2)) > Number(totalAmount.toFixed(2))) {
+      //   return res.status(400).json({
+      //     message: 'amount is greater than total amount',
+      //     success: false,
+      //   });
+      // }
 
       order.totalAmount = totalAmount;
       order.pendingAmount = order.totalAmount - order.paidAmount;
