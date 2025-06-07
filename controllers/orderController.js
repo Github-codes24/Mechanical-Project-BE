@@ -529,7 +529,7 @@ const addOrder = async (req, res) => {
     const items = [];
 
     for (const product of products) {
-      const { productId, quantity, withoutTax, price } = product;
+      const { productId, quantity, withoutTax, amount } = product;
 
       // Validate MongoDB ObjectId for productId
       if (!mongoose.Types.ObjectId.isValid(productId)) {
@@ -575,7 +575,7 @@ const addOrder = async (req, res) => {
       items.push({
         productId,
         name: productDetails.name,
-        price,
+        amount,
         quantity,
         total: productTotal,
         points: productDetails.points,
