@@ -30,7 +30,7 @@ const orderSchema = new mongoose.Schema(
             required: true,
             trim: true,
           },
-          price: {
+          amount: {
             type: Number,
             required: true,
             min: 0,
