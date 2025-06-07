@@ -703,7 +703,7 @@ const editOrder = async (req, res) => {
         });
       }
       for (const product of oldProducts) {
-        const { quantity, withoutTax, totalAmountWithTax, totalAmountWithOutTax } = product;
+        const { quantity, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax } = product;
         const productFinalPrice = withoutTax
           ? totalAmountWithOutTax
           : totalAmountWithTax;
