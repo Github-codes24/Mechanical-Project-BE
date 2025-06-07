@@ -761,7 +761,7 @@ const editOrder = async (req, res) => {
           let item = {
             productId,
             name: productDetails.name,
-            price: amount,
+            amount: amount,
             points: productDetails.points,
             discount: productDetails.discount,
             tax: productDetails.tax,
