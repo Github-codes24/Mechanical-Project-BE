@@ -56,6 +56,10 @@ const OrderSchema = new Schema(
           required: true,
           min: 0,
         },
+        withoutTax: {
+          type: Boolean,
+          default: false,
+        },
         taxPercentage: {
           type: Number,
           default: 0,
