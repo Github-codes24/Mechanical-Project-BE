@@ -18,9 +18,13 @@ const supplierPaymentSchema = new mongoose.Schema({
     required: true,
     min: 0
   },
+  ordersPendingAmount: {
+    type: Number,
+    min: 0,
+    default: 0
+  },
   paymentMode: {
     type: String,
-    required: true,
     enum: ['Cash', 'Online']
   },
   remark: {
@@ -29,7 +33,6 @@ const supplierPaymentSchema = new mongoose.Schema({
   },
   invoiceNumber: {
     type: String,
-    required: true
   },
   date: {
     type: Date,
