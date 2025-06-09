@@ -343,7 +343,7 @@ const updateOrderById = async (req, res) => {
             for (const product of products) {
                 const { productName, quantity, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, taxPercentage } = product;
 
-                if (!productName || !quantity || !amount) {
+                if (!productName || !quantity || !amount || !totalAmountWithTax || !totalAmountWithOutTax) {
                     return res.status(400).json({ message: 'Product name, quantity, totalAmountWithTax, totalAmountWithOutTax, and amount are required', success: false });
                 }
                 if (quantity <= 0) {
