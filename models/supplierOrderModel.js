@@ -60,6 +60,16 @@ const OrderSchema = new Schema(
           type: Boolean,
           default: false,
         },
+        totalAmountWithTax: {
+          type: Number,
+          required: true,
+          min: 0,
+        },
+        totalAmountWithOutTax: {
+          type: Number,
+          required: true,
+          min: 0,
+        },
         taxPercentage: {
           type: Number,
           default: 0,

@@ -43,10 +43,10 @@ const createOrder = async (req, res) => {
 
         if (products && products.length > 0) {
             for (const product of products) {
-                const { productName, quantity, price, amount, withoutTax, taxPercentage } = product;
+                const { productName, quantity, price, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, taxPercentage } = product;
 
-                if (!productName || !quantity || !amount) {
-                    return res.status(400).json({ message: 'Product name, quantity, and amount are required', success: false });
+                if (!productName || !quantity || !amount || !totalAmountWithTax || !totalAmountWithOutTax) {
+                    return res.status(400).json({ message: 'Product name, quantity, totalAmountWithTax, totalAmountWithOutTax, and amount are required', success: false });
                 }
                 if (quantity <= 0) {
                     return res.status(400).json({ message: 'Quantity must be greater than zero', success: false });
@@ -323,10 +323,10 @@ const updateOrderById = async (req, res) => {
             const validatedProducts = [];
 
             for (const product of products) {
-                const { productName, quantity, amount, withoutTax, taxPercentage } = product;
+                const { productName, quantity, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, taxPercentage } = product;
 
                 if (!productName || !quantity || !amount) {
-                    return res.status(400).json({ message: 'Product name, quantity, and amount are required', success: false });
+                    return res.status(400).json({ message: 'Product name, quantity, totalAmountWithTax, totalAmountWithOutTax, and amount are required', success: false });
                 }
                 if (quantity <= 0) {
                     return res.status(400).json({ message: 'Quantity must be greater than zero', success: false });
