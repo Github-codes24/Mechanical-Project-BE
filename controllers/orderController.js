@@ -640,6 +640,17 @@ const addOrder = async (req, res) => {
         ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
       });
       await payment.save();
+    } else {
+      // Create a payment record for pending amount
+      const payment = new Payment({
+        customerName: finalDeliveryDetails.name,
+        phoneNumber: finalDeliveryDetails.phone,
+        address: finalDeliveryDetails.address,
+        ordersPendingAmount: roundedPendingAmount,
+        date: new Date(),
+        ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
+      });
+      await payment.save();
     }
 
     // Save the order
@@ -2565,16 +2576,25 @@ const getUserPayments = async (req, res) => {
       // For each payment, we need to add back all payments that came after it
       let balanceAfterPayment = totalPendingAmount;
       for (let i = 0; i < paymentIndex; i++) {
-        balanceAfterPayment += payments[i].paymentAmount;
+        balanceAfterPayment += payments[i].paymentAmount || 0;
       }
 
-      return {
-        date: payment.date,
-        paymentAmount: payment.paymentAmount,
-        paymentMode: payment.paymentMode,
-        balanceAfterPayment: balanceAfterPayment,
-        newOrderPendingAmount: balanceAfterPayment
-      };
+      const result = {
+  date: payment.date,
+  paymentAmount: payment.paymentAmount || 0,
+  balanceAfterPayment: balanceAfterPayment,
+};
+
+if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+  result.newOrderPendingAmount = payment.ordersPendingAmount;
+}
+
+if (payment.paymentMode) {
+  result.paymentMode = payment.paymentMode;
+}
+
+return result;
+
     });
 
     res.status(200).json({
