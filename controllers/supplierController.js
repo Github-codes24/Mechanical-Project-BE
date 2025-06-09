@@ -134,13 +134,13 @@ const deleteSupplier = async (req, res) => {
             return res.status(404).json({ success: false, message: 'Supplier not found' });
         }
 
-        // Check if supplier has any pending amount
-        if (existingSupplier.totalOrdersPendingAmount > 0) {
-            return res.status(400).json({ 
-                success: false, 
-                message: 'Cannot delete supplier with pending amount. Please clear all pending amounts first.' 
-            });
-        }
+        // // Check if supplier has any pending amount
+        // if (existingSupplier.totalOrdersPendingAmount > 0) {
+        //     return res.status(400).json({ 
+        //         success: false, 
+        //         message: 'Cannot delete supplier with pending amount. Please clear all pending amounts first.' 
+        //     });
+        // }
 
         // Delete all orders associated with this supplier
         const deletedOrders = await SupplierOrder.deleteMany({ supplierId: id });
