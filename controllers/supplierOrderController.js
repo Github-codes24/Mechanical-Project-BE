@@ -115,11 +115,29 @@ const createOrder = async (req, res) => {
 
         await order.save();
 
+        // Create payment record based on amountPaid
+        const payment = new SupplierPayment({
+            supplierName,
+            supplierMobile,
+            supplierAddress,
+            ...(amountPaid > 0 ? { paymentAmount: amountPaid } : { ordersPendingAmount: outstandingAmount }),
+            date: new Date(),
+            ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
+        });
+        await payment.save();
+
         // Update supplier's totalOrdersPendingAmount
         supplier.totalOrdersPendingAmount = (supplier.totalOrdersPendingAmount || 0) + order.outstandingAmount;
         await supplier.save();
 
-        return res.status(201).json({ message: 'Supplier order created successfully', data: order, success: true });
+        return res.status(201).json({ 
+            message: 'Supplier order created successfully', 
+            data: {
+                order,
+                payment
+            }, 
+            success: true 
+        });
 
     } catch (error) {
         return res.status(500).json({ message: "Internal server error", error: error.message, success: false });
@@ -830,7 +848,7 @@ const getSupplierOrderIds = async (req, res) => {
 // Get All Suppliers with Specific Fields
 const getAllSuppliersWithSpecificFields = async (req, res) => {
     try {
-        const suppliers = await Supplier.find({}, { _id: 1, supplier_name: 1, supplier_address: 1, supplier_Mobile: 1, totalOrdersPendingAmount: 1 });
+        const suppliers = await Supplier.find({}, { _id: 1, supplier_name: 1, supplier_email: 1, gstNumber: 1, supplier_address: 1, supplier_Mobile: 1, totalOrdersPendingAmount: 1 });
         return res.status(200).json({ success: true, message: "Suppliers list fetched successfully", data: suppliers });
     } catch (error) {
         res.status(500).json({ message: 'Server error', error: error.message, success: false });
