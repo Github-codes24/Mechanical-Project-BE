@@ -629,6 +629,17 @@ const addOrder = async (req, res) => {
       newOrder.payments.push({
         amount: roundedPaidAmount
       });
+
+      // Create a new payment record
+      const payment = new Payment({
+        customerName: finalDeliveryDetails.name,
+        phoneNumber: finalDeliveryDetails.phone,
+        address: finalDeliveryDetails.address,
+        paymentAmount: roundedPaidAmount,
+        date: new Date(),
+        ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
+      });
+      await payment.save();
     }
 
     // Save the order
@@ -638,9 +649,43 @@ const addOrder = async (req, res) => {
     userExists.totalOrdersPendingAmount = (userExists.totalOrdersPendingAmount || 0) + roundedPendingAmount;
     await userExists.save();
 
+    // If payment was made, fetch and format payment history
+    let paymentHistory = null;
+    if (roundedPaidAmount > 0) {
+      // Get all payments for the user
+      const payments = await Payment.find({
+        phoneNumber: userExists.phone
+      })
+      .sort({ date: -1 })
+      .limit(10);
+
+      // Format payment details
+      paymentHistory = payments.map(payment => {
+        // Calculate balance after this payment
+        let balanceAfterPayment = userExists.totalOrdersPendingAmount;
+        const paymentIndex = payments.findIndex(p => p._id.toString() === payment._id.toString());
+        for (let i = 0; i < paymentIndex; i++) {
+          balanceAfterPayment += payments[i].paymentAmount;
+        }
+
+        return {
+          date: payment.date,
+          paymentAmount: payment.paymentAmount,
+          paymentMode: payment.paymentMode,
+          balanceAfterPayment: balanceAfterPayment,
+          newOrderPendingAmount: balanceAfterPayment
+        };
+      });
+    }
+
     res.status(201).json({
       message: "Order added successfully",
       order: savedOrder,
+      paymentHistory: paymentHistory ? {
+        userName: userExists.fullName,
+        payments: paymentHistory,
+        totalPendingAmount: userExists.totalOrdersPendingAmount
+      } : null,
       success: true,
     });
   } catch (error) {
@@ -1386,11 +1431,6 @@ const deleteOrder = async (req, res) => {
 
     // Find the user
     const user = await User.findById(order.userId);
-    if (user) {
-      // Update user's total pending amount
-      user.totalOrdersPendingAmount = Math.max(0, (user.totalOrdersPendingAmount || 0) - order.outstandingAmount);
-      await user.save();
-    }
 
     // Delete all payments associated with this order
     const deletedPayments = await Payment.deleteMany({ 
