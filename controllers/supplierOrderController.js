@@ -1178,13 +1178,21 @@ const getSupplierPayments = async (req, res) => {
         balanceAfterPayment += payments[i].paymentAmount;
       }
 
-      return {
+      const result = {
         date: payment.date,
-        paymentAmount: payment.paymentAmount,
-        paymentMode: payment.paymentMode,
+        paymentAmount: payment.paymentAmount || 0,
         balanceAfterPayment: balanceAfterPayment,
-        newOrderPendingAmount: balanceAfterPayment
       };
+
+      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+        result.newOrderPendingAmount = payment.ordersPendingAmount;
+      }
+
+      if (payment.paymentMode) {
+        result.paymentMode = payment.paymentMode;
+      }
+
+      return result;
     });
 
     res.status(200).json({
