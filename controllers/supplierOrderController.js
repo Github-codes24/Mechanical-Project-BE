@@ -222,6 +222,8 @@ const getOrderById = async (req, res) => {
             return res.status(404).json({ message: 'Order not found', success: false });
         }
 
+        const supplier = await Supplier.findById(order.supplierId);
+
         // Calculate tax amount of products for each product
         const orderWithUpdatedProducts = await SupplierOrder.findById(id).lean();
         if (!orderWithUpdatedProducts) {
@@ -240,7 +242,14 @@ const getOrderById = async (req, res) => {
 
         orderWithUpdatedProducts.products = updatedProducts;
 
-       return res.status(200).json({ message: 'Order fetched successfully', data: orderWithUpdatedProducts, success: true });
+       return res
+         .status(200)
+         .json({
+           message: "Order fetched successfully",
+           data: orderWithUpdatedProducts,
+           totalOrdersPendingAmount: supplier ? supplier.totalOrdersPendingAmount : 0,
+           success: true,
+         });
     } catch (error) {
        return res.status(500).json({ error: error.message, success: false });
     }

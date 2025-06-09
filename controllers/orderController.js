@@ -2580,20 +2580,20 @@ const getUserPayments = async (req, res) => {
       }
 
       const result = {
-  date: payment.date,
-  paymentAmount: payment.paymentAmount || 0,
-  balanceAfterPayment: balanceAfterPayment,
-};
+        date: payment.date,
+        paymentAmount: payment.paymentAmount || 0,
+        balanceAfterPayment: balanceAfterPayment,
+      };
 
-if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
-  result.newOrderPendingAmount = payment.ordersPendingAmount;
-}
+      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+        result.newOrderPendingAmount = payment.ordersPendingAmount;
+      }
 
-if (payment.paymentMode) {
-  result.paymentMode = payment.paymentMode;
-}
+      if (payment.paymentMode) {
+        result.paymentMode = payment.paymentMode;
+      }
 
-return result;
+      return result;
 
     });
 
