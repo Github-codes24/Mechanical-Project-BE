@@ -15,7 +15,6 @@ const supplierPaymentSchema = new mongoose.Schema({
   },
   paymentAmount: {
     type: Number,
-    required: true,
     min: 0
   },
   ordersPendingAmount: {
