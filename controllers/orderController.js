@@ -638,7 +638,7 @@ const addOrder = async (req, res) => {
         address: finalDeliveryDetails.address,
         paymentAmount: roundedPaidAmount,
         ordersPendingAmount: roundedTotalAmount,
-        date: new Date(),
+        date: date ? new Date(date) : new Date(),
         ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
       });
       await payment.save();

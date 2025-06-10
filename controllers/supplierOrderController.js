@@ -120,8 +120,8 @@ const createOrder = async (req, res) => {
             supplierName,
             phoneNumber: supplierMobile,
             address: supplierAddress,
-            ...(amountPaid > 0 ? { paymentAmount: amountPaid } : { ordersPendingAmount: outstandingAmount }),
-            date: new Date(),
+            ...(amountPaid > 0 ? { paymentAmount: amountPaid, ordersPendingAmount: outstandingAmount } : { ordersPendingAmount: outstandingAmount }),
+            date: date ? new Date(date) : new Date(),
             ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
         });
         await payment.save();
