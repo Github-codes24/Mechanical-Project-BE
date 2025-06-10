@@ -209,7 +209,7 @@ const getAllOrders = async (req, res) => {
             .sort({ [sortBy]: sortOrder })
             .skip(skip)
             .limit(limit)
-            .populate('supplierId', 'supplier_name supplier_Mobile supplier_address supplier_email gstNumber');
+            .populate('supplierId', 'supplier_name supplier_Mobile supplier_address supplier_email gstNumber date');
 
         return res.status(200).json({
             message: 'Supplier orders fetched successfully',

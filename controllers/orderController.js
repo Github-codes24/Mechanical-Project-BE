@@ -1051,7 +1051,7 @@ const getAllOrders = async (req, res) => {
 
     // Count total orders (before pagination)
     if (startDate && endDate) {
-      matchStage.createdAt = { $gte: startDate, $lte: endDate };
+      matchStage.date = { $gte: startDate, $lte: endDate };
     }
     const totalOrders = await Order.countDocuments(matchStage);
 
