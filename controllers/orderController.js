@@ -452,7 +452,7 @@ const getAllPendingPayments = async (req, res) => {
 
 const addOrder = async (req, res) => {
   try {
-    const { userId, products, deliveryDetails, paidAmount = 0, deliveryCharge, totalAmount } = req.body;
+    const { userId, date, products, deliveryDetails, paidAmount = 0, deliveryCharge, totalAmount } = req.body;
     
     // Validate required fields
     if (!userId) {
@@ -613,6 +613,7 @@ const addOrder = async (req, res) => {
     const newOrder = new Order({
       orderId: newOrderId,
       userId,
+      date: date ? new Date(date) : new Date(),
       products: items,
       deliveryDetails: finalDeliveryDetails,
       status,
@@ -712,7 +713,7 @@ const addOrder = async (req, res) => {
 const editOrder = async (req, res) => {
   try {
     const { orderId } = req.params; // Extract orderId from request parameters
-    let { oldProducts, newProducts, deliveryDetails, status, paidAmount: pA, deliveryCharge, totalAmount } = req.body;
+    let { date, oldProducts, newProducts, deliveryDetails, status, paidAmount: pA, deliveryCharge, totalAmount } = req.body;
     const paidAmount = Number(pA);
 
     if (paidAmount <= 0) return res.status(400).json({
@@ -834,6 +835,9 @@ const editOrder = async (req, res) => {
           products.push(item);
         }
       }
+    }
+    if (date) {
+        order.date = new Date(date);
     }
 
     if (products && products.length > 0) {
