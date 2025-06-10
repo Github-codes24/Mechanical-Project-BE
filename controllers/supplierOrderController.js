@@ -118,8 +118,8 @@ const createOrder = async (req, res) => {
         // Create payment record based on amountPaid
         const payment = new SupplierPayment({
             supplierName,
-            supplierMobile,
-            supplierAddress,
+            phoneNumber: supplierMobile,
+            address: supplierAddress,
             ...(amountPaid > 0 ? { paymentAmount: amountPaid } : { ordersPendingAmount: outstandingAmount }),
             date: new Date(),
             ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
