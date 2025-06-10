@@ -2362,7 +2362,11 @@ const deleteOrderPayment = async (req, res) => {
     }
 
     // Update user's total pending amount
+    if (payment.paymentAmount) {
     user.totalOrdersPendingAmount = user.totalOrdersPendingAmount + payment.paymentAmount;
+    } else {
+      user.totalOrdersPendingAmount = user.totalOrdersPendingAmount + payment.ordersPendingAmount;
+    }
     await user.save();
 
     // Delete the payment
