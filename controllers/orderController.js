@@ -637,6 +637,7 @@ const addOrder = async (req, res) => {
         phoneNumber: finalDeliveryDetails.phone,
         address: finalDeliveryDetails.address,
         paymentAmount: roundedPaidAmount,
+        ordersPendingAmount: roundedTotalAmount,
         date: new Date(),
         ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
       });
@@ -647,7 +648,7 @@ const addOrder = async (req, res) => {
         customerName: finalDeliveryDetails.name,
         phoneNumber: finalDeliveryDetails.phone,
         address: finalDeliveryDetails.address,
-        ordersPendingAmount: roundedPendingAmount,
+        ordersPendingAmount: roundedTotalAmount,
         date: new Date(),
         ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
       });

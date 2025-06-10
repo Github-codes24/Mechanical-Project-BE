@@ -770,7 +770,14 @@ const deletePayment = async (req, res) => {
         }
 
         // Update supplier's total pending amount
-        supplier.totalOrdersPendingAmount = (supplier.totalOrdersPendingAmount || 0) + payment.paymentAmount;
+        if (payment.paymentAmount) {
+          supplier.totalOrdersPendingAmount =
+            (supplier.totalOrdersPendingAmount || 0) + payment.paymentAmount;
+        } else {
+          supplier.totalOrdersPendingAmount =
+            (supplier.totalOrdersPendingAmount || 0) +
+            (payment.ordersPendingAmount || 0);
+        }
         await supplier.save();
 
         // Delete the payment
