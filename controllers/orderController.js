@@ -1266,6 +1266,14 @@ const orderSummary = async (req, res) => {
       }}
     ]);
 
+    const totalUsersOrdersPending = await User.aggregate([
+      { $match: { totalOrdersPendingAmount: { $gt: 0 } } },
+      { $group: { 
+        _id: null, 
+        total: { $sum: { $round: ["$totalOrdersPendingAmount", 2] } } 
+      }}
+    ]);
+
     // Get paginated orders with detailed information
     const orders = await Order.aggregate([
       { $match: dateFilter },
@@ -1321,7 +1329,7 @@ const orderSummary = async (req, res) => {
         totalAmountReceived: totalAmountReceivedCombined,
         totalTaxInvoiceAmount: totalTaxInvoiceResult[0]?.total || 0,
         totalDeliveryMemoAmount: deliveryMemoResult[0]?.total || 0,
-        totalPendingAmount: totalPendingAmount[0]?.total || 0,
+        totalPendingAmount: totalUsersOrdersPending[0]?.total || 0,
         dateRange: {
           startDate: startDate || null,
           endDate: endDate || null
