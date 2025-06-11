@@ -1319,7 +1319,7 @@ const orderSummary = async (req, res) => {
     // Calculate total amount received from both orders and payments
     const totalAmountFromOrders = totalAmountReceived[0]?.total || 0;
     const totalAmountFromPayments = totalPaymentsReceived[0]?.total || 0;
-    const totalAmountReceivedCombined = totalAmountFromOrders + totalAmountFromPayments;
+    const totalAmountReceivedCombined = totalAmountFromPayments;
 
     res.status(200).json({
       message: "Order summary retrieved successfully",
