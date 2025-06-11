@@ -1215,7 +1215,6 @@ const orderSummary = async (req, res) => {
 
     // Get total amount received from payments
     const totalPaymentsReceived = await Payment.aggregate([
-      { $match: dateFilter },
       { $group: {
         _id: null,
         total: { $sum: { $round: ["$paymentAmount", 2] } }
