@@ -1204,12 +1204,21 @@ const orderSummary = async (req, res) => {
     // Get total orders count
     const totalOrders = await Order.countDocuments(dateFilter);
 
-    // Get total amount received (paid amount)
+    // Get total amount received (paid amount) from orders
     const totalAmountReceived = await Order.aggregate([
       { $match: dateFilter },
       { $group: { 
         _id: null, 
         total: { $sum: { $round: ["$paidAmount", 2] } } 
+      }}
+    ]);
+
+    // Get total amount received from payments
+    const totalPaymentsReceived = await Payment.aggregate([
+      { $match: dateFilter },
+      { $group: {
+        _id: null,
+        total: { $sum: { $round: ["$paymentAmount", 2] } }
       }}
     ]);
 
@@ -1300,12 +1309,17 @@ const orderSummary = async (req, res) => {
       }
     ]);
 
+    // Calculate total amount received from both orders and payments
+    const totalAmountFromOrders = totalAmountReceived[0]?.total || 0;
+    const totalAmountFromPayments = totalPaymentsReceived[0]?.total || 0;
+    const totalAmountReceivedCombined = totalAmountFromOrders + totalAmountFromPayments;
+
     res.status(200).json({
       message: "Order summary retrieved successfully",
       success: true,
       summary: {
         totalOrdersProcessed: totalOrders,
-        totalAmountReceived: totalAmountReceived[0]?.total || 0,
+        totalAmountReceived: totalAmountReceivedCombined,
         totalTaxInvoiceAmount: totalTaxInvoiceResult[0]?.total || 0,
         totalDeliveryMemoAmount: deliveryMemoResult[0]?.total || 0,
         totalPendingAmount: totalPendingAmount[0]?.total || 0,

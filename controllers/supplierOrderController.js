@@ -903,22 +903,67 @@ const supplierOrderSummary = async (req, res) => {
     // Get total orders count
     const totalOrders = await SupplierOrder.countDocuments(dateFilter);
 
-    // Get total amount paid
+    // Get total amount paid from orders
     const totalAmountPaid = await SupplierOrder.aggregate([
       { $match: dateFilter },
-      { $group: { _id: null, total: { $sum: "$amountPaid" } } }
+      { $group: { 
+        _id: null, 
+        total: { $sum: { $round: ["$amountPaid", 2] } } 
+      }}
+    ]);
+
+    // Get total amount paid from payments
+    const totalPaymentsReceived = await SupplierPayment.aggregate([
+      { $match: dateFilter },
+      { $group: {
+        _id: null,
+        total: { $sum: { $round: ["$paymentAmount", 2] } }
+      }}
+    ]);
+
+    // Get total tax invoice amount (products with tax)
+    const totalTaxInvoiceResult = await SupplierOrder.aggregate([
+      { $match: dateFilter },
+      { $unwind: "$products" },
+      { $match: { "products.withoutTax": false } },
+      { $group: { 
+        _id: null, 
+        total: { 
+          $sum: { 
+            $round: [
+              { $multiply: ["$products.totalAmountWithTax", "$products.quantity"] },
+              2
+            ]
+          }
+        }
+      }}
+    ]);
+
+    // Get total delivery memo amount (products without tax)
+    const deliveryMemoResult = await SupplierOrder.aggregate([
+      { $match: dateFilter },
+      { $unwind: "$products" },
+      { $match: { "products.withoutTax": true } },
+      { $group: { 
+        _id: null, 
+        total: { 
+          $sum: { 
+            $round: [
+              { $multiply: ["$products.totalAmountWithOutTax", "$products.quantity"] },
+              2
+            ]
+          }
+        }
+      }}
     ]);
 
     // Get total outstanding amount
     const totalOutstandingAmount = await SupplierOrder.aggregate([
       { $match: dateFilter },
-      { $group: { _id: null, total: { $sum: "$outstandingAmount" } } }
-    ]);
-
-    // Get total amount
-    const totalAmount = await SupplierOrder.aggregate([
-      { $match: dateFilter },
-      { $group: { _id: null, total: { $sum: "$totalAmount" } } }
+      { $group: { 
+        _id: null, 
+        total: { $sum: { $round: ["$outstandingAmount", 2] } } 
+      }}
     ]);
 
     // Get paginated orders
@@ -928,14 +973,20 @@ const supplierOrderSummary = async (req, res) => {
       .limit(parseInt(limit))
       .populate('supplierId', 'supplier_name supplier_Mobile supplier_address supplier_email gstNumber');
 
+    // Calculate total amount received from both orders and payments
+    const totalAmountFromOrders = totalAmountPaid[0]?.total || 0;
+    const totalAmountFromPayments = totalPaymentsReceived[0]?.total || 0;
+    const totalAmountReceivedCombined = totalAmountFromOrders + totalAmountFromPayments;
+
     res.status(200).json({
       message: "Supplier order summary retrieved successfully",
       success: true,
       summary: {
         totalOrdersProcessed: totalOrders,
-        totalAmountPaid: totalAmountPaid[0]?.total || 0,
+        totalAmountPaid: totalAmountReceivedCombined,
+        totalTaxInvoiceAmount: totalTaxInvoiceResult[0]?.total || 0,
+        totalDeliveryMemoAmount: deliveryMemoResult[0]?.total || 0,
         totalOutstandingAmount: totalOutstandingAmount[0]?.total || 0,
-        totalAmount: totalAmount[0]?.total || 0,
         dateRange: {
           startDate: startDate || null,
           endDate: endDate || null
@@ -950,7 +1001,7 @@ const supplierOrderSummary = async (req, res) => {
       isPreviousPage: page > 1,
     });
   } catch (error) {
-    console.log("Error in supplier order summary:", error);
+    console.error("Error in supplier order summary:", error);
     res.status(500).json({
       message: "Internal server error",
       error: error.message,
