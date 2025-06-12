@@ -528,9 +528,21 @@ const addOrder = async (req, res) => {
     let calculateTotalAmount = 0;
     const items = [];
 
+    let taxTypeForPayment;
     for (const product of products) {
       const { productId, quantity, withoutTax, amount } = product;
 
+      if (!productId || !quantity || withoutTax === undefined) {
+        return res.status(400).json({
+          message: "productId, quantity, and withoutTax are required for each product",
+          success: false,
+        });
+      }
+      if (withoutTax === true) {
+        taxTypeForPayment = "withoutTax";
+      } else {
+        taxTypeForPayment = "withTax";
+      }
       // Validate MongoDB ObjectId for productId
       if (!mongoose.Types.ObjectId.isValid(productId)) {
         return res.status(400).json({
@@ -638,6 +650,7 @@ const addOrder = async (req, res) => {
         address: finalDeliveryDetails.address,
         paymentAmount: roundedPaidAmount,
         ordersPendingAmount: roundedTotalAmount,
+        taxType: taxTypeForPayment,
         date: date ? new Date(date) : new Date(),
         ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
       });
@@ -649,6 +662,7 @@ const addOrder = async (req, res) => {
         phoneNumber: finalDeliveryDetails.phone,
         address: finalDeliveryDetails.address,
         ordersPendingAmount: roundedTotalAmount,
+        taxType: taxTypeForPayment,
         date: new Date(),
         ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
       });
@@ -659,7 +673,11 @@ const addOrder = async (req, res) => {
     const savedOrder = await newOrder.save();
 
     // Update user's total pending amount
-    userExists.totalOrdersPendingAmount = (userExists.totalOrdersPendingAmount || 0) + roundedPendingAmount;
+    if (taxTypeForPayment === "withTax") {
+      userExists.totalWithTaxOrdersPendingAmount = (userExists.totalWithTaxOrdersPendingAmount || 0) + roundedPendingAmount;
+    } else if (taxTypeForPayment === "withoutTax") {
+      userExists.totalWithoutTaxOrdersPendingAmount = (userExists.totalWithoutTaxOrdersPendingAmount || 0) + roundedPendingAmount;
+    }
     await userExists.save();
 
     // If payment was made, fetch and format payment history
@@ -667,7 +685,7 @@ const addOrder = async (req, res) => {
     if (roundedPaidAmount > 0) {
       // Get all payments for the user
       const payments = await Payment.find({
-        phoneNumber: userExists.phone
+        phoneNumber: userExists.phone, taxType: taxTypeForPayment
       })
       .sort({ date: -1 })
       .limit(10);
@@ -675,7 +693,12 @@ const addOrder = async (req, res) => {
       // Format payment details
       paymentHistory = payments.map(payment => {
         // Calculate balance after this payment
-        let balanceAfterPayment = userExists.totalOrdersPendingAmount;
+        let balanceAfterPayment = 0;
+        if (taxTypeForPayment === "withTax") {
+          balanceAfterPayment = userExists.totalWithTaxOrdersPendingAmount;
+        } else if (taxTypeForPayment === "withoutTax") {
+          balanceAfterPayment = userExists.totalWithoutTaxOrdersPendingAmount;
+        }
         const paymentIndex = payments.findIndex(p => p._id.toString() === payment._id.toString());
         for (let i = 0; i < paymentIndex; i++) {
           balanceAfterPayment += payments[i].paymentAmount;
@@ -690,6 +713,12 @@ const addOrder = async (req, res) => {
         };
       });
     }
+    let resultTotalPendingAmount = 0;
+    if (taxTypeForPayment === "withTax") {
+      resultTotalPendingAmount = userExists.totalWithTaxOrdersPendingAmount;
+    } else if (taxTypeForPayment === "withoutTax") {
+      resultTotalPendingAmount = userExists.totalWithoutTaxOrdersPendingAmount;
+    }
 
     res.status(201).json({
       message: "Order added successfully",
@@ -697,7 +726,7 @@ const addOrder = async (req, res) => {
       paymentHistory: paymentHistory ? {
         userName: userExists.fullName,
         payments: paymentHistory,
-        totalPendingAmount: userExists.totalOrdersPendingAmount
+        totalPendingAmount: resultTotalPendingAmount,
       } : null,
       success: true,
     });
@@ -753,6 +782,7 @@ const editOrder = async (req, res) => {
 
     let calculateTotalAmount = 0;
     let products = [];
+    let taxTypeForPayment;
     if (oldProducts) {
       if (!Array.isArray(oldProducts)) {
         return res.status(400).json({
@@ -762,6 +792,11 @@ const editOrder = async (req, res) => {
       }
       for (const product of oldProducts) {
         const { quantity, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax } = product;
+        if (withoutTax === true) {
+          taxTypeForPayment = "withoutTax";
+        } else {
+          taxTypeForPayment = "withTax";
+        }
         const productFinalPrice = withoutTax
           ? totalAmountWithOutTax
           : totalAmountWithTax;
@@ -1001,7 +1036,13 @@ const editOrder = async (req, res) => {
     // Update user's totalOrdersPendingAmount
     const newPendingAmount = order.pendingAmount;
     const pendingAmountDifference = newPendingAmount - oldPendingAmount;
-    user.totalOrdersPendingAmount = (user.totalOrdersPendingAmount || 0) + pendingAmountDifference;
+
+    if (taxTypeForPayment === "withTax") {
+      user.totalWithTaxOrdersPendingAmount = (user.totalWithTaxOrdersPendingAmount || 0) + pendingAmountDifference;
+    }
+    else if (taxTypeForPayment === "withoutTax") {
+      user.totalWithoutTaxOrdersPendingAmount = (user.totalWithoutTaxOrdersPendingAmount || 0) + pendingAmountDifference;
+    }
     await user.save();
 
     res.status(200).json({
@@ -1144,12 +1185,21 @@ const getOrderById = async (req, res) => {
         success: false,
       });
     }
+    
+    let totalOrdersPendingAmount = 0;
+
+    if (order.products[0].withoutTax === true) {
+      totalOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
+    }
+    else if (order.products[0].withoutTax === false) {
+      totalOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount || 0;
+    }
 
     res.status(200).json({
       message: "Order retrieved successfully",
       success: true,
       order,
-      totalOrdersPendingAmount: user.totalOrdersPendingAmount
+      totalOrdersPendingAmount,
     });
   } catch (error) {
     res.status(500).json({
@@ -1168,14 +1218,14 @@ const orderSummary = async (req, res) => {
     // Build date filter
     let dateFilter = {};
     if (startDate || endDate) {
-      dateFilter.createdAt = {};
+      dateFilter.date = {};
       if (startDate) {
-        dateFilter.createdAt.$gte = new Date(startDate);
+        dateFilter.date.$gte = new Date(startDate);
       }
       if (endDate) {
         const endDateTime = new Date(endDate);
         endDateTime.setHours(23, 59, 59, 999);
-        dateFilter.createdAt.$lte = endDateTime;
+        dateFilter.date.$lte = endDateTime;
       }
     }
 
@@ -1213,8 +1263,17 @@ const orderSummary = async (req, res) => {
       }}
     ]);
 
+    const matchStage = {};
+    if (taxType) {
+      matchStage.taxType = taxType; // Only add if taxType is provided
+    }
+    if (searchCustomerName) {
+      matchStage.customerName = { $regex: searchCustomerName, $options: 'i' };
+    }
+
     // Get total amount received from payments
     const totalPaymentsReceived = await Payment.aggregate([
+      { $match: matchStage },
       { $group: {
         _id: null,
         total: { $sum: { $round: ["$paymentAmount", 2] } }
@@ -1266,13 +1325,29 @@ const orderSummary = async (req, res) => {
       }}
     ]);
 
-    const totalUsersOrdersPending = await User.aggregate([
-      { $match: { totalOrdersPendingAmount: { $gt: 0 } } },
-      { $group: { 
-        _id: null, 
-        total: { $sum: { $round: ["$totalOrdersPendingAmount", 2] } } 
-      }}
-    ]);
+    
+// Determine the correct field based on taxType
+let pendingAmountField;
+if (taxType === "withTax") {
+  pendingAmountField = "totalWithTaxOrdersPendingAmount";
+} else if (taxType === "withoutTax") {
+  pendingAmountField = "totalWithoutTaxOrdersPendingAmount";
+}
+
+// Build aggregation pipeline dynamically
+const totalUsersOrdersPending = await User.aggregate([
+  {
+    $match: {
+      [pendingAmountField]: { $gt: 0 }
+    }
+  },
+  {
+    $group: {
+      _id: null,
+      total: { $sum: { $round: [`$${pendingAmountField}`, 2] } }
+    }
+  }
+]);
 
     // Get paginated orders with detailed information
     const orders = await Order.aggregate([
@@ -2150,7 +2225,7 @@ const getUserOrderIds = async (req, res) => {
 };
 
 // Add Order Payment
-const addOrderPayment = async (req, res) => {
+const addOrderWithTaxPayment = async (req, res) => {
   try {
     const {
       customerName,
@@ -2187,9 +2262,9 @@ const addOrderPayment = async (req, res) => {
     }
 
     // Check if payment amount exceeds total pending amount
-    if (paymentAmount > user.totalOrdersPendingAmount) {
+    if (paymentAmount > user.totalWithTaxOrdersPendingAmount) {
       return res.status(400).json({
-        message: `Payment amount exceeds total pending amount of ${user.totalOrdersPendingAmount}`,
+        message: `Payment amount exceeds total pending amount of ${user.totalWithTaxOrdersPendingAmount}`,
         success: false,
       });
     }
@@ -2201,6 +2276,7 @@ const addOrderPayment = async (req, res) => {
       address,
       paymentAmount,
       paymentMode,
+      taxType: "With Tax",
       remark,
       date: new Date()
     });
@@ -2209,11 +2285,11 @@ const addOrderPayment = async (req, res) => {
     await payment.save();
 
     // Update user's total pending amount
-    user.totalOrdersPendingAmount = user.totalOrdersPendingAmount - paymentAmount;
+    user.totalWithTaxOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount - paymentAmount;
     await user.save();
 
-    res.status(201).json({
-      message: "Payment added successfully",
+    return res.status(201).json({
+      message: "With tax Payment added successfully",
       payment,
       user,
       success: true,
@@ -2228,6 +2304,84 @@ const addOrderPayment = async (req, res) => {
   }
 };
 
+const addOrderWithoutTaxPayment = async (req, res) => {
+  try {
+    const {
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      remark
+    } = req.body;
+
+    // Validate required fields
+    if (!customerName || !phoneNumber || !paymentAmount || !paymentMode) {
+      return res.status(400).json({
+        message: "Missing required fields: customerName, phoneNumber, paymentAmount and paymentMode",
+        success: false,
+      });
+    }
+
+    // Check if payment amount is valid
+    if (paymentAmount <= 0) {
+      return res.status(400).json({
+        message: "Payment amount must be greater than 0",
+        success: false,
+      });
+    }
+
+    // Find the user by phone number
+    const user = await User.findOne({ phone: phoneNumber });
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found with the provided phone number",
+        success: false,
+      });
+    }
+
+    // Check if payment amount exceeds total pending amount
+    if (paymentAmount > user.totalWithoutTaxOrdersPendingAmount) {
+      return res.status(400).json({
+        message: `Payment amount exceeds total pending amount of ${user.totalWithoutTaxOrdersPendingAmount}`,
+        success: false,
+      });
+    }
+
+    // Create new payment
+    const payment = new Payment({
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      taxType: "Without Tax",
+      remark,
+      date: new Date()
+    });
+
+    // Save payment
+    await payment.save();
+
+    // Update user's total pending amount
+    user.totalWithoutTaxOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount - paymentAmount;
+    await user.save();
+
+    return res.status(201).json({
+      message: "Without tax Payment added successfully",
+      payment,
+      user,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error adding payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
 
 // Get Particular Payment
 const getParticularPayment = async (req, res) => {
@@ -2272,86 +2426,86 @@ const getParticularPayment = async (req, res) => {
 };
 
 // Update Order Payment
-const updateOrderPayment = async (req, res) => {
-  try {
-    const { paymentId } = req.params;
-    const {
-      customerName,
-      phoneNumber,
-      address,
-      paymentAmount,
-      paymentMode,
-      remark
-    } = req.body;
+// const updateOrderPayment = async (req, res) => {
+//   try {
+//     const { paymentId } = req.params;
+//     const {
+//       customerName,
+//       phoneNumber,
+//       address,
+//       paymentAmount,
+//       paymentMode,
+//       remark
+//     } = req.body;
 
-    if (!mongoose.Types.ObjectId.isValid(paymentId)) {
-      return res.status(400).json({
-        message: "Invalid paymentId",
-        success: false,
-      });
-    }
+//     if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+//       return res.status(400).json({
+//         message: "Invalid paymentId",
+//         success: false,
+//       });
+//     }
 
-    const payment = await Payment.findById(paymentId);
-    if (!payment) {
-      return res.status(404).json({
-        message: "Payment not found",
-        success: false,
-      });
-    }
+//     const payment = await Payment.findById(paymentId);
+//     if (!payment) {
+//       return res.status(404).json({
+//         message: "Payment not found",
+//         success: false,
+//       });
+//     }
 
-    // Find the user by phone number
-    const user = await User.findOne({ phone: payment.phoneNumber });
-    if (!user) {
-      return res.status(404).json({
-        message: "User not found",
-        success: false,
-      });
-    }
+//     // Find the user by phone number
+//     const user = await User.findOne({ phone: payment.phoneNumber });
+//     if (!user) {
+//       return res.status(404).json({
+//         message: "User not found",
+//         success: false,
+//       });
+//     }
 
-    // If payment amount is being updated
-    if (paymentAmount) {
-      if (paymentAmount <= 0) {
-        return res.status(400).json({
-          message: "Payment amount must be greater than 0",
-          success: false,
-        });
-      }
+//     // If payment amount is being updated
+//     if (paymentAmount) {
+//       if (paymentAmount <= 0) {
+//         return res.status(400).json({
+//           message: "Payment amount must be greater than 0",
+//           success: false,
+//         });
+//       }
 
-      // Calculate the difference in payment amount
-      const amountDifference = paymentAmount - payment.paymentAmount;
+//       // Calculate the difference in payment amount
+//       const amountDifference = paymentAmount - payment.paymentAmount;
       
-      // Update user's total pending amount
-      user.totalOrdersPendingAmount = user.totalOrdersPendingAmount + amountDifference;
-      await user.save();
+//       // Update user's total pending amount
+//       user.totalOrdersPendingAmount = user.totalOrdersPendingAmount + amountDifference;
+//       await user.save();
       
-      // Update payment amount
-      payment.paymentAmount = paymentAmount;
-    }
+//       // Update payment amount
+//       payment.paymentAmount = paymentAmount;
+//     }
 
-    // Update other payment fields
-    if (customerName) payment.customerName = customerName;
-    if (phoneNumber) payment.phoneNumber = phoneNumber;
-    if (address) payment.address = address;
-    if (paymentMode) payment.paymentMode = paymentMode;
-    if (remark) payment.remark = remark;
+//     // Update other payment fields
+//     if (customerName) payment.customerName = customerName;
+//     if (phoneNumber) payment.phoneNumber = phoneNumber;
+//     if (address) payment.address = address;
+//     if (paymentMode) payment.paymentMode = paymentMode;
+//     if (remark) payment.remark = remark;
 
-    await payment.save();
+//     await payment.save();
 
-    res.status(200).json({
-      message: "Payment updated successfully",
-      payment,
-      user,
-      success: true,
-    });
-  } catch (error) {
-    console.error("Error updating payment:", error);
-    res.status(500).json({
-      message: "Internal server error",
-      error: error.message,
-      success: false,
-    });
-  }
-};
+//     res.status(200).json({
+//       message: "Payment updated successfully",
+//       payment,
+//       user,
+//       success: true,
+//     });
+//   } catch (error) {
+//     console.error("Error updating payment:", error);
+//     res.status(500).json({
+//       message: "Internal server error",
+//       error: error.message,
+//       success: false,
+//     });
+//   }
+// };
 
 // Delete Order Payment
 const deleteOrderPayment = async (req, res) => {
@@ -2384,9 +2538,18 @@ const deleteOrderPayment = async (req, res) => {
 
     // Update user's total pending amount
     if (payment.paymentAmount) {
-    user.totalOrdersPendingAmount = user.totalOrdersPendingAmount + payment.paymentAmount;
-    } else {
-      user.totalOrdersPendingAmount = user.totalOrdersPendingAmount + payment.ordersPendingAmount;
+      if (payment.taxType === "withTax") {
+        user.totalWithTaxOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount + payment.paymentAmount;
+      } else {
+        user.totalWithoutTaxOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount + payment.paymentAmount;
+      }
+    } else if (payment.ordersPendingAmount) {
+      if (payment.taxType === "withTax") {
+        user.totalWithTaxOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount + payment.ordersPendingAmount;
+      }
+      else {
+        user.totalWithoutTaxOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount + payment.ordersPendingAmount;
+      }
     }
     await user.save();
 
@@ -2500,12 +2663,20 @@ const getAllPayments = async (req, res) => {
 // Get all users from payments
 const getAllUsersFromPayments = async (req, res) => {
   try {
-    const { page = 1, limit = 10, search } = req.query;
+    const { page = 1, limit = 10, search, taxType } = req.query;
     const currentPage = Number(page);
     const itemsPerPage = Number(limit);
     const skip = (currentPage - 1) * itemsPerPage;
 
-    // Build query for users who have payments
+    // Determine the correct field to use for pending amount based on taxType
+    let pendingAmountField;
+    if (taxType === "withTax") {
+      pendingAmountField = "totalWithTaxOrdersPendingAmount";
+    } else if (taxType === "withoutTax") {
+      pendingAmountField = "totalWithoutTaxOrdersPendingAmount";
+    }
+
+    // Build search query
     let query = {};
     if (search) {
       query = {
@@ -2516,20 +2687,28 @@ const getAllUsersFromPayments = async (req, res) => {
       };
     }
 
-    // Find users who have payments
+    // Find users
     const users = await User.find(query)
-      .select('fullName phone email customerType totalOrdersPendingAmount')
+      .select(`fullName phone email customerType ${pendingAmountField}`)
       .skip(skip)
       .limit(itemsPerPage)
-      .sort({ totalOrdersPendingAmount: -1 });
+      .sort({ [pendingAmountField]: -1 });
 
-    // Get total count for pagination
+    // Format users with totalOrdersPendingAmount based on taxType
+    const formattedUsers = users.map(user => {
+      return {
+        ...user.toObject(),
+        totalOrdersPendingAmount: user[pendingAmountField] || 0
+      };
+    });
+
+    // Get total count
     const total = await User.countDocuments(query);
     const totalPages = Math.ceil(total / itemsPerPage);
 
     res.status(200).json({
       success: true,
-      data: users,
+      data: formattedUsers,
       pagination: {
         total,
         currentPage,
@@ -2549,11 +2728,12 @@ const getAllUsersFromPayments = async (req, res) => {
   }
 };
 
+
 // Get all payments for a specific user
 const getUserPayments = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { page = 1, limit = 10 } = req.query;
+    const { page = 1, limit = 10, taxType } = req.query;
     const currentPage = Number(page);
     const itemsPerPage = Number(limit);
     const skip = (currentPage - 1) * itemsPerPage;
@@ -2580,22 +2760,34 @@ const getUserPayments = async (req, res) => {
         success: false,
       });
     }
+    if (!taxType || (taxType !== "withTax" && taxType !== "withoutTax")) {
+      return res.status(400).json({
+        message: "Invalid or missing taxType. Must be 'withTax' or 'withoutTax'.",
+        success: false,
+      });
+    }
 
     // Get total count of payments
     const totalPayments = await Payment.countDocuments({
-      phoneNumber: user.phone
+      phoneNumber: user.phone, taxType
     });
 
     // Get paginated payments for the user
     const payments = await Payment.find({
-      phoneNumber: user.phone
+      phoneNumber: user.phone, taxType
     })
     .sort({ date: -1 })
     .skip(skip)
     .limit(itemsPerPage);
 
     // Calculate total pending amount
-    const totalPendingAmount = user.totalOrdersPendingAmount || 0;
+    let totalPendingAmount = 0;
+    if (taxType === "withTax") {
+      totalPendingAmount = user.totalWithTaxOrdersPendingAmount || 0;
+    }
+    else if (taxType === "withoutTax") {
+      totalPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
+    }
 
     // Format payment details with additional information
     const formattedPayments = payments.map(payment => {
@@ -2677,8 +2869,9 @@ module.exports = {
   getAllOrdersOverview,
   getUserOrderIds,
 
-  addOrderPayment,
-  updateOrderPayment,
+  addOrderWithTaxPayment,
+  addOrderWithoutTaxPayment,
+  // updateOrderPayment,
   deleteOrderPayment,
   getParticularPayment,
   getAllPayments,

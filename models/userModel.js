@@ -13,7 +13,8 @@ const userSchema = new mongoose.Schema({
     image: { type: String, default: null },
     isBlock:{type:Boolean,default:false},
     isKycSubmitted:{type:Boolean,default:false},
-    totalOrdersPendingAmount: { type: Number, default: 0, min: 0 },
+    totalWithTaxOrdersPendingAmount: { type: Number, default: 0, min: 0 },
+    totalWithoutTaxOrdersPendingAmount: { type: Number, default: 0, min: 0 },
 }, { timestamps: true });
  
 const User= mongoose.model('User', userSchema);

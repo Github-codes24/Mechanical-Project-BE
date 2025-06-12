@@ -28,6 +28,11 @@ const paymentSchema = new mongoose.Schema(
       type: Number,
       min: [0, "Orders pending amount cannot be negative"]
     },
+    taxType: {
+      type: String,
+      enum: ["withTax", "withoutTax"],
+      default: "withTax",
+    },
     paymentMode: {
       type: String,
       enum: ["Cash", "Online"],
