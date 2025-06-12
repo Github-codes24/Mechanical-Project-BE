@@ -2243,6 +2243,99 @@ const getUserOrderIds = async (req, res) => {
 };
 
 // Add Order Payment
+const addOrderPayment = async (req, res) => {
+  try {
+    const {
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      withoutTax,
+      remark
+    } = req.body;
+
+    // Validate required fields
+    if (!customerName || !phoneNumber || !paymentAmount || !paymentMode || withoutTax === undefined) {
+      return res.status(400).json({
+        message: "Missing required fields: customerName, phoneNumber, paymentAmount, withoutTax and paymentMode",
+        success: false,
+      });
+    }
+
+    // Check if payment amount is valid
+    if (paymentAmount <= 0) {
+      return res.status(400).json({
+        message: "Payment amount must be greater than 0",
+        success: false,
+      });
+    }
+
+    // Find the user by phone number
+    const user = await User.findOne({ phone: phoneNumber });
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found with the provided phone number",
+        success: false,
+      });
+    }
+
+    // Check if payment amount exceeds total pending amount
+    if (withoutTax === true) {
+      if (paymentAmount > user.totalWithoutTaxOrdersPendingAmount) {
+        return res.status(400).json({
+          message: `Payment amount exceeds total pending amount of ${user.totalWithoutTaxOrdersPendingAmount}`,
+          success: false,
+        });
+      }
+    } else {
+      if (paymentAmount > user.totalWithTaxOrdersPendingAmount) {
+        return res.status(400).json({
+          message: `Payment amount exceeds total pending amount of ${user.totalWithTaxOrdersPendingAmount}`,
+          success: false,
+        });
+      }
+    }
+
+    // Create new payment
+    const payment = new Payment({
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      taxType: withoutTax ? "withoutTax" : "withTax",
+      remark,
+      date: new Date()
+    });
+
+    // Save payment
+    await payment.save();
+
+    // Update user's total pending amount
+    if (withoutTax) {
+      user.totalWithoutTaxOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount - paymentAmount;
+    } else {
+      user.totalWithTaxOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount - paymentAmount;
+    }
+    await user.save();
+
+    return res.status(201).json({
+      message: "Payment added successfully",
+      payment,
+      user,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error adding payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
 const addOrderWithTaxPayment = async (req, res) => {
   try {
     const {
@@ -2887,6 +2980,7 @@ module.exports = {
   getAllOrdersOverview,
   getUserOrderIds,
 
+  addOrderPayment,
   addOrderWithTaxPayment,
   addOrderWithoutTaxPayment,
   // updateOrderPayment,

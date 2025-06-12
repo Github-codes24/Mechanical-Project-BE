@@ -503,6 +503,101 @@ const deleteOrderById = async (req, res) => {
 };
 
 // Add Supplier Order Payment
+const addSupplierOrderPayment = async (req, res) => {
+  try {
+    const {
+      supplierName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      withoutTax,
+      remark,
+      invoiceNumber
+    } = req.body;
+
+    // Validate required fields
+    if (!supplierName || !phoneNumber || !paymentAmount || !paymentMode || !invoiceNumber || withoutTax === undefined) {
+      return res.status(400).json({
+        message: "Missing required fields: supplierName, phoneNumber, paymentAmount, paymentMode, withoutTax and invoiceNumber",
+        success: false,
+      });
+    }
+
+    // Find the supplier
+    const supplier = await Supplier.findOne({ supplier_Mobile: phoneNumber });
+    if (!supplier) {
+      return res.status(404).json({
+        message: "Supplier not found",
+        success: false,
+      });
+    }
+
+    // Check if payment amount is valid
+    if (paymentAmount <= 0) {
+      return res.status(400).json({
+        message: "Payment amount must be greater than 0",
+        success: false,
+      });
+    }
+
+    // Check if payment amount exceeds total pending amount
+    if (withoutTax) {
+      if (paymentAmount > supplier.totalWithoutTaxOrdersPendingAmount) {
+        return res.status(400).json({
+          message: `Payment amount exceeds total pending amount of ${supplier.totalWithoutTaxOrdersPendingAmount}`,
+          success: false,
+        });
+      }
+    } else {
+      if (paymentAmount > supplier.totalWithTaxOrdersPendingAmount) {
+        return res.status(400).json({
+          message: `Payment amount exceeds total pending amount of ${supplier.totalWithTaxOrdersPendingAmount}`,
+          success: false,
+        });
+      }
+    }
+
+    // Create new payment
+    const payment = new SupplierPayment({
+      supplierName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      taxType: withoutTax ? "withoutTax" : "withTax",
+      remark,
+      invoiceNumber,
+      date: new Date()
+    });
+
+    // Save payment
+    await payment.save();
+
+    // Update supplier's total pending amount
+    if (withoutTax) {
+      supplier.totalWithoutTaxOrdersPendingAmount = (supplier.totalWithoutTaxOrdersPendingAmount || 0) - paymentAmount;
+    } else {
+      supplier.totalWithTaxOrdersPendingAmount = (supplier.totalWithTaxOrdersPendingAmount || 0) - paymentAmount;
+    }
+    await supplier.save();
+
+    return res.status(201).json({
+      message: "Payment added successfully",
+      payment,
+      supplier,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error adding payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
 const addSupplierOrderWithTaxPayment = async (req, res) => {
   try {
     const {
@@ -1476,6 +1571,7 @@ module.exports = {
     updateOrderById,
     deleteOrderById,
     
+    addSupplierOrderPayment,
     addSupplierOrderWithTaxPayment,
     addSupplierOrderWithoutTaxPayment,
     getAllSupplierPayments,
