@@ -454,11 +454,21 @@ const deleteOrderById = async (req, res) => {
 
         // Find the supplier
         const supplier = await Supplier.findById(order.supplierId);
-        if (supplier) {
-            // Update supplier's total pending amount
-            supplier.totalOrdersPendingAmount = Math.max(0, (supplier.totalOrdersPendingAmount || 0) - order.outstandingAmount);
-            await supplier.save();
+        if (!supplier) {
+            return res.status(404).json({ message: 'Supplier not found', success: false });
         }
+
+        // Update supplier's pending amounts based on order type
+        if (order.products[0].withoutTax === false) {
+            // For orders with tax
+            supplier.totalWithTaxOrdersPendingAmount = Math.max(0, (supplier.totalWithTaxOrdersPendingAmount || 0) - order.outstandingAmount);
+        } else {
+            // For orders without tax
+            supplier.totalWithoutTaxOrdersPendingAmount = Math.max(0, (supplier.totalWithoutTaxOrdersPendingAmount || 0) - order.outstandingAmount);
+        }
+
+        // Save the updated supplier
+        await supplier.save();
 
         // Delete all payments associated with this order's invoice number
         const deletedPayments = await SupplierPayment.deleteMany({ 
@@ -473,11 +483,12 @@ const deleteOrderById = async (req, res) => {
             message: 'Order and associated payments deleted successfully', 
             success: true,
             data: {
-                supplier: supplier ? {
+                supplier: {
                     name: supplier.supplier_name,
                     phone: supplier.supplier_Mobile,
-                    totalOrdersPendingAmount: supplier.totalOrdersPendingAmount
-                } : null,
+                    totalWithTaxOrdersPendingAmount: supplier.totalWithTaxOrdersPendingAmount,
+                    totalWithoutTaxOrdersPendingAmount: supplier.totalWithoutTaxOrdersPendingAmount
+                },
                 deletedPaymentsCount: deletedPayments.deletedCount
             }
         });
