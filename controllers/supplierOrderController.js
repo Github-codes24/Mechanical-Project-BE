@@ -1441,7 +1441,8 @@ module.exports = {
     updateOrderById,
     deleteOrderById,
     
-    addSupplierOrderPayment,
+    addSupplierOrderWithTaxPayment,
+    addSupplierOrderWithoutTaxPayment,
     getAllSupplierPayments,
     getParticularPayment,
     updatePayment,

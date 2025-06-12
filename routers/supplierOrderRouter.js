@@ -5,7 +5,8 @@ const {
     getOrderById,
     updateOrderById,
     deleteOrderById,
-    addSupplierOrderPayment,
+    addSupplierOrderWithTaxPayment,
+    addSupplierOrderWithoutTaxPayment,
     getAllSupplierPayments,
     getParticularPayment,
     updatePayment,
@@ -39,7 +40,8 @@ supplierOrderRouter.get('/getAllSuppliersWithSpecificFields', getAllSuppliersWit
 // Payment routes
 
 
-supplierOrderRouter.post('/payment/add', addSupplierOrderPayment);
+supplierOrderRouter.post('/payment/addSupplierOrderWithTaxPayment', addSupplierOrderWithTaxPayment);
+supplierOrderRouter.post('/payment/addSupplierOrderWithoutTaxPayment', addSupplierOrderWithoutTaxPayment);
 supplierOrderRouter.get('/payment/all', getAllSupplierPayments);
 supplierOrderRouter.get('/payment/:paymentId', getParticularPayment);
 supplierOrderRouter.put('/payment/:paymentId', updatePayment);
