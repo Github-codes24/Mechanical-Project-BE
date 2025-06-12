@@ -2276,7 +2276,7 @@ const addOrderWithTaxPayment = async (req, res) => {
       address,
       paymentAmount,
       paymentMode,
-      taxType: "With Tax",
+      taxType: "withTax",
       remark,
       date: new Date()
     });
@@ -2355,7 +2355,7 @@ const addOrderWithoutTaxPayment = async (req, res) => {
       address,
       paymentAmount,
       paymentMode,
-      taxType: "Without Tax",
+      taxType: "withoutTax",
       remark,
       date: new Date()
     });
