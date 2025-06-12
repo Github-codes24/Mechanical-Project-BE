@@ -649,6 +649,7 @@ const addOrder = async (req, res) => {
         phoneNumber: finalDeliveryDetails.phone,
         address: finalDeliveryDetails.address,
         paymentAmount: roundedPaidAmount,
+        orderId: newOrder.orderId,
         ordersPendingAmount: roundedTotalAmount,
         taxType: taxTypeForPayment,
         date: date ? new Date(date) : new Date(),
@@ -1563,6 +1564,7 @@ const deleteOrder = async (req, res) => {
     await user.save();
 
     // Delete all payments associated with this order
+    
     const deletedPayments = await Payment.deleteMany({ 
       orderId: orderId 
     });
