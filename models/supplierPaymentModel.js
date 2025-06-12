@@ -22,6 +22,11 @@ const supplierPaymentSchema = new mongoose.Schema({
     min: 0,
     default: 0
   },
+  taxType: {
+    type: String,
+    enum: ["withTax", "withoutTax"],
+    default: "withTax",
+  },
   paymentMode: {
     type: String,
     enum: ['Cash', 'Online']

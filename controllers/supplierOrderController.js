@@ -41,18 +41,24 @@ const createOrder = async (req, res) => {
         let calculatedTotalAmount = 0;
         const validatedProducts = [];
 
+        let taxTypeForPayment;
         if (products && products.length > 0) {
             for (const product of products) {
                 const { productName, quantity, price, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, taxPercentage } = product;
 
-                if (!productName || !quantity || !amount || !totalAmountWithTax || !totalAmountWithOutTax) {
-                    return res.status(400).json({ message: 'Product name, quantity, totalAmountWithTax, totalAmountWithOutTax, and amount are required', success: false });
+                if (!productName || !quantity || !amount || withoutTax === undefined || !totalAmountWithTax || !totalAmountWithOutTax) {
+                    return res.status(400).json({ message: 'Product name, quantity, withoutTax, totalAmountWithTax, totalAmountWithOutTax, and amount are required', success: false });
                 }
                 if (quantity <= 0) {
                     return res.status(400).json({ message: 'Quantity must be greater than zero', success: false });
                 }
                 if (amount < 0) {
                     return res.status(400).json({ message: 'Amount cannot be negative', success: false });
+                }
+                if (withoutTax === true) {
+                  taxTypeForPayment = "withoutTax";
+                } else {
+                  taxTypeForPayment = "withTax";
                 }
 
                 // Calculate product total based on withoutTax flag
@@ -122,6 +128,7 @@ const createOrder = async (req, res) => {
           address: supplierAddress,
           date: new Date(),
           ordersPendingAmount: outstandingAmount,
+          taxType: taxTypeForPayment,
         };
 
         if (amountPaid > 0) {
@@ -129,10 +136,14 @@ const createOrder = async (req, res) => {
         }
 
         const payment = new SupplierPayment(paymentData);
-
+        await payment.save();
 
         // Update supplier's totalOrdersPendingAmount
-        supplier.totalOrdersPendingAmount = (supplier.totalOrdersPendingAmount || 0) + order.outstandingAmount;
+        if (taxTypeForPayment === "withTax") {
+            supplier.totalWithTaxOrdersPendingAmount = (supplier.totalWithTaxOrdersPendingAmount || 0) + order.outstandingAmount;
+        } else {
+            supplier.totalWithoutTaxOrdersPendingAmount = (supplier.totalWithoutTaxOrdersPendingAmount || 0) + order.outstandingAmount;
+        }
         await supplier.save();
 
         return res.status(201).json({ 
@@ -265,12 +276,20 @@ const getOrderById = async (req, res) => {
 
         orderWithUpdatedProducts.products = updatedProducts;
 
+        let totalOrdersPendingAmount = 0;
+        if (orderWithUpdatedProducts.products[0].withoutTax === true) {
+            totalOrdersPendingAmount = supplier ? supplier.totalWithoutTaxOrdersPendingAmount : 0;
+        }
+        else if (orderWithUpdatedProducts.products[0].withoutTax === false) {
+            totalOrdersPendingAmount = supplier ? supplier.totalWithTaxOrdersPendingAmount : 0;
+        }
+
        return res
          .status(200)
          .json({
            message: "Order fetched successfully",
            data: orderWithUpdatedProducts,
-           totalOrdersPendingAmount: supplier ? supplier.totalOrdersPendingAmount : 0,
+           totalOrdersPendingAmount,
            success: true,
          });
     } catch (error) {
@@ -341,6 +360,7 @@ const updateOrderById = async (req, res) => {
         if (gstNumber) {
             order.gstNumber = gstNumber;
         }
+        let taxTypeForPayment;
         if (products && products.length > 0) {
             let calculatedTotalAmount = 0;
             const validatedProducts = [];
@@ -356,6 +376,11 @@ const updateOrderById = async (req, res) => {
                 }
                 if (amount < 0) {
                     return res.status(400).json({ message: 'Amount cannot be negative', success: false });
+                }
+                if (withoutTax === true) {
+                    taxTypeForPayment = "withoutTax";
+                } else {
+                    taxTypeForPayment = "withTax";
                 }
 
                 // Calculate product total based on withoutTax flag
@@ -398,7 +423,11 @@ const updateOrderById = async (req, res) => {
         if (supplier) {
             // Calculate the difference in outstanding amount
             const outstandingAmountDifference = order.outstandingAmount - oldOutstandingAmount;
-            supplier.totalOrdersPendingAmount = (supplier.totalOrdersPendingAmount || 0) + outstandingAmountDifference;
+            if (taxTypeForPayment === "withTax") {
+                supplier.totalWithTaxOrdersPendingAmount = (supplier.totalWithTaxOrdersPendingAmount || 0) + outstandingAmountDifference;
+            } else if (taxTypeForPayment === "withoutTax") {
+                supplier.totalWithoutTaxOrdersPendingAmount = (supplier.totalWithoutTaxOrdersPendingAmount || 0) + outstandingAmountDifference;
+            }
             await supplier.save();
         }
 
@@ -463,7 +492,7 @@ const deleteOrderById = async (req, res) => {
 };
 
 // Add Supplier Order Payment
-const addSupplierOrderPayment = async (req, res) => {
+const addSupplierOrderWithTaxPayment = async (req, res) => {
   try {
     const {
       supplierName,
@@ -501,9 +530,9 @@ const addSupplierOrderPayment = async (req, res) => {
     }
 
     // Check if payment amount exceeds total pending amount
-    if (paymentAmount > supplier.totalOrdersPendingAmount) {
+    if (paymentAmount > supplier.totalWithTaxOrdersPendingAmount) {
       return res.status(400).json({
-        message: `Payment amount exceeds total pending amount of ${supplier.totalOrdersPendingAmount}`,
+        message: `Payment amount exceeds total pending amount of ${supplier.totalWithTaxOrdersPendingAmount}`,
         success: false,
       });
     }
@@ -524,11 +553,92 @@ const addSupplierOrderPayment = async (req, res) => {
     await payment.save();
 
     // Update supplier's total pending amount
-    supplier.totalOrdersPendingAmount = (supplier.totalOrdersPendingAmount || 0) - paymentAmount;
+    supplier.totalWithTaxOrdersPendingAmount = (supplier.totalWithTaxOrdersPendingAmount || 0) - paymentAmount;
     await supplier.save();
 
-    res.status(201).json({
-      message: "Payment added successfully",
+    return res.status(201).json({
+      message: "With tax Payment added successfully",
+      payment,
+      supplier,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error adding payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const addSupplierOrderWithoutTaxPayment = async (req, res) => {
+  try {
+    const {
+      supplierName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      remark,
+      invoiceNumber
+    } = req.body;
+
+    // Validate required fields
+    if (!supplierName || !phoneNumber || !paymentAmount || !paymentMode || !invoiceNumber) {
+      return res.status(400).json({
+        message: "Missing required fields: supplierName, phoneNumber, paymentAmount, paymentMode, and invoiceNumber",
+        success: false,
+      });
+    }
+
+    // Find the supplier
+    const supplier = await Supplier.findOne({ supplier_Mobile: phoneNumber });
+    if (!supplier) {
+      return res.status(404).json({
+        message: "Supplier not found",
+        success: false,
+      });
+    }
+
+    // Check if payment amount is valid
+    if (paymentAmount <= 0) {
+      return res.status(400).json({
+        message: "Payment amount must be greater than 0",
+        success: false,
+      });
+    }
+
+    // Check if payment amount exceeds total pending amount
+    if (paymentAmount > supplier.totalWithoutTaxOrdersPendingAmount) {
+      return res.status(400).json({
+        message: `Payment amount exceeds total pending amount of ${supplier.totalOrdersPendingAmount}`,
+        success: false,
+      });
+    }
+
+    // Create new payment
+    const payment = new SupplierPayment({
+      supplierName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      taxType: "withoutTax",
+      remark,
+      invoiceNumber,
+      date: new Date()
+    });
+
+    // Save payment
+    await payment.save();
+
+    // Update supplier's total pending amount
+    supplier.totalWithoutTaxOrdersPendingAmount = (supplier.totalWithoutTaxOrdersPendingAmount || 0) - paymentAmount;
+    await supplier.save();
+
+    return res.status(201).json({
+      message: "Without tax Payment added successfully",
       payment,
       supplier,
       success: true,
@@ -776,12 +886,26 @@ const deletePayment = async (req, res) => {
 
         // Update supplier's total pending amount
         if (payment.paymentAmount) {
-          supplier.totalOrdersPendingAmount =
-            (supplier.totalOrdersPendingAmount || 0) + payment.paymentAmount;
+          if (payment.taxType === "withTax") {
+            supplier.totalWithTaxOrdersPendingAmount =
+              (supplier.totalWithTaxOrdersPendingAmount || 0) +
+              payment.paymentAmount;
+          } else if (payment.taxType === "withoutTax") {
+            supplier.totalWithoutTaxOrdersPendingAmount =
+              (supplier.totalWithoutTaxOrdersPendingAmount || 0) +
+              payment.paymentAmount;
+          }
         } else {
-          supplier.totalOrdersPendingAmount =
-            (supplier.totalOrdersPendingAmount || 0) +
-            (payment.ordersPendingAmount || 0);
+          if (payment.taxType === "withTax") {
+            supplier.totalWithTaxOrdersPendingAmount =
+              (supplier.totalWithTaxOrdersPendingAmount || 0) +
+              (payment.ordersPendingAmount || 0);
+          }
+          else if (payment.taxType === "withoutTax") {
+            supplier.totalWithoutTaxOrdersPendingAmount =
+              (supplier.totalWithoutTaxOrdersPendingAmount || 0) +
+              (payment.ordersPendingAmount || 0);
+          }
         }
         await supplier.save();
 
@@ -790,11 +914,7 @@ const deletePayment = async (req, res) => {
 
         res.status(200).json({
             message: "Payment deleted successfully",
-            supplier: {
-                name: supplier.supplier_name,
-                phone: supplier.supplier_Mobile,
-                totalOrdersPendingAmount: supplier.totalOrdersPendingAmount
-            },
+            supplier,
             success: true,
         });
     } catch (error) {
@@ -860,7 +980,7 @@ const getSupplierOrderIds = async (req, res) => {
 // Get All Suppliers with Specific Fields
 const getAllSuppliersWithSpecificFields = async (req, res) => {
     try {
-        const suppliers = await Supplier.find({}, { _id: 1, supplier_name: 1, supplier_email: 1, gstNumber: 1, supplier_address: 1, supplier_Mobile: 1, totalOrdersPendingAmount: 1 });
+        const suppliers = await Supplier.find({}, { _id: 1, supplier_name: 1, supplier_email: 1, gstNumber: 1, supplier_address: 1, supplier_Mobile: 1, totalWithTaxOrdersPendingAmount: 1, totalWithoutTaxOrdersPendingAmount: 1 });
         return res.status(200).json({ success: true, message: "Suppliers list fetched successfully", data: suppliers });
     } catch (error) {
         res.status(500).json({ message: 'Server error', error: error.message, success: false });
@@ -1137,10 +1257,18 @@ const deleteOrder = async (req, res) => {
 // Get all suppliers from payments
 const getAllSuppliersFromPayments = async (req, res) => {
   try {
-    const { page = 1, limit = 10, search } = req.query;
+    const { page = 1, limit = 10, search, taxType } = req.query;
     const currentPage = Number(page);
     const itemsPerPage = Number(limit);
     const skip = (currentPage - 1) * itemsPerPage;
+
+    let pendingAmountField;
+    if (taxType === 'withTax') {
+      pendingAmountField = 'totalWithTaxOrdersPendingAmount';
+    }
+    else if (taxType === 'withoutTax') {
+      pendingAmountField = 'totalWithoutTaxOrdersPendingAmount';
+    }
 
     // Build query for suppliers who have payments
     let query = {};
@@ -1155,10 +1283,18 @@ const getAllSuppliersFromPayments = async (req, res) => {
 
     // Find suppliers who have payments
     const suppliers = await Supplier.find(query)
-      .select('supplier_name supplier_Mobile supplier_email totalOrdersPendingAmount')
+      .select(`supplier_name supplier_Mobile supplier_email ${pendingAmountField}`)
       .skip(skip)
       .limit(itemsPerPage)
-      .sort({ totalOrdersPendingAmount: -1 });
+      .sort({ [pendingAmountField]: -1 });
+
+    // Format users with totalOrdersPendingAmount based on taxType
+    const formattedSuppliers = suppliers.map(supplier => {
+      return {
+        ...supplier.toObject(),
+        totalOrdersPendingAmount: supplier[pendingAmountField] || 0
+      };
+    });
 
     // Get total count for pagination
     const total = await Supplier.countDocuments(query);
@@ -1166,7 +1302,7 @@ const getAllSuppliersFromPayments = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      data: suppliers,
+      data: formattedSuppliers,
       pagination: {
         total,
         currentPage,
@@ -1190,7 +1326,7 @@ const getAllSuppliersFromPayments = async (req, res) => {
 const getSupplierPayments = async (req, res) => {
   try {
     const { supplierId } = req.params;
-    const { page = 1, limit = 10 } = req.query;
+    const { page = 1, limit = 10, taxType } = req.query;
     const currentPage = Number(page);
     const itemsPerPage = Number(limit);
     const skip = (currentPage - 1) * itemsPerPage;
@@ -1211,22 +1347,34 @@ const getSupplierPayments = async (req, res) => {
         message: "Supplier not found"
       });
     }
+    if (!taxType || (taxType !== "withTax" && taxType !== "withoutTax")) {
+      return res.status(400).json({
+        message: "Invalid or missing taxType. Must be 'withTax' or 'withoutTax'.",
+        success: false,
+      });
+    }
 
     // Get total count of payments
     const totalPayments = await SupplierPayment.countDocuments({
-      phoneNumber: supplier.supplier_Mobile
+      phoneNumber: supplier.supplier_Mobile, taxType
     });
 
     // Get paginated payments for the supplier
     const payments = await SupplierPayment.find({
-      phoneNumber: supplier.supplier_Mobile
+      phoneNumber: supplier.supplier_Mobile, taxType
     })
     .sort({ date: -1 })
     .skip(skip)
     .limit(itemsPerPage);
 
     // Calculate total pending amount
-    const totalPendingAmount = supplier.totalOrdersPendingAmount || 0;
+    let totalPendingAmount = 0;
+    if (taxType === 'withTax') {
+      totalPendingAmount = supplier.totalWithTaxOrdersPendingAmount || 0;
+    }
+    else if (taxType === 'withoutTax') {
+      totalPendingAmount = supplier.totalWithoutTaxOrdersPendingAmount || 0;
+    }
 
     // Format payment details with additional information
     const formattedPayments = payments.map(payment => {

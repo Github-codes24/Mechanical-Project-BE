@@ -28,11 +28,16 @@ const supplierSchema = new mongoose.Schema(
       trim: true,
       default: null,
     },
-    totalOrdersPendingAmount: {
+    totalWithTaxOrdersPendingAmount: {
       type: Number,
       default: 0,
       min: 0
-    }
+    },
+    totalWithoutTaxOrdersPendingAmount: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
   },
   { timestamps: true }
 );
