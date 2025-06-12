@@ -1110,7 +1110,7 @@ const supplierOrderSummary = async (req, res) => {
       pendingAmountField = "totalWithoutTaxOrdersPendingAmount";
     }
     // Get total outstanding amount
-    const totalOutstandingAmount = await SupplierOrder.aggregate([
+    const totalOutstandingAmount = await Supplier.aggregate([
       { $match: {
         [pendingAmountField]: { $gt: 0 },
       } },
