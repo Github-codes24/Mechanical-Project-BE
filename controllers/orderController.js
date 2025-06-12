@@ -1553,10 +1553,10 @@ const deleteOrder = async (req, res) => {
     // Update user's pending amounts based on order type
     if (order.products[0].withoutTax === false) {
       // For orders with tax
-      user.totalWithTaxOrdersPendingAmount = Math.max(0, (user.totalWithTaxOrdersPendingAmount || 0) - (order.pendingAmount));
+      user.totalWithTaxOrdersPendingAmount = Math.max(0, (user.totalWithTaxOrdersPendingAmount || 0) - (order.totalAmount));
     } else {
       // For orders without tax
-      user.totalWithoutTaxOrdersPendingAmount = Math.max(0, (user.totalWithoutTaxOrdersPendingAmount || 0) - order.pendingAmount);
+      user.totalWithoutTaxOrdersPendingAmount = Math.max(0, (user.totalWithoutTaxOrdersPendingAmount || 0) - order.totalAmount);
     }
 
     // Save the updated user

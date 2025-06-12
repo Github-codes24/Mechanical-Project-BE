@@ -127,7 +127,7 @@ const createOrder = async (req, res) => {
           phoneNumber: supplierMobile,
           address: supplierAddress,
           date: new Date(),
-          ordersPendingAmount: outstandingAmount,
+          ordersPendingAmount: totalAmount,
           taxType: taxTypeForPayment,
         };
 
@@ -461,10 +461,10 @@ const deleteOrderById = async (req, res) => {
         // Update supplier's pending amounts based on order type
         if (order.products[0].withoutTax === false) {
             // For orders with tax
-            supplier.totalWithTaxOrdersPendingAmount = Math.max(0, (supplier.totalWithTaxOrdersPendingAmount || 0) - order.outstandingAmount);
+            supplier.totalWithTaxOrdersPendingAmount = Math.max(0, (supplier.totalWithTaxOrdersPendingAmount || 0) - order.totalAmount);
         } else {
             // For orders without tax
-            supplier.totalWithoutTaxOrdersPendingAmount = Math.max(0, (supplier.totalWithoutTaxOrdersPendingAmount || 0) - order.outstandingAmount);
+            supplier.totalWithoutTaxOrdersPendingAmount = Math.max(0, (supplier.totalWithoutTaxOrdersPendingAmount || 0) - order.totalAmount);
         }
 
         // Save the updated supplier
