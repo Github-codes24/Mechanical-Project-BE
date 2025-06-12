@@ -990,7 +990,7 @@ const getAllSuppliersWithSpecificFields = async (req, res) => {
 // Get Supplier Order Summary
 const supplierOrderSummary = async (req, res) => {
   try {
-    const { startDate, endDate, page = 1, limit = 10, searchSupplierName } = req.query;
+    const { startDate, endDate, page = 1, limit = 10, searchSupplierName, taxType } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
     
     // Build date filter
@@ -1004,6 +1004,13 @@ const supplierOrderSummary = async (req, res) => {
         const endDateTime = new Date(endDate);
         endDateTime.setHours(23, 59, 59, 999);
         dateFilter.date.$lte = endDateTime;
+      }
+    }
+    if (taxType) {
+      if (taxType === "withTax") {
+        dateFilter["products.withoutTax"] = false;
+      } else if (taxType === "withoutTax") {
+        dateFilter["products.withoutTax"] = true;
       }
     }
 
@@ -1031,9 +1038,17 @@ const supplierOrderSummary = async (req, res) => {
         total: { $sum: { $round: ["$amountPaid", 2] } } 
       }}
     ]);
+    const matchStage = {};
+    if (taxType) {
+      matchStage.taxType = taxType; // Only add if taxType is provided
+    }
+    if (searchCustomerName) {
+      matchStage.supplier_name = { $regex: searchCustomerName, $options: 'i' };
+    }
 
     // Get total amount paid from payments
     const totalPaymentsReceived = await SupplierPayment.aggregate([
+      { $match: matchStage },
       { $group: {
         _id: null,
         total: { $sum: { $round: ["$paymentAmount", 2] } }
@@ -1076,12 +1091,21 @@ const supplierOrderSummary = async (req, res) => {
       }}
     ]);
 
+    // Determine the correct field based on taxType
+    let pendingAmountField;
+    if (taxType === "withTax") {
+      pendingAmountField = "totalWithTaxOrdersPendingAmount";
+    } else if (taxType === "withoutTax") {
+      pendingAmountField = "totalWithoutTaxOrdersPendingAmount";
+    }
     // Get total outstanding amount
     const totalOutstandingAmount = await SupplierOrder.aggregate([
-      { $match: dateFilter },
+      { $match: {
+        [pendingAmountField]: { $gt: 0 },
+      } },
       { $group: { 
         _id: null, 
-        total: { $sum: { $round: ["$outstandingAmount", 2] } } 
+        total: { $sum: { $round: [`$${pendingAmountField}`, 2] } } 
       }}
     ]);
 
