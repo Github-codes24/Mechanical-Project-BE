@@ -1053,8 +1053,8 @@ const supplierOrderSummary = async (req, res) => {
     if (taxType) {
       matchStage.taxType = taxType; // Only add if taxType is provided
     }
-    if (searchCustomerName) {
-      matchStage.supplier_name = { $regex: searchCustomerName, $options: 'i' };
+    if (searchSupplierName) {
+      matchStage.supplier_name = { $regex: searchSupplierName, $options: 'i' };
     }
 
     // Get total amount paid from payments
