@@ -1543,6 +1543,24 @@ const deleteOrder = async (req, res) => {
 
     // Find the user
     const user = await User.findById(order.userId);
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    // Update user's pending amounts based on order type
+    if (order.products[0].withoutTax === false) {
+      // For orders with tax
+      user.totalWithTaxOrdersPendingAmount = Math.max(0, (user.totalWithTaxOrdersPendingAmount || 0) - (order.pendingAmount));
+    } else {
+      // For orders without tax
+      user.totalWithoutTaxOrdersPendingAmount = Math.max(0, (user.totalWithoutTaxOrdersPendingAmount || 0) - order.pendingAmount);
+    }
+
+    // Save the updated user
+    await user.save();
 
     // Delete all payments associated with this order
     const deletedPayments = await Payment.deleteMany({ 
