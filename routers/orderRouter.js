@@ -1,6 +1,6 @@
 const express = require("express"); 
 const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrders,
-   addOrderPayment, getAllPayments, getParticularPayment, updateOrderPayment, deleteOrderPayment, getUserOrderIds, orderSummary, invoice, viewOrderSummaryDetails, paymentSlip, paymentHistory, getProductFromOrderHistory, userOrderSummary, getOrderById, getAllPendingPayments, deleteOrder, getAllPaymentSlips, getAllOrdersOverview, getAllUsersFromPayments, getUserPayments } = require("../controllers/orderController");
+   addOrderWithTaxPayment, addOrderWithoutTaxPayment, getAllPayments, getParticularPayment, deleteOrderPayment, getUserOrderIds, orderSummary, invoice, viewOrderSummaryDetails, paymentSlip, paymentHistory, getProductFromOrderHistory, userOrderSummary, getOrderById, getAllPendingPayments, deleteOrder, getAllPaymentSlips, getAllOrdersOverview, getAllUsersFromPayments, getUserPayments } = require("../controllers/orderController");
 const userOrderRouter = express.Router();
 const adminOrderRouter = express.Router();
  
@@ -24,10 +24,11 @@ userOrderRouter.get('/getAllPaymentSlips/:userId',getAllPaymentSlips)
 userOrderRouter.get("/getAllOrdersOverview/:userId",getAllOrdersOverview);
 
 adminOrderRouter.get("/getUserOrderIds/:userId", getUserOrderIds);
-adminOrderRouter.post("/addOrderPayment", addOrderPayment);
+adminOrderRouter.post("/addOrderWithTaxPayment", addOrderWithTaxPayment);
+adminOrderRouter.post("/addOrderWithoutTaxPayment", addOrderWithoutTaxPayment);
 adminOrderRouter.get("/getAllPayments", getAllPayments);
 adminOrderRouter.get("/getParticularPayment/:paymentId", getParticularPayment);
-adminOrderRouter.put("/updateOrderPayment/:paymentId", updateOrderPayment);
+// adminOrderRouter.put("/updateOrderPayment/:paymentId", updateOrderPayment);
 adminOrderRouter.delete("/deleteOrderPayment/:paymentId", deleteOrderPayment);
 
 // Payment routes
