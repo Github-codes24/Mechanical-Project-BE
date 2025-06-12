@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const Schema = mongoose.Schema;
 
 const supplierPaymentSchema = new mongoose.Schema({
   supplierName: {
@@ -16,6 +17,10 @@ const supplierPaymentSchema = new mongoose.Schema({
   paymentAmount: {
     type: Number,
     min: 0
+  },
+  orderId: {
+    type: Schema.Types.ObjectId,
+    ref: "SupplierOrder",
   },
   ordersPendingAmount: {
     type: Number,

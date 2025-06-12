@@ -472,8 +472,7 @@ const deleteOrderById = async (req, res) => {
 
         // Delete all payments associated with this order's invoice number
         const deletedPayments = await SupplierPayment.deleteMany({ 
-            invoiceNumber: order.invoiceNumber,
-            phoneNumber: order.supplierMobile 
+          orderId: id
         });
 
         // Delete the order
