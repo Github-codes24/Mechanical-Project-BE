@@ -26,8 +26,7 @@ const paymentSchema = new mongoose.Schema(
       min: [0, "Payment amount cannot be negative"]
     },
     orderId: {
-      type: Schema.Types.ObjectId,
-      ref: "Order",
+      type: String,
     },
     ordersPendingAmount: {
       type: Number,
