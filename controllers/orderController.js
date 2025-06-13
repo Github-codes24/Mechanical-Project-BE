@@ -1566,7 +1566,7 @@ const deleteOrder = async (req, res) => {
     // Delete all payments associated with this order
     
     const deletedPayments = await Payment.deleteMany({ 
-      orderId: orderId 
+      orderId: order.orderId 
     });
 
     // Delete the order
