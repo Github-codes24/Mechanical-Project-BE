@@ -463,7 +463,7 @@ const deleteOrderById = async (req, res) => {
         if (order.products[0].withoutTax === false) {
             // For orders with tax
             supplier.totalWithTaxOrdersPendingAmount = Math.max(0, (supplier.totalWithTaxOrdersPendingAmount || 0) - order.outstandingAmount);
-        } else {
+        } else if (order.products[0].withoutTax === true) {
             // For orders without tax
             supplier.totalWithoutTaxOrdersPendingAmount = Math.max(0, (supplier.totalWithoutTaxOrdersPendingAmount || 0) - order.outstandingAmount);
         }
