@@ -19,8 +19,7 @@ const supplierPaymentSchema = new mongoose.Schema({
     min: 0
   },
   orderId: {
-    type: Schema.Types.ObjectId,
-    ref: "SupplierOrder",
+    type: String,
   },
   ordersPendingAmount: {
     type: Number,
