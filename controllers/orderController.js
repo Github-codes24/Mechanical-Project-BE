@@ -1566,7 +1566,7 @@ const deleteOrder = async (req, res) => {
     // Delete all payments associated with this order
     
     const deletedPayments = await Payment.deleteMany({ 
-      orderId: order.orderId 
+      orderId: order.orderId
     });
 
     // Delete the order
@@ -2650,20 +2650,20 @@ const deleteOrderPayment = async (req, res) => {
     }
 
     // Update user's total pending amount
-    if (payment.paymentAmount) {
-      if (payment.taxType === "withTax") {
-        user.totalWithTaxOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount + payment.paymentAmount;
-      } else {
-        user.totalWithoutTaxOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount + payment.paymentAmount;
-      }
-    } else if (payment.ordersPendingAmount) {
-      if (payment.taxType === "withTax") {
-        user.totalWithTaxOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount + payment.ordersPendingAmount;
-      }
-      else {
-        user.totalWithoutTaxOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount + payment.ordersPendingAmount;
-      }
-    }
+    // if (payment.paymentAmount) {
+    //   if (payment.taxType === "withTax") {
+    //     user.totalWithTaxOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount + payment.paymentAmount;
+    //   } else {
+    //     user.totalWithoutTaxOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount + payment.paymentAmount;
+    //   }
+    // } else if (payment.ordersPendingAmount) {
+    //   if (payment.taxType === "withTax") {
+    //     user.totalWithTaxOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount + payment.ordersPendingAmount;
+    //   }
+    //   else {
+    //     user.totalWithoutTaxOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount + payment.ordersPendingAmount;
+    //   }
+    // }
     await user.save();
 
     // Delete the payment
