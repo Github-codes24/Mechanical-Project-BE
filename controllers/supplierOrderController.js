@@ -127,6 +127,7 @@ const createOrder = async (req, res) => {
           phoneNumber: supplierMobile,
           address: supplierAddress,
           date: new Date(),
+          orderId,
           ordersPendingAmount: totalAmount,
           taxType: taxTypeForPayment,
         };
