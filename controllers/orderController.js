@@ -1360,6 +1360,7 @@ const totalUsersOrdersPending = await User.aggregate([
         $project: {
           _id: 1,
           orderId: 1,
+          date: 1,
           createdAt: 1,
           status: 1,
           totalAmount: { $round: ["$totalAmount", 2] },
