@@ -1220,7 +1220,7 @@ const supplierOrderSummary = async (req, res) => {
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit))
-      .populate('supplierId', 'date', 'supplier_name supplier_Mobile supplier_address supplier_email gstNumber');
+      .populate('supplierId', 'date supplier_name supplier_Mobile supplier_address supplier_email gstNumber');
 
     // Calculate total amount received from both orders and payments
     const totalAmountFromOrders = totalAmountPaid[0]?.total || 0;
