@@ -2652,30 +2652,39 @@ const deleteOrderPayment = async (req, res) => {
     }
 
     // Update user's total pending amount
-    if (payment.paymentAmount) {
+    const amountToRevert = payment.paymentAmount || payment.ordersPendingAmount || 0;
+
+    if (amountToRevert > 0) {
       if (payment.taxType === "withTax") {
-        user.totalWithTaxOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount + payment.paymentAmount;
+        user.totalWithTaxOrdersPendingAmount += amountToRevert;
       } else {
-        user.totalWithoutTaxOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount + payment.paymentAmount;
+        user.totalWithoutTaxOrdersPendingAmount += amountToRevert;
       }
-    } else if (payment.ordersPendingAmount) {
-      if (payment.taxType === "withTax") {
-        user.totalWithTaxOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount + payment.ordersPendingAmount;
-      }
-      else {
-        user.totalWithoutTaxOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount + payment.ordersPendingAmount;
-      }
+      await user.save();
     }
-    await user.save();
 
-    // Delete the payment
-    await Payment.findByIdAndDelete(paymentId);
+    // Decide whether to delete or just set paymentAmount to 0
+    if (payment.ordersPendingAmount) {
+      // Just update paymentAmount to 0
+      payment.paymentAmount = 0;
+      await payment.save();
 
-    res.status(200).json({
-      message: "Payment deleted successfully",
-      user,
-      success: true,
-    });
+      return res.status(200).json({
+        message: "Payment amount set to 0 instead of deletion (ordersPendingAmount present)",
+        user,
+        updatedPayment: payment,
+        success: true,
+      });
+    } else {
+      // Delete the payment
+      await Payment.findByIdAndDelete(paymentId);
+
+      return res.status(200).json({
+        message: "Payment deleted successfully",
+        user,
+        success: true,
+      });
+    }
   } catch (error) {
     console.error("Error deleting payment:", error);
     res.status(500).json({
@@ -2685,6 +2694,7 @@ const deleteOrderPayment = async (req, res) => {
     });
   }
 };
+
 
 // Get Payment Modes
 const getPaymentModes = async (req, res) => {

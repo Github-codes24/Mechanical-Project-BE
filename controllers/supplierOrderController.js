@@ -992,38 +992,39 @@ const deletePayment = async (req, res) => {
         }
 
         // Update supplier's total pending amount
-        if (payment.paymentAmount) {
+        const amountToRevert = payment.paymentAmount || payment.ordersPendingAmount || 0;
+
+        if (amountToRevert > 0) {
           if (payment.taxType === "withTax") {
-            supplier.totalWithTaxOrdersPendingAmount =
-              (supplier.totalWithTaxOrdersPendingAmount || 0) +
-              payment.paymentAmount;
-          } else if (payment.taxType === "withoutTax") {
-            supplier.totalWithoutTaxOrdersPendingAmount =
-              (supplier.totalWithoutTaxOrdersPendingAmount || 0) +
-              payment.paymentAmount;
+            supplier.totalWithTaxOrdersPendingAmount += amountToRevert;
+          } else {
+            supplier.totalWithoutTaxOrdersPendingAmount += amountToRevert;
           }
-        } else {
-          if (payment.taxType === "withTax") {
-            supplier.totalWithTaxOrdersPendingAmount =
-              (supplier.totalWithTaxOrdersPendingAmount || 0) +
-              (payment.ordersPendingAmount || 0);
-          }
-          else if (payment.taxType === "withoutTax") {
-            supplier.totalWithoutTaxOrdersPendingAmount =
-              (supplier.totalWithoutTaxOrdersPendingAmount || 0) +
-              (payment.ordersPendingAmount || 0);
-          }
+          await supplier.save();
         }
-        await supplier.save();
 
-        // Delete the payment
-        await SupplierPayment.findByIdAndDelete(paymentId);
-
-        res.status(200).json({
-            message: "Payment deleted successfully",
+        // Decide whether to delete or just set paymentAmount to 0
+        if (payment.ordersPendingAmount) {
+          // Just update paymentAmount to 0
+          payment.paymentAmount = 0;
+          await payment.save();
+    
+          return res.status(200).json({
+            message: "Payment amount set to 0 instead of deletion (ordersPendingAmount present)",
             supplier,
+            updatedPayment: payment,
             success: true,
-        });
+          });
+        } else {
+          // Delete the payment
+          await SupplierPayment.findByIdAndDelete(paymentId);
+    
+          return res.status(200).json({
+            message: "Payment deleted successfully",
+            user,
+            success: true,
+          });
+        }
     } catch (error) {
         console.error("Error deleting payment:", error);
         res.status(500).json({
