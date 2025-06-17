@@ -135,7 +135,7 @@ const makeProductVisibleOrHiddenForApp = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: `Product visibility updated to ${isVisible}`,
+      message: `Product visibility updated to ${product.isVisible ? "visible" : "hidden"}`,
       data: updatedProduct,
     });
   } catch (error) {
