@@ -108,7 +108,6 @@ const addProduct = async (req, res) => {
 const makeProductVisibleOrHiddenForApp = async (req, res) => {
   try {
     const { id } = req.params;
-    const { isVisible } = req.body;
 
     if(!id){
       return res.status(400).json({
@@ -130,7 +129,7 @@ const makeProductVisibleOrHiddenForApp = async (req, res) => {
         .json({ success: false, message: "Product not found" });
     }
 
-    product.isVisible = isVisible;
+    product.isVisible = !product.isVisible; // Toggle visibility
 
     const updatedProduct = await product.save();
 
