@@ -1494,7 +1494,7 @@ const getSupplierPayments = async (req, res) => {
     const payments = await SupplierPayment.find({
       phoneNumber: supplier.supplier_Mobile, taxType
     })
-    .sort({ date: -1 })
+    .sort({ createdAt: -1 })
     .skip(skip)
     .limit(itemsPerPage);
 
