@@ -992,28 +992,28 @@ const deletePayment = async (req, res) => {
         }
 
         // Update supplier's total pending amount
-        // if (payment.paymentAmount) {
-        //   if (payment.taxType === "withTax") {
-        //     supplier.totalWithTaxOrdersPendingAmount =
-        //       (supplier.totalWithTaxOrdersPendingAmount || 0) +
-        //       payment.paymentAmount;
-        //   } else if (payment.taxType === "withoutTax") {
-        //     supplier.totalWithoutTaxOrdersPendingAmount =
-        //       (supplier.totalWithoutTaxOrdersPendingAmount || 0) +
-        //       payment.paymentAmount;
-        //   }
-        // } else {
-        //   if (payment.taxType === "withTax") {
-        //     supplier.totalWithTaxOrdersPendingAmount =
-        //       (supplier.totalWithTaxOrdersPendingAmount || 0) +
-        //       (payment.ordersPendingAmount || 0);
-        //   }
-        //   else if (payment.taxType === "withoutTax") {
-        //     supplier.totalWithoutTaxOrdersPendingAmount =
-        //       (supplier.totalWithoutTaxOrdersPendingAmount || 0) +
-        //       (payment.ordersPendingAmount || 0);
-        //   }
-        // }
+        if (payment.paymentAmount) {
+          if (payment.taxType === "withTax") {
+            supplier.totalWithTaxOrdersPendingAmount =
+              (supplier.totalWithTaxOrdersPendingAmount || 0) +
+              payment.paymentAmount;
+          } else if (payment.taxType === "withoutTax") {
+            supplier.totalWithoutTaxOrdersPendingAmount =
+              (supplier.totalWithoutTaxOrdersPendingAmount || 0) +
+              payment.paymentAmount;
+          }
+        } else {
+          if (payment.taxType === "withTax") {
+            supplier.totalWithTaxOrdersPendingAmount =
+              (supplier.totalWithTaxOrdersPendingAmount || 0) +
+              (payment.ordersPendingAmount || 0);
+          }
+          else if (payment.taxType === "withoutTax") {
+            supplier.totalWithoutTaxOrdersPendingAmount =
+              (supplier.totalWithoutTaxOrdersPendingAmount || 0) +
+              (payment.ordersPendingAmount || 0);
+          }
+        }
         await supplier.save();
 
         // Delete the payment
