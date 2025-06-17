@@ -2918,6 +2918,7 @@ const getUserPayments = async (req, res) => {
       const result = {
         paymentId: payment._id,
         date: payment.date,
+        remark: payment.remark || "",
         paymentAmount: payment.paymentAmount || 0,
         balanceAfterPayment: balanceAfterPayment,
       };
