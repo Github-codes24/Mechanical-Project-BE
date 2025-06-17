@@ -513,6 +513,7 @@ const addSupplierOrderPayment = async (req, res) => {
       paymentMode,
       withoutTax,
       remark,
+      date,
       invoiceNumber
     } = req.body;
 
@@ -568,7 +569,7 @@ const addSupplierOrderPayment = async (req, res) => {
       taxType: withoutTax ? "withoutTax" : "withTax",
       remark,
       invoiceNumber,
-      date: new Date()
+      date: date ? new Date(date) : new Date(),
     });
 
     // Save payment

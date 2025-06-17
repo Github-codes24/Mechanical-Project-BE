@@ -2255,7 +2255,8 @@ const addOrderPayment = async (req, res) => {
       paymentAmount,
       paymentMode,
       withoutTax,
-      remark
+      remark,
+      date
     } = req.body;
 
     // Validate required fields
@@ -2309,7 +2310,7 @@ const addOrderPayment = async (req, res) => {
       paymentMode,
       taxType: withoutTax ? "withoutTax" : "withTax",
       remark,
-      date: new Date()
+      date: date ? new Date(date) : new Date(),
     });
 
     // Save payment
