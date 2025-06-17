@@ -576,6 +576,7 @@ const getAdminProducts = async (req, res) => {
       $project: {
         _id: 1,
         name: 1,
+        isVisible: 1,
         description: 1,
         price: 1,
         tax: 1,
