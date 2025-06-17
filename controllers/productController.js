@@ -104,6 +104,46 @@ const addProduct = async (req, res) => {
     res.status(500).json({ success: false, message: "Internal server error", error: error.message });
   }
 };
+
+const makeProductVisibleOrHiddenForApp = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { isVisible } = req.body;
+
+    if(!id){
+      return res.status(400).json({
+        message:'id is required',
+        success:false
+      })
+    }
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid Product ID" });
+    }
+
+    const product = await Product.findById(id);
+
+    if (!product) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Product not found" });
+    }
+
+    product.isVisible = isVisible;
+
+    const updatedProduct = await product.save();
+
+    res.status(200).json({
+      success: true,
+      message: `Product visibility updated to ${isVisible}`,
+      data: updatedProduct,
+    });
+  } catch (error) {
+    console.error("Error updating product visibility:", error);
+    res.status(500).json({ success: false, message: "Internal server error" });
+  }
+}
  
 // Update product
 const updateProduct = async (req, res) => {
@@ -1147,6 +1187,7 @@ const deleteProductForSupplier = async (req, res) => {
 module.exports = {
   //admin functions for customer products
   addProduct,
+  makeProductVisibleOrHiddenForApp,
   getAdminProductById,
   updateProduct,
   deleteProduct,

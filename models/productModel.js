@@ -59,7 +59,10 @@ const productSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
- 
+    isVisible: {
+      type: Boolean,
+      default: true,
+    },
     points: {
       type: Number,
       min: 0,
