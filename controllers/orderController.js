@@ -1291,7 +1291,7 @@ const orderSummary = async (req, res) => {
         total: { 
           $sum: { 
             $round: [
-              { $multiply: ["$products.amount", "$products.quantity"] },
+              "$totalAmount",
               2
             ]
           }
@@ -1309,7 +1309,7 @@ const orderSummary = async (req, res) => {
         total: { 
           $sum: { 
             $round: [
-              { $multiply: ["$products.amount", "$products.quantity"] },
+              "$totalAmount",
               2
             ]
           }
