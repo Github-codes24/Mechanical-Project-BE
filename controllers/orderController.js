@@ -2858,7 +2858,7 @@ const getAllUsersFromPayments = async (req, res) => {
 const getUserPayments = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { page = 1, limit = 10, taxType } = req.query;
+    const { page = 1, limit = 10, taxType, startDate, endDate } = req.query;
     const currentPage = Number(page);
     const itemsPerPage = Number(limit);
     const skip = (currentPage - 1) * itemsPerPage;
@@ -2892,16 +2892,42 @@ const getUserPayments = async (req, res) => {
       });
     }
 
+    // Build date filter
+    let dateFilter = {};
+    if (startDate || endDate) {
+      dateFilter.date = {};
+      if (startDate) {
+        dateFilter.date.$gte = new Date(startDate);
+      }
+      if (endDate) {
+        const endDateTime = new Date(endDate);
+        endDateTime.setHours(23, 59, 59, 999);
+        dateFilter.date.$lte = endDateTime;
+      }
+    }
+
+    // Validate date filter
+    if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
+      return res.status(400).json({
+        message: "Invalid date range",
+        success: false,
+      });
+    }
+
     // Get total count of payments
     const totalPayments = await Payment.countDocuments({
-      phoneNumber: user.phone, taxType
+      phoneNumber: user.phone, 
+      taxType,
+      ...dateFilter
     });
 
     // Get paginated payments for the user
     const payments = await Payment.find({
-      phoneNumber: user.phone, taxType
+      phoneNumber: user.phone, 
+      taxType,
+      ...dateFilter
     })
-    .sort({ createdAt: -1 })
+    .sort({ createdAt: 1 })
     .skip(skip)
     .limit(itemsPerPage);
 
@@ -2953,6 +2979,10 @@ const getUserPayments = async (req, res) => {
         payments: formattedPayments,
         totalPendingAmount,
         totalPayments,
+        dateRange: {
+          startDate: startDate || null,
+          endDate: endDate || null
+        },
         pagination: {
           total: totalPayments,
           currentPage,

@@ -1458,7 +1458,7 @@ const getAllSuppliersFromPayments = async (req, res) => {
 const getSupplierPayments = async (req, res) => {
   try {
     const { supplierId } = req.params;
-    const { page = 1, limit = 10, taxType } = req.query;
+    const { page = 1, limit = 10, taxType, startDate, endDate } = req.query;
     const currentPage = Number(page);
     const itemsPerPage = Number(limit);
     const skip = (currentPage - 1) * itemsPerPage;
@@ -1486,16 +1486,42 @@ const getSupplierPayments = async (req, res) => {
       });
     }
 
+    // Build date filter
+    let dateFilter = {};
+    if (startDate || endDate) {
+      dateFilter.date = {};
+      if (startDate) {
+        dateFilter.date.$gte = new Date(startDate);
+      }
+      if (endDate) {
+        const endDateTime = new Date(endDate);
+        endDateTime.setHours(23, 59, 59, 999);
+        dateFilter.date.$lte = endDateTime;
+      }
+    }
+
+    // Validate date filter
+    if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
+      return res.status(400).json({
+        message: "Invalid date range",
+        success: false,
+      });
+    }
+
     // Get total count of payments
     const totalPayments = await SupplierPayment.countDocuments({
-      phoneNumber: supplier.supplier_Mobile, taxType
+      phoneNumber: supplier.supplier_Mobile, 
+      taxType,
+      ...dateFilter
     });
 
     // Get paginated payments for the supplier
     const payments = await SupplierPayment.find({
-      phoneNumber: supplier.supplier_Mobile, taxType
+      phoneNumber: supplier.supplier_Mobile, 
+      taxType,
+      ...dateFilter
     })
-    .sort({ createdAt: -1 })
+    .sort({ createdAt: 1 })
     .skip(skip)
     .limit(itemsPerPage);
 
@@ -1546,6 +1572,10 @@ const getSupplierPayments = async (req, res) => {
         payments: formattedPayments,
         totalPendingAmount,
         totalPayments,
+        dateRange: {
+          startDate: startDate || null,
+          endDate: endDate || null
+        },
         pagination: {
           total: totalPayments,
           currentPage,
