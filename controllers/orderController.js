@@ -2940,16 +2940,19 @@ const getUserPayments = async (req, res) => {
       totalPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
     }
 
+    let balanceAfterPayment = 0;
+
     // Format payment details with additional information
     const formattedPayments = payments.map(payment => {
-      // Find the payment's position in the sorted array
-      const paymentIndex = payments.findIndex(p => p._id.toString() === payment._id.toString());
-      
       // Calculate the balance after this payment
-      // For each payment, we need to add back all payments that came after it
-      let balanceAfterPayment = totalPendingAmount;
-      for (let i = 0; i < paymentIndex; i++) {
-        balanceAfterPayment += payments[i].paymentAmount || 0;
+      
+      // Add ordersPendingAmount and subtract paymentAmount
+      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+        balanceAfterPayment += payment.ordersPendingAmount;
+      }
+      
+      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+        balanceAfterPayment -= payment.paymentAmount;
       }
 
       const result = {
