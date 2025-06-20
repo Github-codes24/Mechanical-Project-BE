@@ -481,6 +481,146 @@ const getProducts = async (req, res) => {
       .json({ success: false, message: "Internal server error" });
   }
 };
+
+const getProductsForUser = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { category, sort, searchTitle, limit = 10, page = 1 } = req.query;
+    const currentPage = parseInt(page) || 1;
+    const pageSize = parseInt(limit) || 10;
+ 
+    if (userId) {
+      if (!mongoose.Types.ObjectId.isValid(userId)) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Invalid userId format" });
+      }
+ 
+      const user = await User.findById(userId);
+      if (!user) {
+        return res
+          .status(404)
+          .json({ success: false, message: "User not found" });
+      }
+    }
+ 
+    const query = [];
+ 
+    // Filter by category
+    if (category!==undefined ) {
+      if(category ==="null" || category ===null){
+        query.push({$match:{ category: null }});
+      }
+      else{
+        query.push({ $match: { category } });
+      }
+     
+    }
+    // Search by product name or category
+   if (searchTitle) {
+      query.push({
+        $match: {
+          $or: [
+            { name: { $regex: searchTitle, $options: "i" } },
+            { category: { $regex: searchTitle, $options: "i" } },
+          ],
+        },
+      });
+    }
+ 
+    //Lookup to join with product reviews
+    query.push(
+      {
+        $lookup: {
+          from: "productreviews",
+          localField: "_id",
+          foreignField: "productId",
+          as: "reviews",
+        },
+      },
+      {
+        $addFields: {
+          averageRating: { $ifNull: [{ $avg: "$reviews.rating" }, 0] },
+          reviewCount: { $size: "$reviews" },
+          oldPrice: {
+            $add: [
+              "$totalAmountWithTax",
+              { $multiply: ["$totalAmountWithTax", { $divide: ["$discount", 100] }] },
+            ],
+          },
+          discountedPrice:"$totalAmountWithTax" ,
+        },
+      }
+    );
+ 
+    // Sorting logic
+    const sortStage = {};
+    if (sort === "lowprice") {
+      sortStage.price = 1;
+    } else if (sort === "highprice") {
+      sortStage.price = -1;
+    } else if (sort === "toprated") {
+      sortStage.averageRating = -1;
+    } else if (sort === "bestoffer") {
+      sortStage.discount = -1;
+    }
+ 
+    if (Object.keys(sortStage).length) {
+      query.push({ $sort: sortStage });
+    }
+
+    // Filter documents where isVisible is true
+    query.push({ $match: { isVisible: true } });
+ 
+    // Pagination
+    query.push({ $skip: (currentPage - 1) * pageSize }, { $limit: pageSize });
+ 
+    // Select only required fields
+    query.push({
+      $project: {
+        _id: 1,
+        name: 1,
+        price: 1,
+        description: 1,
+        image: 1,
+        discount: 1,
+        points: 1,
+        averageRating: 1,
+        reviewCount: 1,
+        category: 1,
+        model: 1,
+        deliveryCharge: 1,
+        oldPrice: 1,
+        discountedPrice: 1,
+        
+      },
+    });
+ 
+    // Fetch products using aggregation
+    const products = await Product.aggregate(query);
+ 
+    // Get total product count
+    const countQuery = category ? { category, isVisible: true } : { isVisible: true };
+
+    const totalProducts = await Product.countDocuments(countQuery);
+    const totalPages = Math.ceil(totalProducts / pageSize);
+ 
+    return res.status(200).json({
+      success: true,
+      data: products,
+      currentPage,
+      totalProducts,
+      totalPages,
+      hasNextPage: currentPage < totalPages,
+      hasPrevPage: currentPage > 1,
+    });
+  } catch (error) {
+    console.error("Error fetching products:", error);
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error" });
+  }
+};
  
 //get product by ID
 const getProductById = async (req, res) => {
@@ -1202,5 +1342,6 @@ module.exports = {
   deleteProductForSupplier,
   //user functions
   getProducts,
+  getProductsForUser,
   getProductById,
 };
