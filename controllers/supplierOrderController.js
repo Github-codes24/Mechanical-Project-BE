@@ -1021,7 +1021,6 @@ const deletePayment = async (req, res) => {
     
           return res.status(200).json({
             message: "Payment deleted successfully",
-            user,
             success: true,
           });
         }
