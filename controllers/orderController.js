@@ -662,6 +662,7 @@ const addOrder = async (req, res) => {
         customerName: finalDeliveryDetails.name,
         phoneNumber: finalDeliveryDetails.phone,
         address: finalDeliveryDetails.address,
+        orderId: newOrder.orderId,
         ordersPendingAmount: roundedTotalAmount,
         taxType: taxTypeForPayment,
         date: new Date(),
