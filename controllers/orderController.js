@@ -530,7 +530,7 @@ const addOrder = async (req, res) => {
 
     let taxTypeForPayment;
     for (const product of products) {
-      const { productId, quantity, withoutTax, amount, getAllUsersFromPayments } = product;
+      const { productId, quantity, withoutTax, amount, productsTotalAmount } = product;
 
       if (!productId || !quantity || withoutTax === undefined, amount === undefined, productsTotalAmount === undefined) {
         return res.status(400).json({
@@ -794,7 +794,7 @@ const editOrder = async (req, res) => {
         });
       }
       for (const product of oldProducts) {
-        const { quantity, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, getAllUsersFromPayments } = product;
+        const { quantity, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, getAllUsersproductsTotalAmountFromPayments } = product;
         if (withoutTax === true) {
           taxTypeForPayment = "withoutTax";
         } else {
