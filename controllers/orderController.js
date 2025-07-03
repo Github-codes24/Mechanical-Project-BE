@@ -502,12 +502,12 @@ const addOrder = async (req, res) => {
 
     // Validate delivery details
     if (deliveryDetails) {
-      if (!deliveryDetails.phone || !/^\d{10}$/.test(deliveryDetails.phone)) {
-        return res.status(400).json({
-          message: "Valid phone number is required",
-          success: false,
-        });
-      }
+      // if (!deliveryDetails.phone || !/^\d{10}$/.test(deliveryDetails.phone)) {
+      //   return res.status(400).json({
+      //     message: "Valid phone number is required",
+      //     success: false,
+      //   });
+      // }
       if (deliveryDetails.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(deliveryDetails.email)) {
         return res.status(400).json({
           message: "Invalid email format",
@@ -532,9 +532,9 @@ const addOrder = async (req, res) => {
     for (const product of products) {
       const { productId, quantity, withoutTax, amount } = product;
 
-      if (!productId || !quantity || withoutTax === undefined) {
+      if (!productId || !quantity || withoutTax === undefined, amount === undefined, productsTotalAmount === undefined) {
         return res.status(400).json({
-          message: "productId, quantity, and withoutTax are required for each product",
+          message: "productId, quantity, amount, productsTotalAmount, and withoutTax are required for each product",
           success: false,
         });
       }
@@ -589,6 +589,7 @@ const addOrder = async (req, res) => {
         name: productDetails.name,
         amount,
         quantity,
+        productsTotalAmount,
         total: productTotal,
         points: productDetails.points,
         discount: productDetails.discount,
@@ -665,7 +666,7 @@ const addOrder = async (req, res) => {
         orderId: newOrder.orderId,
         ordersPendingAmount: roundedTotalAmount,
         taxType: taxTypeForPayment,
-        date: new Date(),
+        date: date ? new Date(date) : new Date(),
         ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
       });
       await payment.save();
@@ -829,7 +830,7 @@ const editOrder = async (req, res) => {
 
       if (newProducts && Array.isArray(newProducts) && newProducts.length > 0) {
         for (const product of newProducts) {
-          const { productId, quantity, amount, withoutTax } = product;
+          const { productId, quantity, amount, withoutTax, productsTotalAmount } = product;
 
           // Validate MongoDB ObjectId for productId
           if (!mongoose.Types.ObjectId.isValid(productId)) {
@@ -857,6 +858,7 @@ const editOrder = async (req, res) => {
             productId,
             name: productDetails.name,
             amount: amount,
+            productsTotalAmount: productsTotalAmount,
             points: productDetails.points,
             discount: productDetails.discount,
             tax: productDetails.tax,

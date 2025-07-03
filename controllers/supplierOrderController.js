@@ -8,8 +8,8 @@ const generateSupplierOrderId = require('../utils/generateSupplierOrderId');
 const createOrder = async (req, res) => {
     try {
         const { invoiceNumber, date, supplierId, supplierName, supplierMobile, supplierEmail, supplierAddress, gstNumber, products, totalAmount, amountPaid, outstandingAmount } = req.body;
-        if (!invoiceNumber || !supplierId || !supplierName) {
-            return res.status(400).json({ message: 'Supplier ID, invoiceNumber and Name are required', success: false });
+        if (!supplierId || !supplierName) {
+            return res.status(400).json({ message: 'Supplier ID and Name are required', success: false });
         }
         if (!mongoose.Types.ObjectId.isValid(supplierId)) {
             return res.status(400).json({ message: 'Invalid Supplier ID', success: false });
@@ -44,10 +44,10 @@ const createOrder = async (req, res) => {
         let taxTypeForPayment;
         if (products && products.length > 0) {
             for (const product of products) {
-                const { productName, quantity, price, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, taxPercentage } = product;
+                const { productName, quantity, price, amount, productsTotalAmount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, taxPercentage } = product;
 
-                if (!productName || !quantity || !amount || withoutTax === undefined || !totalAmountWithTax || !totalAmountWithOutTax) {
-                    return res.status(400).json({ message: 'Product name, quantity, withoutTax, totalAmountWithTax, totalAmountWithOutTax, and amount are required', success: false });
+                if (!productName || !quantity || !amount ||!productsTotalAmount  || withoutTax === undefined || !totalAmountWithTax || !totalAmountWithOutTax) {
+                    return res.status(400).json({ message: 'Product name, quantity, productsTotalAmount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, and amount are required', success: false });
                 }
                 if (quantity <= 0) {
                     return res.status(400).json({ message: 'Quantity must be greater than zero', success: false });
@@ -126,7 +126,7 @@ const createOrder = async (req, res) => {
           supplierName,
           phoneNumber: supplierMobile,
           address: supplierAddress,
-          date: new Date(),
+          date: date ? new Date(date) : new Date(),
           orderId,
           ordersPendingAmount: totalAmount,
           taxType: taxTypeForPayment,
@@ -367,10 +367,10 @@ const updateOrderById = async (req, res) => {
             const validatedProducts = [];
 
             for (const product of products) {
-                const { productName, quantity, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, taxPercentage } = product;
+                const { productName, quantity, amount, productsTotalAmount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, taxPercentage } = product;
 
-                if (!productName || !quantity || !amount || !totalAmountWithTax || !totalAmountWithOutTax) {
-                    return res.status(400).json({ message: 'Product name, quantity, totalAmountWithTax, totalAmountWithOutTax, and amount are required', success: false });
+                if (!productName || !quantity || !amount || !productsTotalAmount || !totalAmountWithTax || !totalAmountWithOutTax) {
+                    return res.status(400).json({ message: 'Product name, quantity, productsTotalAmount, totalAmountWithTax, totalAmountWithOutTax, and amount are required', success: false });
                 }
                 if (quantity <= 0) {
                     return res.status(400).json({ message: 'Quantity must be greater than zero', success: false });

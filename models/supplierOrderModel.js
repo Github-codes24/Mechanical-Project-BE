@@ -12,7 +12,6 @@ const OrderSchema = new Schema(
     },
     invoiceNumber: {
       type: String,
-      required: true,
     },
     date: {
       type: Date,
@@ -55,6 +54,12 @@ const OrderSchema = new Schema(
           type: Number,
           required: true,
           min: 0,
+        },
+        productsTotalAmount: {
+          type: Number,
+          required: true,
+          min: 0,
+          default: 0,
         },
         withoutTax: {
           type: Boolean,

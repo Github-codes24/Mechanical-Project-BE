@@ -39,6 +39,12 @@ const orderSchema = new mongoose.Schema(
             required: true,
             min: 0,
           },
+          productsTotalAmount: {
+            type: Number,
+            required: true,
+            min: 0,
+            default: 0,
+          },
           tax: {
             type: Number,
             required: true,
