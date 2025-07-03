@@ -1164,37 +1164,19 @@ const supplierOrderSummary = async (req, res) => {
 
     // Get total tax invoice amount (products with tax)
     const totalTaxInvoiceResult = await SupplierOrder.aggregate([
-      { $match: dateFilter },
-      { $unwind: "$products" },
-      { $match: { "products.withoutTax": false } },
-      { $group: { 
-        _id: null, 
-        total: { 
-          $sum: { 
-            $round: [
-              "$totalAmount",
-              2
-            ]
-          }
-        }
+      { $match: { ...dateFilter, "products.withoutTax": false } }, // Only orders where at least one product is with tax
+      { $group: {
+        _id: null,
+        total: { $sum: { $round: ["$totalAmount", 2] } }
       }}
     ]);
 
     // Get total delivery memo amount (products without tax)
     const deliveryMemoResult = await SupplierOrder.aggregate([
-      { $match: dateFilter },
-      { $unwind: "$products" },
-      { $match: { "products.withoutTax": true } },
-      { $group: { 
-        _id: null, 
-        total: { 
-          $sum: { 
-            $round: [
-              "$totalAmount",
-              2
-            ]
-          }
-        }
+      { $match: { ...dateFilter, "products.withoutTax": true } }, // Only orders where at least one product is without tax
+      { $group: {
+        _id: null,
+        total: { $sum: { $round: ["$totalAmount", 2] } }
       }}
     ]);
 
