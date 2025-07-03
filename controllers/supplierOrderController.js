@@ -1401,11 +1401,30 @@ const getAllSuppliersFromPayments = async (req, res) => {
       .limit(itemsPerPage)
       .sort({ [pendingAmountField]: -1 });
 
-    // Format users with totalOrdersPendingAmount based on taxType
+    // Get advance payments for all suppliers in this page
+    const totalAdvanceAmountOfSupplier = await SupplierPayment.aggregate([
+      {
+        $match: {
+          phoneNumber: { $in: suppliers.map(supplier => supplier.supplier_Mobile) },
+          taxType: taxType || 'withTax'
+        }
+      },
+      {
+        $group: {
+          _id: "$phoneNumber",
+          totalAdvanceAmount: { $sum: "$paymentAmount" }
+        }
+      }
+    ]);
+
+    // Format suppliers with totalOrdersPendingAmount and totalAdvanceAmount
     const formattedSuppliers = suppliers.map(supplier => {
       return {
         ...supplier.toObject(),
-        totalOrdersPendingAmount: supplier[pendingAmountField] || 0
+        totalOrdersPendingAmount: supplier[pendingAmountField] || 0,
+        totalAdvanceAmount: totalAdvanceAmountOfSupplier.find(
+          payment => payment._id === supplier.supplier_Mobile
+        )?.totalAdvanceAmount || 0,
       };
     });
 
@@ -1515,37 +1534,27 @@ const getSupplierPayments = async (req, res) => {
       totalPendingAmount = supplier.totalWithoutTaxOrdersPendingAmount || 0;
     }
 
-    let balanceAfterPayment = 0;
-
-    // Format payment details with additional information
+    // Fix: Calculate running balance after each payment
+    let runningBalance = totalPendingAmount;
     const formattedPayments = payments.map(payment => {
-      // Calculate the balance after this payment
-      
-      // Add ordersPendingAmount and subtract paymentAmount
-      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
-        balanceAfterPayment += payment.ordersPendingAmount;
-      }
-      
-      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
-        balanceAfterPayment -= payment.paymentAmount;
-      }
-
+      // For each payment, show the balance before this payment
       const result = {
         paymentId: payment._id,
         date: payment.date,
         remark: payment.remark || "",
         paymentAmount: payment.paymentAmount || 0,
-        balanceAfterPayment: balanceAfterPayment,
+        balanceAfterPayment: runningBalance,
       };
-
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         result.newOrderPendingAmount = payment.ordersPendingAmount;
+        runningBalance += payment.ordersPendingAmount;
       }
-
+      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+        runningBalance -= payment.paymentAmount;
+      }
       if (payment.paymentMode) {
         result.paymentMode = payment.paymentMode;
       }
-
       return result;
     });
 
