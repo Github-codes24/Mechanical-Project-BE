@@ -530,7 +530,7 @@ const addOrder = async (req, res) => {
 
     let taxTypeForPayment;
     for (const product of products) {
-      const { productId, quantity, withoutTax, amount } = product;
+      const { productId, quantity, withoutTax, amount, getAllUsersFromPayments } = product;
 
       if (!productId || !quantity || withoutTax === undefined, amount === undefined, productsTotalAmount === undefined) {
         return res.status(400).json({
@@ -794,7 +794,7 @@ const editOrder = async (req, res) => {
         });
       }
       for (const product of oldProducts) {
-        const { quantity, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax } = product;
+        const { quantity, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, getAllUsersFromPayments } = product;
         if (withoutTax === true) {
           taxTypeForPayment = "withoutTax";
         } else {
@@ -2780,6 +2780,12 @@ const getAllUsersFromPayments = async (req, res) => {
 
     // Determine the correct field to use for pending amount based on taxType
     let pendingAmountField;
+    if (!taxType) {
+      return res.status(400).json({
+        message: "taxType is required. Must be 'withTax' or 'withoutTax'.",
+        success: false,
+      });
+    }
     if (taxType === "withTax") {
       pendingAmountField = "totalWithTaxOrdersPendingAmount";
     } else if (taxType === "withoutTax") {
@@ -2804,11 +2810,30 @@ const getAllUsersFromPayments = async (req, res) => {
       .limit(itemsPerPage)
       .sort({ [pendingAmountField]: -1 });
 
+    // check if payment is present in Payment collection
+    const totalAdvanceAmountOfUser = await Payment.aggregate([
+      {
+        $match: {
+          phoneNumber: { $in: users.map(user => user.phone) },
+          taxType: taxType || "withTax" // Default to "withTax" if
+          // taxType is not provided
+        }
+      },
+      {
+        $group: {
+          _id: "$phoneNumber",
+          totalAdvanceAmount: { $sum: "$paymentAmount" }
+        }
+      }
+    ]);
     // Format users with totalOrdersPendingAmount based on taxType
     const formattedUsers = users.map(user => {
       return {
         ...user.toObject(),
-        totalOrdersPendingAmount: user[pendingAmountField] || 0
+        totalOrdersPendingAmount: user[pendingAmountField] || 0,
+        totalAdvanceAmount: totalAdvanceAmountOfUser.find(
+          payment => payment._id === user.phone
+        )?.totalAdvanceAmount || 0,
       };
     });
 
