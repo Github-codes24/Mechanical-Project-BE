@@ -2803,12 +2803,27 @@ const getAllUsersFromPayments = async (req, res) => {
       };
     }
 
-    // Find users
-    const users = await User.find(query)
-      .select(`fullName phone email customerType ${pendingAmountField}`)
-      .skip(skip)
-      .limit(itemsPerPage)
-      .sort({ [pendingAmountField]: -1 });
+    // Find users: first sort all, then paginate in JS
+    let allUsers = await User.aggregate([
+      { $match: query },
+      {
+        $addFields: {
+          sortPending: { $ifNull: [`$${pendingAmountField}`, 0] }
+        }
+      },
+      { $sort: { sortPending: -1 } },
+      {
+        $project: {
+          fullName: 1,
+          phone: 1,
+          email: 1,
+          customerType: 1,
+          [pendingAmountField]: 1
+        }
+      }
+    ]);
+    // Now paginate in JS
+    const users = allUsers.slice(skip, skip + itemsPerPage);
 
     // check if payment is present in Payment collection
     const totalAdvanceAmountOfUser = await Payment.aggregate([
@@ -2829,7 +2844,7 @@ const getAllUsersFromPayments = async (req, res) => {
     // Format users with totalOrdersPendingAmount based on taxType
     const formattedUsers = users.map(user => {
       return {
-        ...user.toObject(),
+        ...user, // Use plain object, not .toObject()
         totalOrdersPendingAmount: user[pendingAmountField] || 0,
         totalAdvanceAmount: totalAdvanceAmountOfUser.find(
           payment => payment._id === user.phone
@@ -2950,39 +2965,28 @@ const getUserPayments = async (req, res) => {
       totalPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
     }
 
-    let balanceAfterPayment = 0;
-
-    // Format payment details with additional information
+    // Fix: Calculate running balance after each payment
+    let runningBalance = totalPendingAmount;
     const formattedPayments = payments.map(payment => {
-      // Calculate the balance after this payment
-      
-      // Add ordersPendingAmount and subtract paymentAmount
-      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
-        balanceAfterPayment += payment.ordersPendingAmount;
-      }
-      
-      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
-        balanceAfterPayment -= payment.paymentAmount;
-      }
-
+      // For each payment, show the balance before this payment
       const result = {
         paymentId: payment._id,
         date: payment.date,
         remark: payment.remark || "",
         paymentAmount: payment.paymentAmount || 0,
-        balanceAfterPayment: balanceAfterPayment,
+        balanceAfterPayment: runningBalance,
       };
-
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         result.newOrderPendingAmount = payment.ordersPendingAmount;
+        runningBalance += payment.ordersPendingAmount;
       }
-
+      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+        runningBalance -= payment.paymentAmount;
+      }
       if (payment.paymentMode) {
         result.paymentMode = payment.paymentMode;
       }
-
       return result;
-
     });
 
     res.status(200).json({
