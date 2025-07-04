@@ -43,7 +43,7 @@ const createOrder = async (req, res) => {
         let taxTypeForPayment;
         if (products && products.length > 0) {
             for (const product of products) {
-                const { productName, quantity, price, amount, productsTotalAmount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, taxPercentage } = product;
+                const { productName, quantity, price, amount, productsTotalAmount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, taxPercentage, productId } = product;
 
                 if (!productName || !quantity || !amount ||!productsTotalAmount  || withoutTax === undefined || !totalAmountWithTax || !totalAmountWithOutTax) {
                     return res.status(400).json({ message: 'Product name, quantity, productsTotalAmount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, and amount are required', success: false });

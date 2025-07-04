@@ -40,6 +40,11 @@ const OrderSchema = new Schema(
     },
     products: [
       {
+        productId: {
+          type: Schema.Types.ObjectId,
+          ref: "supplierProduct",
+          required: true,
+        },
         productName: {
           type: String,
           required: true,
