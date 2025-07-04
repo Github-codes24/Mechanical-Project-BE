@@ -692,7 +692,7 @@ const getAdminProducts = async (req, res) => {
     const { searchTitle, limit = 10, page = 1 } = req.query;
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
-    const { orderId, productId } = req.body;
+    const { productId } = req.body;
  
     // Initialize aggregation pipeline
     const query = [];
@@ -707,9 +707,18 @@ const getAdminProducts = async (req, res) => {
         },
       });
     }
- 
-   
- 
+
+    // Exclude products by productId if provided
+    if (productId) {
+      if (Array.isArray(productId)) {
+        // Exclude all productIds in the array
+        query.push({ $match: { _id: { $nin: productId.map(id => mongoose.Types.ObjectId(id)) } } });
+      } else {
+        // Exclude single productId
+        query.push({ $match: { _id: { $ne: mongoose.Types.ObjectId(productId) } } });
+      }
+    }
+
     // Select only the required fields for admin
     query.push({
       $project: {
