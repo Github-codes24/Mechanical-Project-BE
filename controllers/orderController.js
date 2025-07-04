@@ -678,7 +678,7 @@ const addOrder = async (req, res) => {
         address: finalDeliveryDetails.address,
         paymentAmount: roundedPaidAmount,
         orderId: newOrder.orderId,
-        ordersPendingAmount: roundedTotalAmount,
+        ordersPendingAmount: roundedPendingAmount,
         taxType: taxTypeForPayment,
         date: date ? new Date(date) : new Date(),
         ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
@@ -2669,11 +2669,13 @@ const deleteOrderPayment = async (req, res) => {
     if (amountToRevert > 0) {
       if (payment.taxType === "withTax") {
         if (user.totalWithTaxOrdersPendingAmount > 0) {
-          user.totalWithTaxOrdersPendingAmount += amountToRevert;
+          const addable = Math.min(amountToRevert, user.totalWithTaxOrdersPendingAmount);
+          user.totalWithTaxOrdersPendingAmount += addable;
         }
       } else {
         if (user.totalWithoutTaxOrdersPendingAmount > 0) {
-          user.totalWithoutTaxOrdersPendingAmount += amountToRevert;
+          const addable = Math.min(amountToRevert, user.totalWithoutTaxOrdersPendingAmount);
+          user.totalWithoutTaxOrdersPendingAmount += addable;
         }
       }
       await user.save();

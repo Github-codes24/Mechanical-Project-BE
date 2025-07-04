@@ -127,7 +127,7 @@ const createOrder = async (req, res) => {
           address: supplierAddress,
           date: date ? new Date(date) : new Date(),
           orderId,
-          ordersPendingAmount: totalAmount,
+          ordersPendingAmount: outstandingAmount,
           taxType: taxTypeForPayment,
         };
 
@@ -996,11 +996,13 @@ const deletePayment = async (req, res) => {
         if (amountToRevert > 0) {
           if (payment.taxType === "withTax") {
             if (supplier.totalWithTaxOrdersPendingAmount > 0) {
-              supplier.totalWithTaxOrdersPendingAmount += amountToRevert;
+              const addable = Math.min(amountToRevert, supplier.totalWithTaxOrdersPendingAmount);
+              supplier.totalWithTaxOrdersPendingAmount += addable;
             }
           } else {
             if (supplier.totalWithoutTaxOrdersPendingAmount > 0) {
-              supplier.totalWithoutTaxOrdersPendingAmount += amountToRevert;
+              const addable = Math.min(amountToRevert, supplier.totalWithoutTaxOrdersPendingAmount);
+              supplier.totalWithoutTaxOrdersPendingAmount += addable;
             }
           }
           await supplier.save();
