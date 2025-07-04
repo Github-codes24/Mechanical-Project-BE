@@ -1563,13 +1563,7 @@ const getSupplierPayments = async (req, res) => {
     // Fix: Calculate running balance after each payment
     let runningBalance = totalPendingAmount;
     const formattedPayments = payments.map(payment => {
-      // For each payment, show the balance after this payment
-      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
-        runningBalance += payment.ordersPendingAmount;
-      }
-      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
-        runningBalance -= payment.paymentAmount;
-      }
+      // For each payment, show the balance before this payment
       const result = {
         paymentId: payment._id,
         date: payment.date,
@@ -1579,6 +1573,10 @@ const getSupplierPayments = async (req, res) => {
       };
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         result.newOrderPendingAmount = payment.ordersPendingAmount;
+        runningBalance += payment.ordersPendingAmount;
+      }
+      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+        runningBalance -= payment.paymentAmount;
       }
       if (payment.paymentMode) {
         result.paymentMode = payment.paymentMode;
