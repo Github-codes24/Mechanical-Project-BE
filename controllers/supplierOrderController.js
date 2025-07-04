@@ -1448,9 +1448,10 @@ const getAllSuppliersFromPayments = async (req, res) => {
       return {
         ...supplier, // Use plain object
         totalOrdersPendingAmount: supplier[pendingAmountField] || 0,
-        totalAdvanceAmount: totalAdvanceAmountOfSupplier.find(
-          payment => payment._id === supplier.supplier_Mobile
-        )?.totalAdvanceAmount || 0,
+        totalAdvanceAmount:
+          (supplier[pendingAmountField] === 0)
+            ? (totalAdvanceAmountOfSupplier.find(payment => payment._id === supplier.supplier_Mobile)?.totalAdvanceAmount || 0)
+            : 0
       };
     });
 

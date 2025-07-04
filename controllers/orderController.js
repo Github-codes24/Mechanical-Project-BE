@@ -2879,9 +2879,10 @@ const getAllUsersFromPayments = async (req, res) => {
       return {
         ...user, // Use plain object, not .toObject()
         totalOrdersPendingAmount: user[pendingAmountField] || 0,
-        totalAdvanceAmount: totalAdvanceAmountOfUser.find(
-          payment => payment._id === user.phone
-        )?.totalAdvanceAmount || 0,
+        totalAdvanceAmount:
+          (user[pendingAmountField] === 0)
+            ? (totalAdvanceAmountOfUser.find(payment => payment._id === user.phone)?.totalAdvanceAmount || 0)
+            : 0
       };
     });
 
