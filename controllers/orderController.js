@@ -3080,5 +3080,5 @@ module.exports = {
   getPaymentModes,
   getAllUsersFromPayments,
   getUserPayments,
-  getAllSuppliersFromPayments,
+  // getAllSuppliersFromPayments,
 };
