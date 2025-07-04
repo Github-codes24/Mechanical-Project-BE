@@ -366,7 +366,7 @@ const updateOrderById = async (req, res) => {
             const validatedProducts = [];
 
             for (const product of products) {
-                const { productName, quantity, amount, productsTotalAmount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, taxPercentage } = product;
+                const { productName, quantity, amount, productsTotalAmount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, taxPercentage, productId } = product;
 
                 if (!productName || !quantity || !amount || !productsTotalAmount || !totalAmountWithTax || !totalAmountWithOutTax) {
                     return res.status(400).json({ message: 'Product name, quantity, productsTotalAmount, totalAmountWithTax, totalAmountWithOutTax, and amount are required', success: false });
