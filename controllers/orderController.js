@@ -2668,9 +2668,13 @@ const deleteOrderPayment = async (req, res) => {
 
     if (amountToRevert > 0) {
       if (payment.taxType === "withTax") {
-        user.totalWithTaxOrdersPendingAmount += amountToRevert;
+        if (user.totalWithTaxOrdersPendingAmount > 0) {
+          user.totalWithTaxOrdersPendingAmount += amountToRevert;
+        }
       } else {
-        user.totalWithoutTaxOrdersPendingAmount += amountToRevert;
+        if (user.totalWithoutTaxOrdersPendingAmount > 0) {
+          user.totalWithoutTaxOrdersPendingAmount += amountToRevert;
+        }
       }
       await user.save();
     }
