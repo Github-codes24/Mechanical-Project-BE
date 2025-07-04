@@ -689,13 +689,12 @@ const getProductById = async (req, res) => {
 // admin getAllProducts
 const getAdminProducts = async (req, res) => {
   try {
-    const { searchTitle, limit = 10, page = 1 } = req.query;
+    const { searchTitle, limit = 10, page = 1, productId } = req.query;
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
-    const { productId } = req.body;
- 
-    // Initialize aggregation pipeline
+
     const query = [];
+
     // Filter by search title
     if (searchTitle) {
       query.push({
@@ -708,18 +707,19 @@ const getAdminProducts = async (req, res) => {
       });
     }
 
-    // Exclude products by productId if provided
+    // Exclude products by productId
     if (productId) {
-      if (Array.isArray(productId)) {
-        // Exclude all productIds in the array
-        query.push({ $match: { _id: { $nin: productId.map(id => new mongoose.Types.ObjectId(id)) } } });
-      } else {
-        // Exclude single productId
-        query.push({ $match: { _id: { $ne: new mongoose.Types.ObjectId(productId) } } });
-      }
+      const productIdsArray = Array.isArray(productId)
+        ? productId
+        : typeof productId === "string" && productId.includes(",")
+        ? productId.split(",")
+        : [productId];
+
+      const objectIdArray = productIdsArray.map(id => new mongoose.Types.ObjectId(id));
+      query.push({ $match: { _id: { $nin: objectIdArray } } });
     }
 
-    // Select only the required fields for admin
+    // Project only required fields
     query.push({
       $project: {
         _id: 1,
@@ -729,36 +729,41 @@ const getAdminProducts = async (req, res) => {
         price: 1,
         tax: 1,
         category: 1,
-        deliveryCharge:1,
-        image:1,
-        points:1,
+        deliveryCharge: 1,
+        image: 1,
+        points: 1,
         discount: 1,
         totalAmountWithTax: 1,
         totalAmountWithOutTax: 1,
         createdAt: 1,
       },
     });
- 
-    // Pagination
+
+    // Sort and paginate
     query.push({ $sort: { createdAt: -1 } });
     query.push({ $skip: (currentPage - 1) * pageSize });
-    query.push({ $limit: pageSize }); 
- 
-    // Fetch products
+    query.push({ $limit: pageSize });
+
     const products = await Product.aggregate(query);
- 
-    // Count total products (with same search criteria)
-    const countQuery = searchTitle
-      ? {
-          $or: [
-            { name: { $regex: searchTitle, $options: "i" } },
-            { category: { $regex: searchTitle, $options: "i" } },
-          ],
-        }
-      : {};
+
+    // Count total products with filter
+    const countQuery = {};
+
+    if (searchTitle) {
+      countQuery.$or = [
+        { name: { $regex: searchTitle, $options: "i" } },
+        { category: { $regex: searchTitle, $options: "i" } },
+      ];
+    }
+
+    if (productId) {
+      const objectIdArray = productIdsArray.map(id => new mongoose.Types.ObjectId(id));
+      countQuery._id = { $nin: objectIdArray };
+    }
+
     const totalProducts = await Product.countDocuments(countQuery);
     const totalPages = Math.ceil(totalProducts / pageSize);
- 
+
     res.status(200).json({
       success: true,
       data: products,
@@ -773,6 +778,7 @@ const getAdminProducts = async (req, res) => {
     res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
+
 
 const getAdminProductById = async (req, res) => {
   try {
