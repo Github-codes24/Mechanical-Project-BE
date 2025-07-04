@@ -712,10 +712,10 @@ const getAdminProducts = async (req, res) => {
     if (productId) {
       if (Array.isArray(productId)) {
         // Exclude all productIds in the array
-        query.push({ $match: { _id: { $nin: productId.map(id => mongoose.Types.ObjectId(id)) } } });
+        query.push({ $match: { _id: { $nin: productId.map(id => new mongoose.Types.ObjectId(id)) } } });
       } else {
         // Exclude single productId
-        query.push({ $match: { _id: { $ne: mongoose.Types.ObjectId(productId) } } });
+        query.push({ $match: { _id: { $ne: new mongoose.Types.ObjectId(productId) } } });
       }
     }
 
