@@ -53,31 +53,33 @@ const createOrder = async (req, res) => {
       });
     }
 
-    // Validate delivery details
-    if (deliveryDetails) {
-      if (deliveryDetails.phone && !/^\d{10}$/.test(deliveryDetails.phone)) {
-        return res.status(400).json({
-          message: "Invalid phone number format",
-          success: false,
-        });
-      }
-      if (deliveryDetails.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(deliveryDetails.email)) {
-        return res.status(400).json({
-          message: "Invalid email format",
-          success: false,
-        });
-      }
-    }
- 
-    // Fetch delivery details from user if not provided
+    // Validate delivery details (as per Order model)
     let finalDeliveryDetails = deliveryDetails || {
       name: userExists.fullName,
       phone: userExists.phone,
       address: userExists.address,
       email: userExists.email,
     };
+    if (!finalDeliveryDetails.name || !finalDeliveryDetails.phone || !finalDeliveryDetails.address || !finalDeliveryDetails.email) {
+      return res.status(400).json({
+        message: "All delivery details (name, phone, address, email) are required",
+        success: false,
+      });
+    }
+    if (!/^\d{10}$/.test(finalDeliveryDetails.phone)) {
+      return res.status(400).json({
+        message: "Invalid phone number format",
+        success: false,
+      });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(finalDeliveryDetails.email)) {
+      return res.status(400).json({
+        message: "Invalid email format",
+        success: false,
+      });
+    }
  
-    // Calculate total amount and validate products
+    // Calculate total amount and validate products (as per Order model)
     let totalAmount = 0;
     const items = [];
  
@@ -116,12 +118,12 @@ const createOrder = async (req, res) => {
           success: false,
         });
       }
- 
+
       // Calculate total price for the product
       const productTotal = (productDetails.totalAmountWithTax * quantity);
       totalAmount += productTotal;
  
-      // Add product details to the items array
+      // Add product details to the items array (ensure all required fields from model)
       items.push({
         productId,
         name: productDetails.name,
@@ -139,6 +141,9 @@ const createOrder = async (req, res) => {
         quantity,
         totalAmount: productTotal,
         withoutTax: false,
+        // Add these for compatibility with Order model
+        amount: productDetails.price, // or another logic if needed
+        productsTotalAmount: productDetails.totalAmountWithTax * quantity, // or another logic if needed
       });
     }
  
@@ -153,7 +158,7 @@ const createOrder = async (req, res) => {
  
     const totalPayableAmount = totalAmount + deliveryCharge;
  
-    // Create a dummy order with rounded amounts
+    // Create a dummy order with rounded amounts (fields compatible with Order model)
     const roundedTotalProductsAmount = Number(totalAmount.toFixed(2));
     const roundedDeliveryCharge = Number(deliveryCharge.toFixed(2));
     const roundedTotalPayableAmount = Number(totalPayableAmount.toFixed(2));
@@ -3052,5 +3057,6 @@ module.exports = {
 
   getPaymentModes,
   getAllUsersFromPayments,
-  getUserPayments
+  getUserPayments,
+  getAllSuppliersFromPayments,
 };

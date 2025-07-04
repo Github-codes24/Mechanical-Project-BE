@@ -692,7 +692,7 @@ const getAdminProducts = async (req, res) => {
     const { searchTitle, limit = 10, page = 1 } = req.query;
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
-    
+    const { orderId, productId } = req.body;
  
     // Initialize aggregation pipeline
     const query = [];

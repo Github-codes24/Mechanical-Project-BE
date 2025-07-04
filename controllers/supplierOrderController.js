@@ -19,7 +19,6 @@ const createOrder = async (req, res) => {
         if (!orderId) {
             return res.status(500).json({ message: 'Error generating order ID', success: false });
         }
-        
         const supplier = await Supplier.findById(supplierId);
         if (!supplier) {
             return res.status(404).json({ message: 'Supplier not found', success: false });
@@ -1375,15 +1374,21 @@ const getAllSuppliersFromPayments = async (req, res) => {
     const itemsPerPage = Number(limit);
     const skip = (currentPage - 1) * itemsPerPage;
 
+    // Determine the correct field to use for pending amount based on taxType
     let pendingAmountField;
-    if (taxType === 'withTax') {
-      pendingAmountField = 'totalWithTaxOrdersPendingAmount';
+    if (!taxType) {
+      return res.status(400).json({
+        message: "taxType is required. Must be 'withTax' or 'withoutTax'.",
+        success: false,
+      });
     }
-    else if (taxType === 'withoutTax') {
-      pendingAmountField = 'totalWithoutTaxOrdersPendingAmount';
+    if (taxType === "withTax") {
+      pendingAmountField = "totalWithTaxOrdersPendingAmount";
+    } else if (taxType === "withoutTax") {
+      pendingAmountField = "totalWithoutTaxOrdersPendingAmount";
     }
 
-    // Build query for suppliers who have payments
+    // Build search query
     let query = {};
     if (search) {
       query = {
@@ -1394,19 +1399,35 @@ const getAllSuppliersFromPayments = async (req, res) => {
       };
     }
 
-    // Find suppliers who have payments
-    const suppliers = await Supplier.find(query)
-      .select(`supplier_name supplier_Mobile supplier_email ${pendingAmountField}`)
-      .skip(skip)
-      .limit(itemsPerPage)
-      .sort({ [pendingAmountField]: -1 });
+    // Find suppliers: first sort all, then paginate in JS
+    let allSuppliers = await Supplier.aggregate([
+      { $match: query },
+      {
+        $addFields: {
+          sortPending: { $ifNull: [`$${pendingAmountField}`, 0] }
+        }
+      },
+      { $sort: { sortPending: -1 } },
+      {
+        $project: {
+          supplier_name: 1,
+          supplier_Mobile: 1,
+          supplier_email: 1,
+          gstNumber: 1,
+          supplier_address: 1,
+          [pendingAmountField]: 1
+        }
+      }
+    ]);
+    // Now paginate in JS
+    const suppliers = allSuppliers.slice(skip, skip + itemsPerPage);
 
-    // Get advance payments for all suppliers in this page
+    // check if payment is present in SupplierPayment collection
     const totalAdvanceAmountOfSupplier = await SupplierPayment.aggregate([
       {
         $match: {
           phoneNumber: { $in: suppliers.map(supplier => supplier.supplier_Mobile) },
-          taxType: taxType || 'withTax'
+          taxType: taxType || "withTax" // Default to "withTax" if taxType is not provided
         }
       },
       {
@@ -1416,11 +1437,10 @@ const getAllSuppliersFromPayments = async (req, res) => {
         }
       }
     ]);
-
-    // Format suppliers with totalOrdersPendingAmount and totalAdvanceAmount
+    // Format suppliers with totalOrdersPendingAmount based on taxType
     const formattedSuppliers = suppliers.map(supplier => {
       return {
-        ...supplier.toObject(),
+        ...supplier, // Use plain object
         totalOrdersPendingAmount: supplier[pendingAmountField] || 0,
         totalAdvanceAmount: totalAdvanceAmountOfSupplier.find(
           payment => payment._id === supplier.supplier_Mobile
@@ -1428,7 +1448,7 @@ const getAllSuppliersFromPayments = async (req, res) => {
       };
     });
 
-    // Get total count for pagination
+    // Get total count
     const total = await Supplier.countDocuments(query);
     const totalPages = Math.ceil(total / itemsPerPage);
 

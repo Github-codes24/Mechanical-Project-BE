@@ -62,7 +62,7 @@ const dummyOrderSchema = new mongoose.Schema(
              discount: {
                type: Number,
                default: 0,
-               required: true,
+              //  required: true,
              },
              totalAmountWithTax: {
                type: Number,
@@ -93,6 +93,16 @@ const dummyOrderSchema = new mongoose.Schema(
               type: Boolean,
               default: false,
               },
+             amount: {
+               type: Number,
+               required: true,
+               min: 0,
+             },
+             productsTotalAmount: {
+               type: Number,
+               required: true,
+               min: 0,
+             },
            },
          ],
          required: true,
