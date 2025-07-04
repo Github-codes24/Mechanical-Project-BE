@@ -986,7 +986,7 @@ const addProductForSupplier = async (req, res) => {
 
 const getAdminProductsForSupplier = async (req, res) => {
   try {
-    const { searchTitle, limit = 10, page = 1 } = req.query;
+    const { searchTitle, limit = 10, page = 1, productId } = req.query;
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
     
@@ -1003,6 +1003,17 @@ const getAdminProductsForSupplier = async (req, res) => {
           ],
         },
       });
+    }
+ 
+    // Exclude products by productId if provided
+    if (productId) {
+      if (Array.isArray(productId)) {
+        // Exclude all productIds in the array
+        query.push({ $match: { _id: { $nin: productId.map(id => new mongoose.Types.ObjectId(id)) } } });
+      } else {
+        // Exclude single productId
+        query.push({ $match: { _id: { $ne: new mongoose.Types.ObjectId(productId) } } });
+      }
     }
  
    
