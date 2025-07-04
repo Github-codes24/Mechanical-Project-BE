@@ -517,9 +517,9 @@ const addSupplierOrderPayment = async (req, res) => {
     } = req.body;
 
     // Validate required fields
-    if (!supplierName || !phoneNumber || !paymentAmount || !paymentMode || !invoiceNumber || withoutTax === undefined) {
+    if (!supplierName || !phoneNumber || !paymentAmount || !paymentMode || withoutTax === undefined) {
       return res.status(400).json({
-        message: "Missing required fields: supplierName, phoneNumber, paymentAmount, paymentMode, withoutTax and invoiceNumber",
+        message: "Missing required fields: supplierName, phoneNumber, paymentAmount, paymentMode, withoutT",
         success: false,
       });
     }
