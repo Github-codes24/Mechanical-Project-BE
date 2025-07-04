@@ -2998,6 +2998,10 @@ const getUserPayments = async (req, res) => {
     else if (taxType === "withoutTax") {
       totalPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
     }
+    // if totalPendingAmount is 0, set balanceAfterPayment to 0
+    if (totalPendingAmount === 0) {
+      totalPendingAmount = 0;
+    }
 
     let balanceAfterPayment = 0;
 
@@ -3031,8 +3035,14 @@ const getUserPayments = async (req, res) => {
       }
 
       return result;
-
     });
+
+    // If totalPendingAmount is 0, set balanceAfterPayment to 0 for all payments
+    if (totalPendingAmount === 0) {
+      formattedPayments.forEach(payment => {
+        payment.balanceAfterPayment = 0;
+      });
+    }
 
     res.status(200).json({
       message: "User payments retrieved successfully",
