@@ -1561,27 +1561,37 @@ const getSupplierPayments = async (req, res) => {
       totalPendingAmount = supplier.totalWithoutTaxOrdersPendingAmount || 0;
     }
 
-    // Fix: Calculate running balance after each payment
-    let runningBalance = totalPendingAmount;
+    let balanceAfterPayment = 0;
+
+    // Format payment details with additional information
     const formattedPayments = payments.map(payment => {
-      // For each payment, show the balance before this payment
+      // Calculate the balance after this payment
+      
+      // Add ordersPendingAmount and subtract paymentAmount
+      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+        balanceAfterPayment += payment.ordersPendingAmount;
+      }
+      
+      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+        balanceAfterPayment -= payment.paymentAmount;
+      }
+
       const result = {
         paymentId: payment._id,
         date: payment.date,
         remark: payment.remark || "",
         paymentAmount: payment.paymentAmount || 0,
-        balanceAfterPayment: runningBalance,
+        balanceAfterPayment: balanceAfterPayment,
       };
+
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         result.newOrderPendingAmount = payment.ordersPendingAmount;
-        runningBalance += payment.ordersPendingAmount;
       }
-      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
-        runningBalance -= payment.paymentAmount;
-      }
+
       if (payment.paymentMode) {
         result.paymentMode = payment.paymentMode;
       }
+
       return result;
     });
 
@@ -1616,6 +1626,7 @@ const getSupplierPayments = async (req, res) => {
     });
   }
 };
+
 
 module.exports = {
     createOrder,
