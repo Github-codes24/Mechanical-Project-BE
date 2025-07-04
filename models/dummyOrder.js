@@ -49,7 +49,7 @@ const dummyOrderSchema = new mongoose.Schema(
                type: String,
                trim: true,
                default: "",
-               requied: true,
+               required: true,
              },
              image: {
                type: [
@@ -62,7 +62,7 @@ const dummyOrderSchema = new mongoose.Schema(
              discount: {
                type: Number,
                default: 0,
-              //  required: true,
+               required: true,
              },
              totalAmountWithTax: {
                type: Number,
@@ -77,6 +77,7 @@ const dummyOrderSchema = new mongoose.Schema(
              deliveryCharge: {
                type: Number,
                min: 0,
+               required: true,
              },
           
              points: {
@@ -151,6 +152,61 @@ const dummyOrderSchema = new mongoose.Schema(
       type: Number,
       required: true,
       default: 0,
+    },
+    orderId: {
+      type: String,
+      required: true,
+      unique: true,
+    },
+    date: {
+      type: Date,
+      default: Date.now,
+    },
+    status: {
+      type: String,
+      enum: ["Pending", "Completed", "Canceled"],
+      required: true,
+    },
+    totalAmount: {
+      type: Number,
+      required: true,
+      default: 0,
+    },
+    paidAmount: {
+      type: Number,
+      required: true,
+      default: 0,
+    },
+    pendingAmount: {
+      type: Number,
+      required: true,
+      default: 0,
+    },
+    invoiceNo: {
+      type: String,
+      required: true,
+    },
+    payments: {
+      type: [
+        {
+          amount: {
+            type: Number,
+            required: true,
+          },
+          date: {
+            type: Date,
+            required: true,
+            default: Date.now,
+          },
+        },
+      ],
+      default: [],
+    },
+    orderCreatedBy: {
+      type: String,
+      required: true,
+      enum: ["admin", "user"],
+      default: "user",
     },
   },
   { timestamps: true }

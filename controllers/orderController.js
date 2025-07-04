@@ -141,9 +141,8 @@ const createOrder = async (req, res) => {
         quantity,
         totalAmount: productTotal,
         withoutTax: false,
-        // Add these for compatibility with Order model
-        amount: productDetails.price, // or another logic if needed
-        productsTotalAmount: productDetails.totalAmountWithTax * quantity, // or another logic if needed
+        amount: productDetails.price,
+        productsTotalAmount: productTotal,
       });
     }
  
@@ -162,6 +161,17 @@ const createOrder = async (req, res) => {
     const roundedTotalProductsAmount = Number(totalAmount.toFixed(2));
     const roundedDeliveryCharge = Number(deliveryCharge.toFixed(2));
     const roundedTotalPayableAmount = Number(totalPayableAmount.toFixed(2));
+    const roundedTotalAmount = Number((totalAmount + deliveryCharge).toFixed(2));
+
+    // Generate orderId and invoiceNo for dummy order
+    const orderId = await generateOrderId();
+    const invoiceNo = await generateInvoiceNo();
+    const status = "Pending";
+    const paidAmount = 0;
+    const pendingAmount = roundedTotalAmount;
+    const orderCreatedBy = "user";
+    const payments = [];
+    const date = new Date();
 
     const dummyOrderData = {
       userId,
@@ -170,6 +180,15 @@ const createOrder = async (req, res) => {
       totalProductsAmount: roundedTotalProductsAmount,
       deliveryCharge: roundedDeliveryCharge,
       totalPayableAmout: roundedTotalPayableAmount,
+      orderId,
+      date,
+      status,
+      totalAmount: roundedTotalAmount,
+      paidAmount,
+      pendingAmount,
+      invoiceNo,
+      payments,
+      orderCreatedBy
     };
 
     // Use transaction to ensure data consistency
@@ -233,13 +252,14 @@ const confirmOrder = async (req, res) => {
     // Ensure amounts are rounded to two decimals
     const roundedTotalProductsAmount = Number(newdummyOrder.totalProductsAmount.toFixed(2));
     const roundedDeliveryCharge = Number(newdummyOrder.deliveryCharge.toFixed(2));
-    const roundedTotalAmount = Number(newdummyOrder.totalPayableAmout.toFixed(2));
+    const roundedTotalAmount = Number(newdummyOrder.totalAmount?.toFixed(2) ?? newdummyOrder.totalPayableAmout?.toFixed(2));
     const roundedPaidAmount = Number((newdummyOrder.paidAmount || 0).toFixed(2));
-    const roundedPendingAmount = Number((roundedTotalAmount - roundedPaidAmount).toFixed(2));
+    const roundedPendingAmount = Number((newdummyOrder.pendingAmount !== undefined ? newdummyOrder.pendingAmount : (roundedTotalAmount - roundedPaidAmount)).toFixed(2));
 
     const newOrder = new Order({
       userId: newdummyOrder.userId,
-      orderId: await generateOrderId(),
+      orderId: newdummyOrder.orderId || await generateOrderId(),
+      date: newdummyOrder.date || new Date(),
       products: newdummyOrder.products,
       deliveryDetails: newdummyOrder.deliveryDetails,
       totalProductsAmount: roundedTotalProductsAmount,
@@ -247,9 +267,11 @@ const confirmOrder = async (req, res) => {
       totalAmount: roundedTotalAmount,
       paidAmount: roundedPaidAmount,
       pendingAmount: roundedPendingAmount,
-      status: "Pending", // Set the initial status of the order
-      orderCreatedBy: "user",
-      invoiceNo: await generateInvoiceNo(),
+      status: newdummyOrder.status || "Pending",
+      orderCreatedBy: newdummyOrder.orderCreatedBy || "user",
+      invoiceNo: newdummyOrder.invoiceNo || await generateInvoiceNo(),
+      payments: Array.isArray(newdummyOrder.payments) ? newdummyOrder.payments : [],
+      note: newdummyOrder.note,
     });
     // Save the new order to the database
     const savedOrder = await newOrder.save();
