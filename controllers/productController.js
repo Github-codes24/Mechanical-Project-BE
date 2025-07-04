@@ -695,7 +695,17 @@ const getAdminProducts = async (req, res) => {
 
     const query = [];
 
-    // Filter by search title
+    // Prepare productIdsArray from query param
+    let productIdsArray = [];
+    if (productId) {
+      productIdsArray = Array.isArray(productId)
+        ? productId
+        : typeof productId === "string" && productId.includes(",")
+        ? productId.split(",")
+        : [productId];
+    }
+
+    // Filter by searchTitle
     if (searchTitle) {
       query.push({
         $match: {
@@ -707,19 +717,13 @@ const getAdminProducts = async (req, res) => {
       });
     }
 
-    // Exclude products by productId
-    if (productId) {
-      const productIdsArray = Array.isArray(productId)
-        ? productId
-        : typeof productId === "string" && productId.includes(",")
-        ? productId.split(",")
-        : [productId];
-
+    // Exclude specific productIds
+    if (productIdsArray.length > 0) {
       const objectIdArray = productIdsArray.map(id => new mongoose.Types.ObjectId(id));
       query.push({ $match: { _id: { $nin: objectIdArray } } });
     }
 
-    // Project only required fields
+    // Projection
     query.push({
       $project: {
         _id: 1,
@@ -739,26 +743,23 @@ const getAdminProducts = async (req, res) => {
       },
     });
 
-    // Sort and paginate
+    // Sorting & Pagination
     query.push({ $sort: { createdAt: -1 } });
     query.push({ $skip: (currentPage - 1) * pageSize });
     query.push({ $limit: pageSize });
 
     const products = await Product.aggregate(query);
 
-    // Count total products with filter
+    // Count query
     const countQuery = {};
-
     if (searchTitle) {
       countQuery.$or = [
         { name: { $regex: searchTitle, $options: "i" } },
         { category: { $regex: searchTitle, $options: "i" } },
       ];
     }
-
-    if (productId) {
-      const objectIdArray = productIdsArray.map(id => new mongoose.Types.ObjectId(id));
-      countQuery._id = { $nin: objectIdArray };
+    if (productIdsArray.length > 0) {
+      countQuery._id = { $nin: productIdsArray.map(id => new mongoose.Types.ObjectId(id)) };
     }
 
     const totalProducts = await Product.countDocuments(countQuery);
@@ -778,6 +779,7 @@ const getAdminProducts = async (req, res) => {
     res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
+
 
 
 const getAdminProductById = async (req, res) => {
