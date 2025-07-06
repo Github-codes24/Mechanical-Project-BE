@@ -2875,16 +2875,27 @@ const getAllUsersFromPayments = async (req, res) => {
       }
     ]);
     // Format users with totalOrdersPendingAmount based on taxType
-    const formattedUsers = users.map(user => {
+    const formattedUsers = await Promise.all(users.map(async user => {
+      const payments = await Payment.find({ phoneNumber: user.phone, taxType: taxType || "withTax" });
+
+      let totalPayments = 0;
+      let totalOrdersPendingAmount = 0;
+
+      payments.forEach(payment => {
+        totalPayments += payment.paymentAmount || 0;
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          totalOrdersPendingAmount += payment.ordersPendingAmount;
+        }
+      });
+
+      const advanceAmount = totalPayments - totalOrdersPendingAmount;
+
       return {
-        ...user, // Use plain object, not .toObject()
+        ...user,
         totalOrdersPendingAmount: user[pendingAmountField] || 0,
-        totalAdvanceAmount:
-          (user[pendingAmountField] === 0)
-            ? (totalAdvanceAmountOfUser.find(payment => payment._id === user.phone)?.totalAdvanceAmount || 0)
-            : 0
+        totalAdvanceAmount: advanceAmount > 0 ? advanceAmount : 0
       };
-    });
+    }));
 
     // Get total count
     const total = await User.countDocuments(query);

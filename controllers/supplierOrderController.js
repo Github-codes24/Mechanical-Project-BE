@@ -1444,16 +1444,27 @@ const getAllSuppliersFromPayments = async (req, res) => {
       }
     ]);
     // Format suppliers with totalOrdersPendingAmount based on taxType
-    const formattedSuppliers = suppliers.map(supplier => {
+    const formattedSuppliers = await Promise.all(suppliers.map(async supplier => {
+      const payments = await SupplierPayment.find({ phoneNumber: supplier.supplier_Mobile, taxType: taxType || "withTax" });
+
+      let totalPayments = 0;
+      let totalOrdersPendingAmount = 0;
+
+      payments.forEach(payment => {
+        totalPayments += payment.paymentAmount || 0;
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          totalOrdersPendingAmount += payment.ordersPendingAmount;
+        }
+      });
+
+      const advanceAmount = totalPayments - totalOrdersPendingAmount;
+
       return {
-        ...supplier, // Use plain object
+        ...supplier,
         totalOrdersPendingAmount: supplier[pendingAmountField] || 0,
-        totalAdvanceAmount:
-          (supplier[pendingAmountField] === 0)
-            ? (totalAdvanceAmountOfSupplier.find(payment => payment._id === supplier.supplier_Mobile)?.totalAdvanceAmount || 0)
-            : 0
+        totalAdvanceAmount: advanceAmount > 0 ? advanceAmount : 0
       };
-    });
+    }));
 
     // Get total count
     const total = await Supplier.countDocuments(query);
