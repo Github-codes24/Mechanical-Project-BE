@@ -158,7 +158,7 @@ const orderSchema = new mongoose.Schema(
     },
     deliveryCharge: {
       type: Number,
-      required: true,
+      // required: true,
       default: 0, // Default value for total items
     },
     note:{
