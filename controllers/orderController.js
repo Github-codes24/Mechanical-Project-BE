@@ -1167,7 +1167,7 @@ query.push({ $sort: { createdAt: -1 } })
     const orders = await Order.aggregate(query);
 
     // total orders amount according to orders filtered
-    const totalOrdersAmountAfterFilter = orders.reduce((sum, order) => sum + order.totalAmount, 0);
+    const totalOrdersAmountAfterFilter = orders.reduce((sum, order) => sum + order.totalAmount, 0).toFixed(2);
 
     res.status(200).json({
       message: "Orders retrieved successfully",
