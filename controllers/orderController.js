@@ -1159,7 +1159,7 @@ const getAllOrders = async (req, res) => {
   }
 )
 
-query.push({ $sort: { createdAt: -1 } })
+query.push({ $sort: { date: 1 } })
     query.push({ $skip: skip })
     query.push({ $limit: limit })
 
@@ -1369,7 +1369,7 @@ const totalUsersOrdersPending = await User.aggregate([
     // Get paginated orders with detailed information
     const orders = await Order.aggregate([
       { $match: dateFilter },
-      { $sort: { createdAt: -1 } },
+      { $sort: { date: 1 } },
       { $skip: skip },
       { $limit: parseInt(limit) },
       {
