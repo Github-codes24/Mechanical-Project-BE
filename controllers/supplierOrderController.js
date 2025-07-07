@@ -169,8 +169,8 @@ const getAllOrders = async (req, res) => {
         const limit = parseInt(req.query.limit) || 10;
         const skip = (page - 1) * limit;
         const searchTitle = req.query.searchTitle || '';
-        const sortBy = req.query.sortBy || 'createdAt';
-        const sortOrder = req.query.sortOrder === 'asc' ? 1 : -1;
+        const sortBy = req.query.sortBy || 'date'; // Default sort by date
+        const sortOrder = req.query.sortOrder === 'desc' ? -1 : 1; // Default sort order is ascending
         const taxType = req.query.taxType; // New parameter for tax type filtering
 
         // Build query
@@ -1205,7 +1205,7 @@ const supplierOrderSummary = async (req, res) => {
 
     // Get paginated orders
     const orders = await SupplierOrder.find(dateFilter)
-      .sort({ createdAt: -1 })
+      .sort({ date: 1 })
       .skip(skip)
       .limit(parseInt(limit))
       .populate('supplierId', 'date supplier_name supplier_Mobile supplier_address supplier_email gstNumber');
