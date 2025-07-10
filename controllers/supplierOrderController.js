@@ -1559,7 +1559,7 @@ const getSupplierPayments = async (req, res) => {
       taxType,
       ...dateFilter
     })
-    .sort({ createdAt: 1 })
+    .sort({ date: 1 })
     .skip(skip)
     .limit(itemsPerPage);
 
