@@ -3028,6 +3028,7 @@ const getUserPayments = async (req, res) => {
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         balanceAfterPayment += payment.ordersPendingAmount;
       }
+      
       if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
         balanceAfterPayment -= payment.paymentAmount;
       }
@@ -3036,7 +3037,8 @@ const getUserPayments = async (req, res) => {
         date: payment.date,
         remark: payment.remark || "",
         paymentAmount: payment.paymentAmount || 0,
-        balanceAfterPayment: balanceAfterPayment,
+        // if balanceAfterPayment is negative, set it to 0
+        balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
       };
 
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
@@ -3179,7 +3181,8 @@ const getAllUsersPayments = async (req, res) => {
         date: payment.date,
         remark: payment.remark || "",
         paymentAmount: payment.paymentAmount || 0,
-        balanceAfterPayment: balanceAfterPayment,
+        // if balanceAfterPayment is negative, set it to 0
+        balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
       };
 
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
