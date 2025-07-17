@@ -908,7 +908,7 @@ const editOrder = async (req, res) => {
     }
 
     if (products && products.length > 0) {
-      order.totalAmount = deliveryCharge ? calculateTotalAmount + deliveryCharge : calculateTotalAmount + order.deliveryCharge;
+      order.totalAmount = totalAmount;
       order.totalProductsAmount = calculateTotalAmount;
       order.pendingAmount = order.totalAmount - order.paidAmount;
       order.products = products;
@@ -3028,11 +3028,9 @@ const getUserPayments = async (req, res) => {
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         balanceAfterPayment += payment.ordersPendingAmount;
       }
-      
       if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
         balanceAfterPayment -= payment.paymentAmount;
       }
-
       const result = {
         paymentId: payment._id,
         date: payment.date,
@@ -3053,11 +3051,11 @@ const getUserPayments = async (req, res) => {
     });
 
     // If totalPendingAmount is 0, set balanceAfterPayment to 0 for all payments
-    if (totalPendingAmount === 0) {
-      formattedPayments.forEach(payment => {
-        payment.balanceAfterPayment = 0;
-      });
-    }
+    // if (totalPendingAmount === 0) {
+    //   formattedPayments.forEach(payment => {
+    //     payment.balanceAfterPayment = 0;
+    //   });
+    // }
 
     res.status(200).json({
       message: "User payments retrieved successfully",
@@ -3192,11 +3190,11 @@ const getAllUsersPayments = async (req, res) => {
     });
 
     // If totalPendingAmount is 0, set balanceAfterPayment to 0 for all payments
-    if (totalPendingAmount === 0) {
-      formattedPayments.forEach(payment => {
-        payment.balanceAfterPayment = 0;
-      });
-    }
+    // if (totalPendingAmount === 0) {
+    //   formattedPayments.forEach(payment => {
+    //     payment.balanceAfterPayment = 0;
+    //   });
+    // }
 
     res.status(200).json({
       message: "All payments retrieved successfully",

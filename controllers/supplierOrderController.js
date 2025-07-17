@@ -1607,11 +1607,11 @@ const getSupplierPayments = async (req, res) => {
     });
 
     // If totalPendingAmount is 0, set balanceAfterPayment to 0 for all payments
-    if (totalPendingAmount === 0) {
-      formattedPayments.forEach(payment => {
-        payment.balanceAfterPayment = 0;
-      });
-    }
+    // if (totalPendingAmount === 0) {
+    //   formattedPayments.forEach(payment => {
+    //     payment.balanceAfterPayment = 0;
+    //   });
+    // }
 
     res.status(200).json({
       message: "Supplier payments retrieved successfully",
