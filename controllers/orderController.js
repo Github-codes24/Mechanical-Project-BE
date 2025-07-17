@@ -3091,6 +3091,144 @@ const getUserPayments = async (req, res) => {
   }
 };
 
+
+// get all payments of all users
+const getAllUsersPayments = async (req, res) => {
+  try {
+    const { page = 1, limit = 10, taxType, startDate, endDate } = req.query;
+    const currentPage = Number(page);
+    const itemsPerPage = Number(limit);
+    const skip = (currentPage - 1) * itemsPerPage;
+
+    if (!taxType || (taxType !== "withTax" && taxType !== "withoutTax")) {
+      return res.status(400).json({
+        message: "Invalid or missing taxType. Must be 'withTax' or 'withoutTax'.",
+        success: false,
+      });
+    }
+
+    // Build date filter
+    let dateFilter = {};
+    if (startDate || endDate) {
+      dateFilter.date = {};
+      if (startDate) {
+        dateFilter.date.$gte = new Date(startDate);
+      }
+      if (endDate) {
+        const endDateTime = new Date(endDate);
+        endDateTime.setHours(23, 59, 59, 999);
+        dateFilter.date.$lte = endDateTime;
+      }
+    }
+
+    // Validate date filter
+    if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
+      return res.status(400).json({
+        message: "Invalid date range",
+        success: false,
+      });
+    }
+
+    // Get total count of payments
+    const totalPayments = await Payment.countDocuments({
+      taxType,
+      ...dateFilter
+    });
+
+    // Get paginated payments for the user
+    const payments = await Payment.find({
+      taxType,
+      ...dateFilter
+    })
+    .sort({ date: 1 })
+    .skip(skip)
+    .limit(itemsPerPage);
+
+
+    // Get all users from payments
+    const userPhones = payments.map(payment => payment.phoneNumber);
+    const users = await User.find({ phone: { $in: userPhones } })
+    // Calculate total pending amount
+    let totalPendingAmount = 0;
+    if (taxType === "withTax") {
+      totalPendingAmount = users.reduce((sum, user) => sum + (user.totalWithTaxOrdersPendingAmount || 0), 0);
+    }
+    else if (taxType === "withoutTax") {
+      totalPendingAmount = users.reduce((sum, user) => sum + (user.totalWithoutTaxOrdersPendingAmount || 0), 0);
+    }
+    // if totalPendingAmount is 0, set balanceAfterPayment to 0
+    if (totalPendingAmount === 0) {
+      totalPendingAmount = 0;
+    }
+
+    let balanceAfterPayment = 0;
+
+    // Format payment details with additional information
+    const formattedPayments = payments.map(payment => {
+      // Calculate the balance after this payment
+      
+      // Add ordersPendingAmount and subtract paymentAmount
+      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+        balanceAfterPayment += payment.ordersPendingAmount;
+      }
+      
+      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+        balanceAfterPayment -= payment.paymentAmount;
+      }
+
+      const result = {
+        paymentId: payment._id,
+        date: payment.date,
+        remark: payment.remark || "",
+        paymentAmount: payment.paymentAmount || 0,
+        balanceAfterPayment: balanceAfterPayment,
+      };
+
+      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+        result.newOrderPendingAmount = payment.ordersPendingAmount;
+      }
+
+      return result;
+    });
+
+    // If totalPendingAmount is 0, set balanceAfterPayment to 0 for all payments
+    if (totalPendingAmount === 0) {
+      formattedPayments.forEach(payment => {
+        payment.balanceAfterPayment = 0;
+      });
+    }
+
+    res.status(200).json({
+      message: "All payments retrieved successfully",
+      data: {
+        payments: formattedPayments,
+        totalPendingAmount,
+        totalPayments,
+        dateRange: {
+          startDate: startDate || null,
+          endDate: endDate || null
+        },
+        pagination: {
+          total: totalPayments,
+          currentPage,
+          itemsPerPage,
+          totalPages: Math.ceil(totalPayments / itemsPerPage),
+          hasNextPage: currentPage < Math.ceil(totalPayments / itemsPerPage),
+          hasPreviousPage: currentPage > 1
+        }
+      },
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching payments:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
 module.exports = {
   createOrder,
   orderHistory,
@@ -3123,5 +3261,6 @@ module.exports = {
   getPaymentModes,
   getAllUsersFromPayments,
   getUserPayments,
+  getAllUsersPayments,
   // getAllSuppliersFromPayments,
 };
