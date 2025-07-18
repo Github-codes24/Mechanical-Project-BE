@@ -20,7 +20,8 @@ const {
     viewSupplierOrderSummaryDetails,
     deleteOrder,
     getAllSuppliersFromPayments,
-    getSupplierPayments
+    getSupplierPayments,
+    getAllSuppliersPayments
 } = require('../controllers/supplierOrderController');
 const supplierOrderRouter = express.Router();
 
@@ -53,5 +54,7 @@ supplierOrderRouter.delete('/payment/:paymentId', deletePayment);
 
 supplierOrderRouter.get('/payments/suppliers', getAllSuppliersFromPayments);
 supplierOrderRouter.get('/payments/supplier/:supplierId', getSupplierPayments);
+// Admin route to get all suppliers' payments
+supplierOrderRouter.get('/payments/all', getAllSuppliersPayments);
 
 module.exports = supplierOrderRouter;
