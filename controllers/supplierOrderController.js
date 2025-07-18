@@ -1693,25 +1693,31 @@ const getAllSuppliersPayments = async (req, res) => {
       ...dateFilter
     });
 
+    // Sort by date and _id for stable ordering
+    const sortOrder = { date: 1, _id: 1 };
+
     // Get paginated payments for the suppliers
     const payments = await SupplierPayment.find({
       taxType,
       ...dateFilter
     })
-    .sort({ date: 1 })
+    .sort(sortOrder)
     .skip(skip)
     .limit(itemsPerPage);
 
     // Calculate balanceAfterPayment up to the start of the current page
     let balanceAfterPayment = 0;
-    if (skip > 0) {
+    if (skip > 0 && payments.length > 0) {
+      const firstPayment = payments[0];
+      // Get all payments before the first payment on this page
       const previousPayments = await SupplierPayment.find({
         taxType,
-        ...dateFilter
-      })
-      .sort({ date: 1 })
-      .skip(0)
-      .limit(skip);
+        ...dateFilter,
+        $or: [
+          { date: { $lt: firstPayment.date } },
+          { date: firstPayment.date, _id: { $lt: firstPayment._id } }
+        ]
+      }).sort(sortOrder);
 
       previousPayments.forEach(payment => {
         if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {

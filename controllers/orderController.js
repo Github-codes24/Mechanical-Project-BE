@@ -2995,40 +2995,31 @@ const getUserPayments = async (req, res) => {
       ...dateFilter
     });
 
+    // Sort by date and _id for stable ordering
+    const sortOrder = { date: 1, _id: 1 };
+
     // Get paginated payments for the user
     const payments = await Payment.find({
-      phoneNumber: user.phone, 
       taxType,
       ...dateFilter
     })
-    .sort({ date: 1 })
+    .sort(sortOrder)
     .skip(skip)
     .limit(itemsPerPage);
 
-    // Calculate total pending amount
-    let totalPendingAmount = 0;
-    if (taxType === "withTax") {
-      totalPendingAmount = user.totalWithTaxOrdersPendingAmount || 0;
-    }
-    else if (taxType === "withoutTax") {
-      totalPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
-    }
-    // if totalPendingAmount is 0, set balanceAfterPayment to 0
-    if (totalPendingAmount === 0) {
-      totalPendingAmount = 0;
-    }
-
-    let balanceAfterPayment = 0;
-
     // Calculate balanceAfterPayment up to the start of the current page
-    if (skip > 0) {
+    let balanceAfterPayment = 0;
+    if (skip > 0 && payments.length > 0) {
+      const firstPayment = payments[0];
+      // Get all payments before the first payment on this page
       const previousPayments = await Payment.find({
         taxType,
-        ...dateFilter
-      })
-      .sort({ date: 1 })
-      .skip(0)
-      .limit(skip);
+        ...dateFilter,
+        $or: [
+          { date: { $lt: firstPayment.date } },
+          { date: firstPayment.date, _id: { $lt: firstPayment._id } }
+        ]
+      }).sort(sortOrder);
 
       previousPayments.forEach(payment => {
         if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
@@ -3142,19 +3133,6 @@ const getAllUsersPayments = async (req, res) => {
       ...dateFilter
     });
 
-    // Get paginated payments for the user
-    const payments = await Payment.find({
-      taxType,
-      ...dateFilter
-    })
-    .sort({ date: 1 })
-    .skip(skip)
-    .limit(itemsPerPage);
-
-
-    // Get all users from payments
-    const userPhones = payments.map(payment => payment.phoneNumber);
-
     // all users from User collection
     const users = await User.find()
     // Calculate total pending amount of all users based on taxType
@@ -3170,17 +3148,31 @@ const getAllUsersPayments = async (req, res) => {
       totalPendingAmount = 0;
     }
 
-    let balanceAfterPayment = 0;
+    // Sort by date and _id for stable ordering
+    const sortOrder = { date: 1, _id: 1 };
 
-    // Calculate balanceAfterPayment up to the start of the current page
-    if (skip > 0) {
+    // Get paginated payments for the user
+    const payments = await Payment.find({
+      taxType,
+      ...dateFilter
+    })
+    .sort(sortOrder)
+    .skip(skip)
+    .limit(itemsPerPage);
+
+// Calculate balanceAfterPayment up to the start of the current page
+    let balanceAfterPayment = 0;
+    if (skip > 0 && payments.length > 0) {
+      const firstPayment = payments[0];
+      // Get all payments before the first payment on this page
       const previousPayments = await Payment.find({
         taxType,
-        ...dateFilter
-      })
-      .sort({ date: 1 })
-      .skip(0)
-      .limit(skip);
+        ...dateFilter,
+        $or: [
+          { date: { $lt: firstPayment.date } },
+          { date: firstPayment.date, _id: { $lt: firstPayment._id } }
+        ]
+      }).sort(sortOrder);
 
       previousPayments.forEach(payment => {
         if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
