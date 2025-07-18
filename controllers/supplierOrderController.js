@@ -1704,7 +1704,9 @@ const getAllSuppliersPayments = async (req, res) => {
 
     // Get all suppliers from payments
     const supplierPhones = payments.map(payment => payment.phoneNumber);
-    const suppliers = await Supplier.find({ supplier_Mobile: { $in: supplierPhones } });
+    
+    // all suppliers from supplier collection
+    const suppliers = await Supplier.find()
     // Calculate total pending amount
     let totalPendingAmount = 0;
     if (taxType === "withTax") {
@@ -1742,10 +1744,15 @@ const getAllSuppliersPayments = async (req, res) => {
       return result;
     });
 
+    // Get total payments without filtering by taxType
+    const allPaymentsWithoutFilter = await SupplierPayment.find({
+      taxType,
+    })
+
     // get total orders amount of all suppliers from payments
-    const totalOrdersAmount = payments.reduce((sum, payment) => sum + (payment.ordersPendingAmount || 0), 0);
+    const totalOrdersAmount = allPaymentsWithoutFilter.reduce((sum, payment) => sum + (payment.ordersPendingAmount || 0), 0);
     // get total payments amount of all suppliers from payments
-    const totalPaymentsAmount = payments.reduce((sum, payment) => sum + (payment.paymentAmount || 0), 0);
+    const totalPaymentsAmount = allPaymentsWithoutFilter.reduce((sum, payment) => sum + (payment.paymentAmount || 0), 0);
 
     res.status(200).json({
       message: "All supplier payments retrieved successfully",

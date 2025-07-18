@@ -3151,8 +3151,10 @@ const getAllUsersPayments = async (req, res) => {
 
     // Get all users from payments
     const userPhones = payments.map(payment => payment.phoneNumber);
-    const users = await User.find({ phone: { $in: userPhones } })
-    // Calculate total pending amount
+
+    // all users from User collection
+    const users = await User.find()
+    // Calculate total pending amount of all users based on taxType
     let totalPendingAmount = 0;
     if (taxType === "withTax") {
       totalPendingAmount = users.reduce((sum, user) => sum + (user.totalWithTaxOrdersPendingAmount || 0), 0);
@@ -3203,11 +3205,16 @@ const getAllUsersPayments = async (req, res) => {
     //     payment.balanceAfterPayment = 0;
     //   });
     // }
+
+    // Get total payments without filter
+    const allPaymentsWithoutFilter = await Payment.find({
+      taxType,
+    })
     // get total orders amount of all users from payments
-    const totalOrdersAmount = payments.reduce((sum, payment) => sum + (payment.ordersPendingAmount || 0), 0);
+    const totalOrdersAmount = allPaymentsWithoutFilter.reduce((sum, payment) => sum + (payment.ordersPendingAmount || 0), 0);
 
     // get total payments amount of all users from payments
-    const totalPaymentsAmount = payments.reduce((sum, payment) => sum + (payment.paymentAmount || 0), 0);
+    const totalPaymentsAmount = allPaymentsWithoutFilter.reduce((sum, payment) => sum + (payment.paymentAmount || 0), 0);
 
     res.status(200).json({
       message: "All payments retrieved successfully",
