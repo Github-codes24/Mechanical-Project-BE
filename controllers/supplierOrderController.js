@@ -1702,28 +1702,29 @@ const getAllSuppliersPayments = async (req, res) => {
     .skip(skip)
     .limit(itemsPerPage);
 
-    // Get all suppliers from payments
-    const supplierPhones = payments.map(payment => payment.phoneNumber);
-    
-    // all suppliers from supplier collection
-    const suppliers = await Supplier.find()
-    // Calculate total pending amount
-    let totalPendingAmount = 0;
-    if (taxType === "withTax") {
-      totalPendingAmount = suppliers.reduce((sum, supplier) => sum + (supplier.totalWithTaxOrdersPendingAmount || 0), 0);
-    }
-    else if (taxType === "withoutTax") {
-      totalPendingAmount = suppliers.reduce((sum, supplier) => sum + (supplier.totalWithoutTaxOrdersPendingAmount || 0), 0);
-    }
-    if (totalPendingAmount === 0) {
-      totalPendingAmount = 0;
-    }
-
+    // Calculate balanceAfterPayment up to the start of the current page
     let balanceAfterPayment = 0;
+    if (skip > 0) {
+      const previousPayments = await SupplierPayment.find({
+        taxType,
+        ...dateFilter
+      })
+      .sort({ date: 1 })
+      .skip(0)
+      .limit(skip);
 
-    // Format payment details with additional information
+      previousPayments.forEach(payment => {
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          balanceAfterPayment += payment.ordersPendingAmount;
+        }
+        if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+          balanceAfterPayment -= payment.paymentAmount;
+        }
+      });
+    }
+
+    // Now, as before, use balanceAfterPayment as the starting value for the current page
     const formattedPayments = payments.map(payment => {
-      // Add ordersPendingAmount and subtract paymentAmount
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         balanceAfterPayment += payment.ordersPendingAmount;
       }
@@ -1744,11 +1745,24 @@ const getAllSuppliersPayments = async (req, res) => {
       return result;
     });
 
-    // Get total payments without filtering by taxType
+    // all suppliers from Supplier collection
+    const suppliers = await Supplier.find();
+    // Calculate total pending amount of all suppliers based on taxType
+    let totalPendingAmount = 0;
+    if (taxType === "withTax") {
+      totalPendingAmount = suppliers.reduce((sum, supplier) => sum + (supplier.totalWithTaxOrdersPendingAmount || 0), 0);
+    }
+    else if (taxType === "withoutTax") {
+      totalPendingAmount = suppliers.reduce((sum, supplier) => sum + (supplier.totalWithoutTaxOrdersPendingAmount || 0), 0);
+    }
+    if (totalPendingAmount === 0) {
+      totalPendingAmount = 0;
+    }
+
+    // Get total payments without filter
     const allPaymentsWithoutFilter = await SupplierPayment.find({
       taxType,
     })
-
     // get total orders amount of all suppliers from payments
     const totalOrdersAmount = allPaymentsWithoutFilter.reduce((sum, payment) => sum + (payment.ordersPendingAmount || 0), 0);
     // get total payments amount of all suppliers from payments

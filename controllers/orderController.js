@@ -3020,44 +3020,47 @@ const getUserPayments = async (req, res) => {
 
     let balanceAfterPayment = 0;
 
-    // Format payment details with additional information
+    // Calculate balanceAfterPayment up to the start of the current page
+    if (skip > 0) {
+      const previousPayments = await Payment.find({
+        taxType,
+        ...dateFilter
+      })
+      .sort({ date: 1 })
+      .skip(0)
+      .limit(skip);
+
+      previousPayments.forEach(payment => {
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          balanceAfterPayment += payment.ordersPendingAmount;
+        }
+        if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+          balanceAfterPayment -= payment.paymentAmount;
+        }
+      });
+    }
+
+    // Now, as before, use balanceAfterPayment as the starting value for the current page
     const formattedPayments = payments.map(payment => {
-      // Calculate the balance after this payment
-      
-      // Add ordersPendingAmount and subtract paymentAmount
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         balanceAfterPayment += payment.ordersPendingAmount;
       }
-      
       if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
         balanceAfterPayment -= payment.paymentAmount;
       }
       const result = {
         paymentId: payment._id,
+        customerName: payment.customerName,
         date: payment.date,
         remark: payment.remark || "",
         paymentAmount: payment.paymentAmount || 0,
-        // if balanceAfterPayment is negative, set it to 0
         balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
       };
-
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         result.newOrderPendingAmount = payment.ordersPendingAmount;
       }
-
-      if (payment.paymentMode) {
-        result.paymentMode = payment.paymentMode;
-      }
-
       return result;
     });
-
-    // If totalPendingAmount is 0, set balanceAfterPayment to 0 for all payments
-    // if (totalPendingAmount === 0) {
-    //   formattedPayments.forEach(payment => {
-    //     payment.balanceAfterPayment = 0;
-    //   });
-    // }
 
     res.status(200).json({
       message: "User payments retrieved successfully",
@@ -3169,33 +3172,45 @@ const getAllUsersPayments = async (req, res) => {
 
     let balanceAfterPayment = 0;
 
-    // Format payment details with additional information
+    // Calculate balanceAfterPayment up to the start of the current page
+    if (skip > 0) {
+      const previousPayments = await Payment.find({
+        taxType,
+        ...dateFilter
+      })
+      .sort({ date: 1 })
+      .skip(0)
+      .limit(skip);
+
+      previousPayments.forEach(payment => {
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          balanceAfterPayment += payment.ordersPendingAmount;
+        }
+        if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+          balanceAfterPayment -= payment.paymentAmount;
+        }
+      });
+    }
+
+    // Now, as before, use balanceAfterPayment as the starting value for the current page
     const formattedPayments = payments.map(payment => {
-      // Calculate the balance after this payment
-      
-      // Add ordersPendingAmount and subtract paymentAmount
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         balanceAfterPayment += payment.ordersPendingAmount;
       }
-      
       if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
         balanceAfterPayment -= payment.paymentAmount;
       }
-
       const result = {
         paymentId: payment._id,
         customerName: payment.customerName,
         date: payment.date,
         remark: payment.remark || "",
         paymentAmount: payment.paymentAmount || 0,
-        // if balanceAfterPayment is negative, set it to 0
         balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
       };
-
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         result.newOrderPendingAmount = payment.ordersPendingAmount;
       }
-
       return result;
     });
 
