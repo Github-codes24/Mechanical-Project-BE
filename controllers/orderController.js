@@ -3095,7 +3095,7 @@ const getUserPayments = async (req, res) => {
 // get all payments of all users
 const getAllUsersPayments = async (req, res) => {
   try {
-    const { page = 1, limit = 10, taxType, startDate, endDate } = req.query;
+    const { page = 1, limit = 10, taxType, startDate, endDate, customerName } = req.query;
     const currentPage = Number(page);
     const itemsPerPage = Number(limit);
     const skip = (currentPage - 1) * itemsPerPage;
@@ -3127,6 +3127,10 @@ const getAllUsersPayments = async (req, res) => {
         message: "Invalid date range",
         success: false,
       });
+    }
+
+    if (customerName) {
+      dateFilter.customerName = { $regex: customerName, $options: 'i' };
     }
 
     // Get total count of payments
