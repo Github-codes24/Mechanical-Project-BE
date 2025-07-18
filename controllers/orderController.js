@@ -3202,12 +3202,19 @@ const getAllUsersPayments = async (req, res) => {
     //     payment.balanceAfterPayment = 0;
     //   });
     // }
+    // get total orders amount of all users from payments
+    const totalOrdersAmount = payments.reduce((sum, payment) => sum + (payment.ordersPendingAmount || 0), 0);
+
+    // get total payments amount of all users from payments
+    const totalPaymentsAmount = payments.reduce((sum, payment) => sum + (payment.paymentAmount || 0), 0);
 
     res.status(200).json({
       message: "All payments retrieved successfully",
       data: {
         payments: formattedPayments,
         totalPendingAmount,
+        totalOrdersAmount,
+        totalPaymentsAmount,
         totalPayments,
         dateRange: {
           startDate: startDate || null,
