@@ -3182,6 +3182,7 @@ const getAllUsersPayments = async (req, res) => {
 
       const result = {
         paymentId: payment._id,
+        customerName: payment.customerName,
         date: payment.date,
         remark: payment.remark || "",
         paymentAmount: payment.paymentAmount || 0,
