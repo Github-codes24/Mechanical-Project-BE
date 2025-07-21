@@ -1609,9 +1609,6 @@ const getSupplierPayments = async (req, res) => {
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         result.newOrderPendingAmount = payment.ordersPendingAmount;
       }
-      if (payment.paymentMode) {
-        result.paymentMode = payment.paymentMode;
-      }
       return result;
     });
 
@@ -1709,13 +1706,33 @@ const getAllSuppliersPayments = async (req, res) => {
       ...dateFilter
     });
 
+    // all suppliers from Supplier collection
+    let suppliers;
+    if (supplierName) {
+      suppliers = await Supplier.find({ supplier_name: { $regex: supplierName, $options: 'i' } });
+    } else {
+      suppliers = await Supplier.find();
+    }
+    // Calculate total pending amount of all suppliers based on taxType
+    let totalPendingAmount = 0;
+    if (taxType === "withTax") {
+      totalPendingAmount = suppliers.reduce((sum, supplier) => sum + (supplier.totalWithTaxOrdersPendingAmount || 0), 0);
+    }
+    else if (taxType === "withoutTax") {
+      totalPendingAmount = suppliers.reduce((sum, supplier) => sum + (supplier.totalWithoutTaxOrdersPendingAmount || 0), 0);
+    }
+    if (totalPendingAmount === 0) {
+      totalPendingAmount = 0;
+    }
+
     // Sort by date and _id for stable ordering
     const sortOrder = { date: 1, _id: 1 };
 
-    // Get paginated payments for the suppliers
+    // Get paginated payments for the supplier
     const payments = await SupplierPayment.find({
       taxType,
-      ...dateFilter
+      ...dateFilter,
+      ...(supplierName ? { supplierName: { $regex: supplierName, $options: 'i' } } : {})
     })
     .sort(sortOrder)
     .skip(skip)
@@ -1729,6 +1746,7 @@ const getAllSuppliersPayments = async (req, res) => {
       const previousPayments = await SupplierPayment.find({
         taxType,
         ...dateFilter,
+        ...(supplierName ? { supplierName: { $regex: supplierName, $options: 'i' } } : {}),
         $or: [
           { date: { $lt: firstPayment.date } },
           { date: firstPayment.date, _id: { $lt: firstPayment._id } }
@@ -1767,29 +1785,26 @@ const getAllSuppliersPayments = async (req, res) => {
       return result;
     });
 
-    // all suppliers from Supplier collection
-    const suppliers = await Supplier.find();
-    // Calculate total pending amount of all suppliers based on taxType
-    let totalPendingAmount = 0;
-    if (taxType === "withTax") {
-      totalPendingAmount = suppliers.reduce((sum, supplier) => sum + (supplier.totalWithTaxOrdersPendingAmount || 0), 0);
+    //get all payments without skip and limit
+    let allPaymentsWithoutSkipLimit;
+    if (supplierName) {
+      allPaymentsWithoutSkipLimit = await SupplierPayment.find({
+        taxType,
+        ...dateFilter,
+        supplierName: { $regex: supplierName, $options: 'i' }
+      });
+    } else {
+      allPaymentsWithoutSkipLimit = await SupplierPayment.find({
+        taxType,
+        ...dateFilter
+      });
     }
-    else if (taxType === "withoutTax") {
-      totalPendingAmount = suppliers.reduce((sum, supplier) => sum + (supplier.totalWithoutTaxOrdersPendingAmount || 0), 0);
-    }
-    if (totalPendingAmount === 0) {
-      totalPendingAmount = 0;
-    }
-
-    // get all payments without skip and limit
-    const allPaymentsWithoutSkipLimit = await SupplierPayment.find({
-      taxType,
-      ...dateFilter
-    })
     // get total orders amount of all suppliers from payments
     const totalOrdersAmount = allPaymentsWithoutSkipLimit.reduce((sum, payment) => sum + (payment.ordersPendingAmount || 0), 0);
     // get total payments amount of all suppliers from payments
     const totalPaymentsAmount = allPaymentsWithoutSkipLimit.reduce((sum, payment) => sum + (payment.paymentAmount || 0), 0);
+    // get total payments count
+    const totalPaymentsCount = allPaymentsWithoutSkipLimit.length;
 
     res.status(200).json({
       message: "All supplier payments retrieved successfully",
@@ -1798,17 +1813,17 @@ const getAllSuppliersPayments = async (req, res) => {
         totalPendingAmount,
         totalOrdersAmount,
         totalPaymentsAmount,
-        totalPayments,
+        totalPayments: totalPaymentsCount,
         dateRange: {
           startDate: startDate || null,
           endDate: endDate || null
         },
         pagination: {
-          total: totalPayments,
+          total: totalPaymentsCount,
           currentPage,
           itemsPerPage,
-          totalPages: Math.ceil(totalPayments / itemsPerPage),
-          hasNextPage: currentPage < Math.ceil(totalPayments / itemsPerPage),
+          totalPages: Math.ceil(totalPaymentsCount / itemsPerPage),
+          hasNextPage: currentPage < Math.ceil(totalPaymentsCount / itemsPerPage),
           hasPreviousPage: currentPage > 1
         }
       },
