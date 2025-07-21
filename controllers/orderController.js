@@ -3144,7 +3144,12 @@ const getAllUsersPayments = async (req, res) => {
     });
 
     // all users from User collection
-    const users = await User.find()
+    let users;
+    if (customerName) {
+      users = await User.find({ fullName: { $regex: customerName, $options: 'i' } });
+    } else {
+      users = await User.find();
+    }
     // Calculate total pending amount of all users based on taxType
     let totalPendingAmount = 0;
     if (taxType === "withTax") {
@@ -3153,7 +3158,6 @@ const getAllUsersPayments = async (req, res) => {
     else if (taxType === "withoutTax") {
       totalPendingAmount = users.reduce((sum, user) => sum + (user.totalWithoutTaxOrdersPendingAmount || 0), 0);
     }
-    // if totalPendingAmount is 0, set balanceAfterPayment to 0
     if (totalPendingAmount === 0) {
       totalPendingAmount = 0;
     }
@@ -3164,13 +3168,14 @@ const getAllUsersPayments = async (req, res) => {
     // Get paginated payments for the user
     const payments = await Payment.find({
       taxType,
-      ...dateFilter
+      ...dateFilter,
+      ...(customerName ? { customerName: { $regex: customerName, $options: 'i' } } : {})
     })
     .sort(sortOrder)
     .skip(skip)
     .limit(itemsPerPage);
 
-// Calculate balanceAfterPayment up to the start of the current page
+    // Calculate balanceAfterPayment up to the start of the current page
     let balanceAfterPayment = 0;
     if (skip > 0 && payments.length > 0) {
       const firstPayment = payments[0];
@@ -3178,6 +3183,7 @@ const getAllUsersPayments = async (req, res) => {
       const previousPayments = await Payment.find({
         taxType,
         ...dateFilter,
+        ...(customerName ? { customerName: { $regex: customerName, $options: 'i' } } : {}),
         $or: [
           { date: { $lt: firstPayment.date } },
           { date: firstPayment.date, _id: { $lt: firstPayment._id } }
@@ -3224,16 +3230,25 @@ const getAllUsersPayments = async (req, res) => {
     // }
 
     //get all payments without skip and limit
-    const allPaymentsWithoutSkipLimit = await Payment.find({
-      taxType,
-      ...dateFilter
-    });
-
+    let allPaymentsWithoutSkipLimit;
+    if (customerName) {
+      allPaymentsWithoutSkipLimit = await Payment.find({
+        taxType,
+        ...dateFilter,
+        customerName: { $regex: customerName, $options: 'i' }
+      });
+    } else {
+      allPaymentsWithoutSkipLimit = await Payment.find({
+        taxType,
+        ...dateFilter
+      });
+    }
     // get total orders amount of all users from payments
     const totalOrdersAmount = allPaymentsWithoutSkipLimit.reduce((sum, payment) => sum + (payment.ordersPendingAmount || 0), 0);
-
     // get total payments amount of all users from payments
     const totalPaymentsAmount = allPaymentsWithoutSkipLimit.reduce((sum, payment) => sum + (payment.paymentAmount || 0), 0);
+    // get total payments count
+    const totalPaymentsCount = allPaymentsWithoutSkipLimit.length;
 
     res.status(200).json({
       message: "All payments retrieved successfully",
@@ -3242,17 +3257,17 @@ const getAllUsersPayments = async (req, res) => {
         totalPendingAmount,
         totalOrdersAmount,
         totalPaymentsAmount,
-        totalPayments,
+        totalPayments: totalPaymentsCount,
         dateRange: {
           startDate: startDate || null,
           endDate: endDate || null
         },
         pagination: {
-          total: totalPayments,
+          total: totalPaymentsCount,
           currentPage,
           itemsPerPage,
-          totalPages: Math.ceil(totalPayments / itemsPerPage),
-          hasNextPage: currentPage < Math.ceil(totalPayments / itemsPerPage),
+          totalPages: Math.ceil(totalPaymentsCount / itemsPerPage),
+          hasNextPage: currentPage < Math.ceil(totalPaymentsCount / itemsPerPage),
           hasPreviousPage: currentPage > 1
         }
       },
