@@ -3000,6 +3000,7 @@ const getUserPayments = async (req, res) => {
 
     // Get paginated payments for the user
     const payments = await Payment.find({
+      phoneNumber: user.phone,
       taxType,
       ...dateFilter
     })
