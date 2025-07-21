@@ -3053,6 +3053,15 @@ const getUserPayments = async (req, res) => {
       return result;
     });
 
+    // Calculate total pending amount
+    let totalPendingAmount = 0;
+    if (taxType === "withTax") {
+      totalPendingAmount = user.totalWithTaxOrdersPendingAmount || 0;
+    }
+    else if (taxType === "withoutTax") {
+      totalPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
+    }
+
     res.status(200).json({
       message: "User payments retrieved successfully",
       data: {

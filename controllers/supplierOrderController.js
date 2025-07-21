@@ -1553,57 +1553,65 @@ const getSupplierPayments = async (req, res) => {
       ...dateFilter
     });
 
+    // Sort by date and _id for stable ordering
+    const sortOrder = { date: 1, _id: 1 };
+
     // Get paginated payments for the supplier
     const payments = await SupplierPayment.find({
       phoneNumber: supplier.supplier_Mobile, 
       taxType,
       ...dateFilter
     })
-    .sort({ date: 1 })
+    .sort(sortOrder)
     .skip(skip)
     .limit(itemsPerPage);
 
-    // Calculate total pending amount
-    let totalPendingAmount = 0;
-    if (taxType === 'withTax') {
-      totalPendingAmount = supplier.totalWithTaxOrdersPendingAmount || 0;
-    }
-    else if (taxType === 'withoutTax') {
-      totalPendingAmount = supplier.totalWithoutTaxOrdersPendingAmount || 0;
-    }
-
+    // Calculate balanceAfterPayment up to the start of the current page
     let balanceAfterPayment = 0;
+    if (skip > 0 && payments.length > 0) {
+      const firstPayment = payments[0];
+      // Get all payments before the first payment on this page
+      const previousPayments = await SupplierPayment.find({
+        phoneNumber: supplier.supplier_Mobile,
+        taxType,
+        ...dateFilter,
+        $or: [
+          { date: { $lt: firstPayment.date } },
+          { date: firstPayment.date, _id: { $lt: firstPayment._id } }
+        ]
+      }).sort(sortOrder);
 
-    // Format payment details with additional information
+      previousPayments.forEach(payment => {
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          balanceAfterPayment += payment.ordersPendingAmount;
+        }
+        if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+          balanceAfterPayment -= payment.paymentAmount;
+        }
+      });
+    }
+
+    // Now, as before, use balanceAfterPayment as the starting value for the current page
     const formattedPayments = payments.map(payment => {
-      // Calculate the balance after this payment
-      
-      // Add ordersPendingAmount and subtract paymentAmount
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         balanceAfterPayment += payment.ordersPendingAmount;
       }
-      
       if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
         balanceAfterPayment -= payment.paymentAmount;
       }
-
       const result = {
         paymentId: payment._id,
         date: payment.date,
         remark: payment.remark || "",
         paymentAmount: payment.paymentAmount || 0,
-        // if balanceAfterPayment is negative, set it to 0
         balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
       };
-
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         result.newOrderPendingAmount = payment.ordersPendingAmount;
       }
-
       if (payment.paymentMode) {
         result.paymentMode = payment.paymentMode;
       }
-
       return result;
     });
 
@@ -1613,6 +1621,14 @@ const getSupplierPayments = async (req, res) => {
     //     payment.balanceAfterPayment = 0;
     //   });
     // }
+
+    // calculate total pending amount for the supplier based on taxType
+    let totalPendingAmount = 0;
+    if (taxType === "withTax") {
+      totalPendingAmount = supplier.totalWithTaxOrdersPendingAmount || 0;
+    } else if (taxType === "withoutTax") {
+      totalPendingAmount = supplier.totalWithoutTaxOrdersPendingAmount || 0;
+    }
 
     res.status(200).json({
       message: "Supplier payments retrieved successfully",
