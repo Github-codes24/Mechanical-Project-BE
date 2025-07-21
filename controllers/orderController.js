@@ -3223,15 +3223,17 @@ const getAllUsersPayments = async (req, res) => {
     //   });
     // }
 
-    // Get total payments without filter
-    const allPaymentsWithoutFilter = await Payment.find({
+    //get all payments without skip and limit
+    const allPaymentsWithoutSkipLimit = await Payment.find({
       taxType,
-    })
+      ...dateFilter
+    });
+
     // get total orders amount of all users from payments
-    const totalOrdersAmount = allPaymentsWithoutFilter.reduce((sum, payment) => sum + (payment.ordersPendingAmount || 0), 0);
+    const totalOrdersAmount = allPaymentsWithoutSkipLimit.reduce((sum, payment) => sum + (payment.ordersPendingAmount || 0), 0);
 
     // get total payments amount of all users from payments
-    const totalPaymentsAmount = allPaymentsWithoutFilter.reduce((sum, payment) => sum + (payment.paymentAmount || 0), 0);
+    const totalPaymentsAmount = allPaymentsWithoutSkipLimit.reduce((sum, payment) => sum + (payment.paymentAmount || 0), 0);
 
     res.status(200).json({
       message: "All payments retrieved successfully",
