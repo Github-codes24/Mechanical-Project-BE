@@ -1154,8 +1154,10 @@ const supplierOrderSummary = async (req, res) => {
     if (taxType) {
       matchStage.taxType = taxType; // Only add if taxType is provided
     }
+    let nameFilterForSupplier = {};
     if (searchSupplierName) {
       matchStage.supplier_name = { $regex: searchSupplierName, $options: 'i' };
+      nameFilterForSupplier = { supplier_name: { $regex: searchSupplierName, $options: 'i' } };
     }
 
     // Get total amount paid from payments
@@ -1195,6 +1197,7 @@ const supplierOrderSummary = async (req, res) => {
     // Get total outstanding amount
     const totalOutstandingAmount = await Supplier.aggregate([
       { $match: {
+        ...nameFilterForSupplier,
         [pendingAmountField]: { $gt: 0 },
       } },
       { $group: { 

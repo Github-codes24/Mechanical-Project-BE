@@ -1273,9 +1273,11 @@ const orderSummary = async (req, res) => {
       }
     }
 
+    let nameFilterForUser = {};
     // Add customer name search
     if (searchCustomerName) {
       dateFilter["deliveryDetails.name"] = { $regex: searchCustomerName, $options: 'i' };
+      nameFilterForUser = { fullName: { $regex: searchCustomerName, $options: 'i' } };
     }
 
     // Validate date filter
@@ -1355,6 +1357,7 @@ if (taxType === "withTax") {
 const totalUsersOrdersPending = await User.aggregate([
   {
     $match: {
+      ...nameFilterForUser,
       [pendingAmountField]: { $gt: 0 }
     }
   },
