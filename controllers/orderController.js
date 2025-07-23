@@ -1253,20 +1253,32 @@ const orderSummary = async (req, res) => {
     // Build date filter
     let dateFilter = {};
     let nameFilterForUser = {};
-    const matchStage = {};
+    let matchStage = {};
     if (startDate || endDate) {
       dateFilter.date = {};
       if (startDate) {
+        dateFilter.date = dateFilter.date || {};
         dateFilter.date.$gte = new Date(startDate);
-        nameFilterForUser.date = { $gte: new Date(startDate) };
-        matchStage.date = { $gte: new Date(startDate)  };
+
+        nameFilterForUser.date = nameFilterForUser.date || {};
+        nameFilterForUser.date.$gte = new Date(startDate);
+
+        matchStage.date = matchStage.date || {};
+        matchStage.date.$gte = new Date(startDate);
       }
+
       if (endDate) {
         const endDateTime = new Date(endDate);
         endDateTime.setHours(23, 59, 59, 999);
+
+        dateFilter.date = dateFilter.date || {};
         dateFilter.date.$lte = endDateTime;
-        nameFilterForUser.date = { $lte: endDateTime }
-        matchStage.date = { $lte: endDateTime };
+
+        nameFilterForUser.date = nameFilterForUser.date || {};
+        nameFilterForUser.date.$lte = endDateTime;
+
+        matchStage.date = matchStage.date || {};
+        matchStage.date.$lte = endDateTime;
       }
     }
 

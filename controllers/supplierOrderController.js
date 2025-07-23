@@ -1112,16 +1112,32 @@ const supplierOrderSummary = async (req, res) => {
     if (startDate || endDate) {
       dateFilter.date = {};
       if (startDate) {
-        dateFilter.date.$gte = new Date(startDate);
-        nameFilterForSupplier.date = { $gte: new Date(startDate) }
-        matchStage.date = { $gte: new Date(startDate) }
+        const start = new Date(startDate);
+
+        // Ensure nested objects are initialized
+        dateFilter.date = dateFilter.date || {};
+        dateFilter.date.$gte = start;
+
+        nameFilterForSupplier.date = nameFilterForSupplier.date || {};
+        nameFilterForSupplier.date.$gte = start;
+
+        matchStage.date = matchStage.date || {};
+        matchStage.date.$gte = start;
       }
+
       if (endDate) {
         const endDateTime = new Date(endDate);
         endDateTime.setHours(23, 59, 59, 999);
+
+        // Ensure nested objects are initialized
+        dateFilter.date = dateFilter.date || {};
         dateFilter.date.$lte = endDateTime;
-        nameFilterForSupplier.date = { $lte: endDateTime }
-        matchStage.date = { $lte: endDateTime }
+
+        nameFilterForSupplier.date = nameFilterForSupplier.date || {};
+        nameFilterForSupplier.date.$lte = endDateTime;
+
+        matchStage.date = matchStage.date || {};
+        matchStage.date.$lte = endDateTime;
       }
     }
     if (taxType) {
