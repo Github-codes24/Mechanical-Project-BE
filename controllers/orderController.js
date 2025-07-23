@@ -1252,15 +1252,21 @@ const orderSummary = async (req, res) => {
     
     // Build date filter
     let dateFilter = {};
+    let nameFilterForUser = {};
+    const matchStage = {};
     if (startDate || endDate) {
       dateFilter.date = {};
       if (startDate) {
         dateFilter.date.$gte = new Date(startDate);
+        nameFilterForUser.date = { $gte: new Date(startDate) };
+        matchStage.date = { $gte: new Date(startDate)  };
       }
       if (endDate) {
         const endDateTime = new Date(endDate);
         endDateTime.setHours(23, 59, 59, 999);
         dateFilter.date.$lte = endDateTime;
+        nameFilterForUser.date = { $lte: endDateTime }
+        matchStage.date = { $lte: endDateTime };
       }
     }
 
@@ -1273,7 +1279,6 @@ const orderSummary = async (req, res) => {
       }
     }
 
-    let nameFilterForUser = {};
     // Add customer name search
     if (searchCustomerName) {
       dateFilter["deliveryDetails.name"] = { $regex: searchCustomerName, $options: 'i' };
@@ -1300,7 +1305,6 @@ const orderSummary = async (req, res) => {
       }}
     ]);
 
-    const matchStage = {};
     if (taxType) {
       matchStage.taxType = taxType; // Only add if taxType is provided
     }
