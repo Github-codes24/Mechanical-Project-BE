@@ -1214,9 +1214,16 @@ const supplierOrderSummary = async (req, res) => {
     } else if (taxType === "withoutTax") {
       pendingAmountField = "totalWithoutTaxOrdersPendingAmount";
     }
+
+    // find orders after fulteration without skip and limit and project supplierId and date
+    const ordersWithoutPagination = await SupplierOrder.aggregate([
+      { $match: dateFilter },
+      { $project: { supplierId: 1, date: 1 } }
+    ]);
     // Get total outstanding amount
     const totalOutstandingAmount = await Supplier.aggregate([
       { $match: {
+        _id: { $in: ordersWithoutPagination.map(order => order.supplierId) },
         ...nameFilterForSupplier,
         [pendingAmountField]: { $gt: 0 },
       } },

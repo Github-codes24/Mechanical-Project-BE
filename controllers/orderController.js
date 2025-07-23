@@ -1260,9 +1260,6 @@ const orderSummary = async (req, res) => {
         dateFilter.date = dateFilter.date || {};
         dateFilter.date.$gte = new Date(startDate);
 
-        nameFilterForUser.date = nameFilterForUser.date || {};
-        nameFilterForUser.date.$gte = new Date(startDate);
-
         matchStage.date = matchStage.date || {};
         matchStage.date.$gte = new Date(startDate);
       }
@@ -1273,9 +1270,6 @@ const orderSummary = async (req, res) => {
 
         dateFilter.date = dateFilter.date || {};
         dateFilter.date.$lte = endDateTime;
-
-        nameFilterForUser.date = nameFilterForUser.date || {};
-        nameFilterForUser.date.$lte = endDateTime;
 
         matchStage.date = matchStage.date || {};
         matchStage.date.$lte = endDateTime;
@@ -1370,20 +1364,39 @@ if (taxType === "withTax") {
 }
 
 // Build aggregation pipeline dynamically
-const totalUsersOrdersPending = await User.aggregate([
-  {
-    $match: {
-      ...nameFilterForUser,
-      [pendingAmountField]: { $gt: 0 }
-    }
-  },
-  {
-    $group: {
-      _id: null,
-      total: { $sum: { $round: [`$${pendingAmountField}`, 2] } }
-    }
-  }
-]);
+// const totalUsersOrdersPending = await User.aggregate([
+//   {
+//     $match: {
+//       ...nameFilterForUser,
+//       [pendingAmountField]: { $gt: 0 }
+//     }
+//   },
+//   {
+//     $group: {
+//       _id: null,
+//       total: { $sum: { $round: [`$${pendingAmountField}`, 2] } }
+//     }
+//   }
+// ]);
+
+    // find orders after filteration without skip and limit and project userId and date
+    const ordersWithoutPagination = await Order.aggregate([
+      { $match: dateFilter },
+      { $project: { userId: 1, date: 1 } }
+    ]);
+
+    // calculate totalUsersOrdersPending from pendingAmountField field of users found ordersWithoutPagination
+    const totalUsersOrdersPending = await User.aggregate([
+      { $match: {
+        _id: { $in: ordersWithoutPagination.map(order => order.userId) },
+        ...nameFilterForUser,
+        [pendingAmountField]: { $gt: 0 }
+      }},
+      { $group: {
+        _id: null,
+        total: { $sum: { $round: [`$${pendingAmountField}`, 2] } }
+      }}
+    ]);
 
     // Get paginated orders with detailed information
     const orders = await Order.aggregate([
