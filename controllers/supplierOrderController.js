@@ -429,6 +429,21 @@ const updateOrderById = async (req, res) => {
                 supplier.totalWithoutTaxOrdersPendingAmount = (supplier.totalWithoutTaxOrdersPendingAmount || 0) + outstandingAmountDifference;
             }
             await supplier.save();
+
+            // Update related payments ordersPendingAmount
+            if (outstandingAmountDifference !== 0) {
+                const paymentsToUpdate = await SupplierPayment.find({ 
+                    orderId: order.orderId,
+                    taxType: taxTypeForPayment === "withTax" ? "withTax" : "withoutTax"
+                });
+
+                for (const payment of paymentsToUpdate) {
+                    if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+                        payment.ordersPendingAmount += outstandingAmountDifference;
+                        await payment.save();
+                    }
+                }
+            }
         }
 
         res.status(200).json({ message: 'Order updated successfully', data: order, success: true });

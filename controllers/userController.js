@@ -7,6 +7,7 @@ const Referral = require("../models/referralModel");
 const User = require("../models/userModel");
 const verifyLocation = require("../utils/validateLocation");
 const { cloudinary } = require("../utils/cloudinary");
+const Payment = require("../models/paymentModel");
 
  
 
@@ -671,58 +672,49 @@ exports.deleteUser = async (req, res) => {
   try {
       const { userId } = req.params;
 
-      if (!userId) {
-          return res.status(400).json({ message: 'userId is required',success:false });
+      // Check if the user exists
+      const existingUser = await User.findById(userId);
+      if (!existingUser) {
+          return res.status(404).json({ success: false, message: 'User not found' });
       }
-      if (!mongoose.Types.ObjectId.isValid(userId)) {
-          return res.status(400).json({ message: 'Invalid userId',success:false });
-      }
 
-      await productReviewModel.deleteMany({ userId });
-      await Cart.deleteOne({ userId });
-     const kycDetails= await KYC.findOneAndDelete({ userId });
-    if (kycDetails) {
-      const { aadhaarFront, aadhaarBack, shopPhoto } = kycDetails;
+      // Delete all reviews associated with this user
+      const deletedReviews = await productReviewModel.deleteMany({ userId });
 
-      const deleteImageFromCloudinary = async (imageUrl) => {
-        if (imageUrl) {
-          const publicId = imageUrl?.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/"); // Extract public ID from the URL
-          await cloudinary.uploader.destroy(publicId, (error, result) => {
-            if (error) {
-              console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
-            } else {
-              console.log(`Image ${publicId} deleted from Cloudinary:`, result);
-            }
-          });
-        }
-      };
+      // Delete cart associated with this user
+      const deletedCart = await Cart.deleteOne({ userId });
 
-      await deleteImageFromCloudinary(aadhaarFront);
-      await deleteImageFromCloudinary(aadhaarBack);
-      await deleteImageFromCloudinary(shopPhoto);
-    }
-      await Referral.findOneAndDelete({ userId });
-      const deletedUser = await User.findByIdAndDelete(userId);
+      // Delete all orders associated with this user
+      const deletedOrders = await Order.deleteMany({ userId });
 
-      if(deletedUser?.image){
-        const publicId = deletedUser.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");  // Extract public ID from the URL
-        await cloudinary.uploader.destroy(publicId, (error, result) => {
-          if (error) {
-            console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
-          } else {
-            console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+      // Delete all payments associated with this user
+      const deletedPayments = await Payment.deleteMany({ 
+          phoneNumber: existingUser.phone 
+      });
+
+      // Delete KYC associated with this user
+      const deletedKYC = await KYC.findOneAndDelete({ userId });
+
+      // Delete referral associated with this user
+      const deletedReferral = await Referral.findOneAndDelete({ userId });
+
+      // Delete the user
+      await User.findByIdAndDelete(userId);
+
+      res.status(200).json({ 
+          success: true, 
+          message: 'User and associated data deleted successfully',
+          data: {
+              deletedReviewsCount: deletedReviews.deletedCount,
+              deletedCartCount: deletedCart.deletedCount,
+              deletedOrdersCount: deletedOrders.deletedCount,
+              deletedPaymentsCount: deletedPayments.deletedCount,
+              deletedKYCCount: deletedKYC ? 1 : 0,
+              deletedReferralCount: deletedReferral ? 1 : 0
           }
-        });
-      }
-    
-      if (!deletedUser) {
-          return res.status(404).json({ message: 'User not found',success:false });
-      }
-
-      res.status(200).json({ message: 'User deleted successfully',success:true });
+      });
   } catch (error) {
-    console.log(error)
-      res.status(500).json({ message: 'Server error', error:error.message ,success:false});
+      res.status(500).json({ success: false, message: 'Error deleting user', error: error.message });
   }
 };
 

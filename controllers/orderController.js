@@ -1076,6 +1076,21 @@ const editOrder = async (req, res) => {
     }
     await user.save();
 
+    // Update related payments ordersPendingAmount
+    if (pendingAmountDifference !== 0) {
+      const paymentsToUpdate = await Payment.find({ 
+        orderId: order.orderId,
+        taxType: taxTypeForPayment === "withTax" ? "withTax" : "withoutTax"
+      });
+
+      for (const payment of paymentsToUpdate) {
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          payment.ordersPendingAmount += pendingAmountDifference;
+          await payment.save();
+        }
+      }
+    }
+
     res.status(200).json({
       message: "Order updated successfully",
       order,
