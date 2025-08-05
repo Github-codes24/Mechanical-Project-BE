@@ -2715,22 +2715,22 @@ const deleteOrderPayment = async (req, res) => {
     }
 
     // Update user's total pending amount
-    // const amountToRevert = payment.paymentAmount || 0;
+    const amountToRevert = payment.paymentAmount || 0;
 
-    // if (amountToRevert > 0) {
-    //   if (payment.taxType === "withTax") {
-    //     if (user.totalWithTaxOrdersPendingAmount > 0) {
-    //       const addable = Math.min(amountToRevert, user.totalWithTaxOrdersPendingAmount);
-    //       user.totalWithTaxOrdersPendingAmount += addable;
-    //     }
-    //   } else {
-    //     if (user.totalWithoutTaxOrdersPendingAmount > 0) {
-    //       const addable = Math.min(amountToRevert, user.totalWithoutTaxOrdersPendingAmount);
-    //       user.totalWithoutTaxOrdersPendingAmount += addable;
-    //     }
-    //   }
-    //   await user.save();
-    // }
+    if (amountToRevert > 0) {
+      if (payment.taxType === "withTax") {
+        if (user.totalWithTaxOrdersPendingAmount > 0) {
+          const addable = Math.min(amountToRevert, user.totalWithTaxOrdersPendingAmount);
+          user.totalWithTaxOrdersPendingAmount += addable;
+        }
+      } else {
+        if (user.totalWithoutTaxOrdersPendingAmount > 0) {
+          const addable = Math.min(amountToRevert, user.totalWithoutTaxOrdersPendingAmount);
+          user.totalWithoutTaxOrdersPendingAmount += addable;
+        }
+      }
+      await user.save();
+    }
 
     // Decide whether to delete or just set paymentAmount to 0
     if (payment.ordersPendingAmount) {
