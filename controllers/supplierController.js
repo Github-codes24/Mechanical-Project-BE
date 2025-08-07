@@ -49,18 +49,40 @@ const createSupplier = async (req, res) => {
 // Get all suppliers
 const getAllSuppliers = async (req, res) => {
     try {
-        const { page = 1, limit = 10 } = req.query; // Default to page 1 and limit 10
+        const { page = 1, limit = 10, searchTitle } = req.query; // Default to page 1 and limit 10
         const skip = (page - 1) * limit;
 
-        const suppliers = await Supplier.find()
-            .select('supplier_name supplier_Mobile supplier_address supplier_email gstNumber')
-            .sort({ createdAt: -1 }) // Sort by createdAt in descending order
-            .skip(skip)
-            .limit(parseInt(limit));
-
-        const totalSuppliers = await Supplier.countDocuments();
+        const query = [];
+        if (searchTitle) {
+            const regex = new RegExp(searchTitle, 'i'); // Case-insensitive search
+            query.push({
+                $match: {
+                    $or: [
+                        { supplier_name: regex },
+                        { supplier_Mobile: regex },
+                        { supplier_email: regex },
+                        { supplier_address: regex }
+                    ]
+                }
+            });
+        }
+        query.push(
+            { $sort: { createdAt: -1 } }, // Sort by creation date, descending
+            { $skip: skip },
+            { $limit: parseInt(limit) }
+        );
+        const suppliers = await Supplier.aggregate(query);
+        const totalSuppliers = await Supplier.countDocuments(searchTitle ? { 
+            $or: [
+                { supplier_name: new RegExp(searchTitle, 'i') },
+                { supplier_Mobile: new RegExp(searchTitle, 'i') },
+                { supplier_email: new RegExp(searchTitle, 'i') },
+                { supplier_address: new RegExp(searchTitle, 'i') }
+            ]
+        } : {});
         const totalPages = Math.ceil(totalSuppliers / limit);
 
+        // Return the suppliers with pagination details
         res.status(200).json({
             success: true,
             message: 'Suppliers retrieved successfully',
