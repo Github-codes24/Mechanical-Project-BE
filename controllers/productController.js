@@ -689,9 +689,9 @@ const getProductById = async (req, res) => {
 // admin getAllProducts
 const getAdminProducts = async (req, res) => {
   try {
-    const { searchTitle, limit = 10, page = 1, productId } = req.query;
-    const currentPage = parseInt(page) || 1;
-    const pageSize = parseInt(limit) || 10;
+    const { searchTitle, limit, page, productId } = req.query;
+    const currentPage = parseInt(page);
+    const pageSize = parseInt(limit);
 
     const query = [];
 
@@ -745,8 +745,12 @@ const getAdminProducts = async (req, res) => {
 
     // Sorting & Pagination
     query.push({ $sort: { createdAt: -1 } });
-    query.push({ $skip: (currentPage - 1) * pageSize });
-    query.push({ $limit: pageSize });
+
+    if (currentPage && pageSize) {
+      query.push({ $skip: (currentPage - 1) * pageSize });
+      query.push({ $limit: pageSize });
+    }
+
 
     const products = await Product.aggregate(query);
 
@@ -986,9 +990,9 @@ const addProductForSupplier = async (req, res) => {
 
 const getAdminProductsForSupplier = async (req, res) => {
   try {
-    const { searchTitle, limit = 10, page = 1, productId } = req.query;
-    const currentPage = parseInt(page) || 1;
-    const pageSize = parseInt(limit) || 10;
+    const { searchTitle, limit, page, productId } = req.query;
+    const currentPage = parseInt(page)
+    const pageSize = parseInt(limit);
     
  
     // Initialize aggregation pipeline
@@ -1039,8 +1043,11 @@ const getAdminProductsForSupplier = async (req, res) => {
  
     // Pagination
     query.push({ $sort: { createdAt: -1 } });
-    query.push({ $skip: (currentPage - 1) * pageSize });
-    query.push({ $limit: pageSize }); 
+
+    if (currentPage && pageSize) {
+      query.push({ $skip: (currentPage - 1) * pageSize });
+      query.push({ $limit: pageSize });
+    }
  
     // Fetch products
     const products = await SupplierProduct.aggregate(query);
