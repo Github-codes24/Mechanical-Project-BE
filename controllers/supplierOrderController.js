@@ -217,7 +217,7 @@ const getAllOrders = async (req, res) => {
 
         // Get orders with pagination and sorting
         const orders = await SupplierOrder.find(query)
-            .sort({ [sortBy]: sortOrder })
+            .sort({ [sortBy]: sortOrder, _id: 1 }) // Sort by specified field and then by ID
             .skip(skip)
             .limit(limit)
             .populate('supplierId', 'supplier_name supplier_Mobile supplier_address supplier_email gstNumber date');

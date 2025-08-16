@@ -1174,7 +1174,7 @@ const getAllOrders = async (req, res) => {
   }
 )
 
-query.push({ $sort: { date: 1 } })
+query.push({ $sort: { date: 1, _id: 1 } })
     query.push({ $skip: skip })
     query.push({ $limit: limit })
 
