@@ -2981,7 +2981,7 @@ const getAllUsersFromPayments = async (req, res) => {
 const getUserPayments = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { page = 1, limit = 10, taxType, startDate, endDate } = req.query;
+    const { page = 1, limit = 10, taxType, startDate, endDate, detailsType } = req.query;
     const currentPage = Number(page);
     const itemsPerPage = Number(limit);
     const skip = (currentPage - 1) * itemsPerPage;
@@ -3011,6 +3011,13 @@ const getUserPayments = async (req, res) => {
     if (!taxType || (taxType !== "withTax" && taxType !== "withoutTax")) {
       return res.status(400).json({
         message: "Invalid or missing taxType. Must be 'withTax' or 'withoutTax'.",
+        success: false,
+      });
+    }
+    // Validate detailsType
+    if (!detailsType && detailsType !== "withDetails" && detailsType !== "withoutDetails") {
+      return res.status(400).json({
+        message: "Invalid detailsType. Must be 'withDetails' or 'withoutDetails'.",
         success: false,
       });
     }
@@ -3081,27 +3088,70 @@ const getUserPayments = async (req, res) => {
       });
     }
 
-    // Now, as before, use balanceAfterPayment as the starting value for the current page
-    const formattedPayments = payments.map(payment => {
-      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
-        balanceAfterPayment += payment.ordersPendingAmount;
-      }
-      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
-        balanceAfterPayment -= payment.paymentAmount;
-      }
-      const result = {
-        paymentId: payment._id,
-        customerName: payment.customerName,
-        date: payment.date,
-        remark: payment.remark || "",
-        paymentAmount: payment.paymentAmount || 0,
-        balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
-      };
-      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
-        result.newOrderPendingAmount = payment.ordersPendingAmount;
-      }
-      return result;
-    });
+    let formattedPayments;
+    if ( detailsType === "withoutDetails" ) {
+      // Now, as before, use balanceAfterPayment as the starting value for the current page
+      formattedPayments = payments.map(payment => {
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          balanceAfterPayment += payment.ordersPendingAmount;
+        }
+        if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+          balanceAfterPayment -= payment.paymentAmount;
+        }
+        const result = {
+          paymentId: payment._id,
+          customerName: payment.customerName,
+          date: payment.date,
+          remark: payment.remark || "",
+          paymentAmount: payment.paymentAmount || 0,
+          balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
+        };
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          result.newOrderPendingAmount = payment.ordersPendingAmount;
+        }
+        return result;
+      });
+    } else if (detailsType === "withDetails") {
+      // Format payments with details of products
+      formattedPayments = await Promise.all(payments.map(async payment => {
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          balanceAfterPayment += payment.ordersPendingAmount;
+        }
+        if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+          balanceAfterPayment -= payment.paymentAmount;
+        }
+        // get product details for each payment from order Id
+        const products= await Order.findOne({ orderId: payment.orderId })
+        .select("products")
+        .lean();
+
+        // Format products to include only necessary fields
+        if (products && products.products) {
+          products.products = products.products.map(product => ({
+            productId: product._id,
+            name: product.name,
+            quantity: product.quantity || 1, // Default to 1 if quantity is not specified
+            amount: product.amount || 0, // Default to 0 if amount is not specified
+            remark: product.remark || ""
+          }));
+        }
+
+        // give result with product details
+        const result = {
+          paymentId: payment._id,
+          customerName: payment.customerName,
+          date: payment.date,
+          remark: payment.remark || "",
+          paymentAmount: payment.paymentAmount || 0,
+          balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
+          products: products || [],
+        };
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          result.newOrderPendingAmount = payment.ordersPendingAmount;
+        }
+        return result;
+      }));
+    }
 
     // Calculate total pending amount
     let totalPendingAmount = 0;
