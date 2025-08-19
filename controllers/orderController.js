@@ -557,7 +557,7 @@ const addOrder = async (req, res) => {
 
     let taxTypeForPayment;
     for (const product of products) {
-      const { productId, quantity, withoutTax, amount, productsTotalAmount } = product;
+      const { productId, quantity, withoutTax, amount, productsTotalAmount, remark } = product;
 
       if (!productId || !quantity || withoutTax === undefined, amount === undefined, productsTotalAmount === undefined) {
         return res.status(400).json({
@@ -617,6 +617,7 @@ const addOrder = async (req, res) => {
         amount,
         quantity,
         productsTotalAmount,
+        remark,
         total: productTotal,
         points: productDetails.points,
         discount: productDetails.discount,
@@ -821,7 +822,7 @@ const editOrder = async (req, res) => {
         });
       }
       for (const product of oldProducts) {
-        const { quantity, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax, getAllUsersproductsTotalAmountFromPayments } = product;
+        const { quantity, amount, withoutTax, remark, totalAmountWithTax, totalAmountWithOutTax, getAllUsersproductsTotalAmountFromPayments } = product;
         if (withoutTax === true) {
           taxTypeForPayment = "withoutTax";
         } else {
@@ -857,7 +858,7 @@ const editOrder = async (req, res) => {
 
       if (newProducts && Array.isArray(newProducts) && newProducts.length > 0) {
         for (const product of newProducts) {
-          const { productId, quantity, amount, withoutTax, productsTotalAmount } = product;
+          const { productId, quantity, amount, withoutTax, productsTotalAmount, remark } = product;
 
           // Validate MongoDB ObjectId for productId
           if (!mongoose.Types.ObjectId.isValid(productId)) {
@@ -886,6 +887,7 @@ const editOrder = async (req, res) => {
             name: productDetails.name,
             amount: amount,
             productsTotalAmount: productsTotalAmount,
+            remark,
             points: productDetails.points,
             discount: productDetails.discount,
             tax: productDetails.tax,

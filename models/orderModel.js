@@ -103,7 +103,10 @@ const orderSchema = new mongoose.Schema(
           withoutTax: {
             type: Boolean,
             default: false,
-            },
+          },
+          remark: {
+            type: String,
+          },
         },
       ],
       required: true,
