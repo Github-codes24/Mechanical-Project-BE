@@ -59,6 +59,10 @@ const OrderSchema = new Schema(
           required: true,
           min: 0,
         },
+        remark: {
+          type: String,
+          // default: null,
+        },
         productsTotalAmount: {
           type: Number,
           required: true,
