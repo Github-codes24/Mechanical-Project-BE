@@ -3113,7 +3113,8 @@ const getUserPayments = async (req, res) => {
       });
     } else if (detailsType === "withDetails") {
       // Format payments with details of products
-      formattedPayments = await Promise.all(payments.map(async payment => {
+      formattedPayments = [];
+      for (const payment of payments) {
         if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
           balanceAfterPayment += payment.ordersPendingAmount;
         }
@@ -3121,7 +3122,7 @@ const getUserPayments = async (req, res) => {
           balanceAfterPayment -= payment.paymentAmount;
         }
         // get product details for each payment from order Id
-        const products= await Order.findOne({ orderId: payment.orderId })
+        const products = await Order.findOne({ orderId: payment.orderId })
         .select("products")
         .lean();
 
@@ -3149,8 +3150,8 @@ const getUserPayments = async (req, res) => {
         if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
           result.newOrderPendingAmount = payment.ordersPendingAmount;
         }
-        return result;
-      }));
+        formattedPayments.push(result);
+      }
     }
 
     // Calculate total pending amount

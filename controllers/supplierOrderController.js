@@ -1668,7 +1668,8 @@ const getSupplierPayments = async (req, res) => {
       });
     } else if (detailsType === "withDetails") {
       // Format payments with details of products
-      formattedPayments = await Promise.all(payments.map(async payment => {
+      formattedPayments = [];
+      for (const payment of payments) {
         if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
           balanceAfterPayment += payment.ordersPendingAmount;
         }
@@ -1704,8 +1705,8 @@ const getSupplierPayments = async (req, res) => {
         if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
           result.newOrderPendingAmount = payment.ordersPendingAmount;
         }
-        return result;
-      }));
+        formattedPayments.push(result);
+      }
     }
 
     // If totalPendingAmount is 0, set balanceAfterPayment to 0 for all payments
