@@ -1684,7 +1684,7 @@ const getSupplierPayments = async (req, res) => {
         if (products && products.products) {
           products.products = products.products.map(product => ({
             productId: product._id,
-            name: product.name,
+            name: product.productName,
             quantity: product.quantity || 1, // Default to 1 if quantity is not specified
             amount: product.amount || 0, // Default to 0 if amount is not specified
             remark: product.remark || ""
