@@ -7,7 +7,7 @@ const generateSupplierOrderId = require('../utils/generateSupplierOrderId');
 // Create a new order
 const createOrder = async (req, res) => {
     try {
-        const { invoiceNumber, date, supplierId, supplierName, supplierMobile, supplierEmail, supplierAddress, gstNumber, products, totalAmount, amountPaid, outstandingAmount } = req.body;
+        const { invoiceNumber, date, supplierId, supplierName, supplierMobile, supplierEmail, supplierAddress, gstNumber, products, totalAmount, amountPaid, outstandingAmount, orderRemark } = req.body;
         if (!supplierId || !supplierName) {
             return res.status(400).json({ message: 'Supplier ID and Name are required', success: false });
         }
@@ -115,7 +115,8 @@ const createOrder = async (req, res) => {
             totalAmount,
             amountPaid,
             paymentInstallments,
-            outstandingAmount
+            outstandingAmount,
+            orderRemark
         });
 
         await order.save();
@@ -129,6 +130,7 @@ const createOrder = async (req, res) => {
           orderId,
           ordersPendingAmount: totalAmount,
           taxType: taxTypeForPayment,
+          remark: orderRemark
         };
 
         if (amountPaid > 0) {
@@ -301,7 +303,7 @@ const getOrderById = async (req, res) => {
 const updateOrderById = async (req, res) => {
     try {
         const id = req.params.id;
-        const { orderId, invoiceNumber, date, supplierId, supplierName, supplierMobile, supplierEmail, supplierAddress, gstNumber, products, totalAmount, outstandingAmount, paymentInstallments } = req.body;
+        const { orderId, invoiceNumber, date, supplierId, supplierName, supplierMobile, supplierEmail, supplierAddress, gstNumber, products, totalAmount, outstandingAmount, paymentInstallments, orderRemark } = req.body;
         if (!mongoose.Types.ObjectId.isValid(id)) {
             return res.status(400).json({ message: 'Invalid order ID', success: false });
         }
@@ -415,6 +417,9 @@ const updateOrderById = async (req, res) => {
         if (paymentInstallments && Array.isArray(paymentInstallments)) {
             order.paymentInstallments = paymentInstallments;
         }
+        if (orderRemark) {
+            order.orderRemark = orderRemark;
+        }
 
         await order.save();
 
@@ -430,19 +435,24 @@ const updateOrderById = async (req, res) => {
             }
             await supplier.save();
 
+            const paymentsToUpdate = await SupplierPayment.find({ 
+                orderId: order.orderId,
+                taxType: taxTypeForPayment === "withTax" ? "withTax" : "withoutTax"
+            });
             // Update related payments ordersPendingAmount
             if (outstandingAmountDifference !== 0) {
-                const paymentsToUpdate = await SupplierPayment.find({ 
-                    orderId: order.orderId,
-                    taxType: taxTypeForPayment === "withTax" ? "withTax" : "withoutTax"
-                });
-
                 for (const payment of paymentsToUpdate) {
                     if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
                         payment.ordersPendingAmount += outstandingAmountDifference;
                         await payment.save();
                     }
                 }
+            }
+            if (orderRemark) {
+                paymentsToUpdate.forEach(async (payment) => {
+                    payment.remark = orderRemark;
+                    await payment.save();
+                });
             }
         }
 

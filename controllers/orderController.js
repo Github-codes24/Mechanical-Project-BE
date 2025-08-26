@@ -479,7 +479,7 @@ const getAllPendingPayments = async (req, res) => {
 
 const addOrder = async (req, res) => {
   try {
-    const { userId, date, products, deliveryDetails, paidAmount = 0, deliveryCharge, totalAmount } = req.body;
+    const { userId, date, products, deliveryDetails, paidAmount = 0, deliveryCharge, totalAmount, orderRemark } = req.body;
     
     // Validate required fields
     if (!userId) {
@@ -664,6 +664,7 @@ const addOrder = async (req, res) => {
       deliveryCharge: roundedDeliveryCharge,
       invoiceNo: await generateInvoiceNo(),
       orderCreatedBy: "admin",
+      orderRemark
     });
 
     // Add initial payment if paidAmount > 0
@@ -681,6 +682,7 @@ const addOrder = async (req, res) => {
         orderId: newOrder.orderId,
         ordersPendingAmount: roundedTotalAmount,
         taxType: taxTypeForPayment,
+        remark: orderRemark,
         date: date ? new Date(date) : new Date(),
         ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
       });
@@ -774,7 +776,7 @@ const addOrder = async (req, res) => {
 const editOrder = async (req, res) => {
   try {
     const { orderId } = req.params; // Extract orderId from request parameters
-    let { date, oldProducts, newProducts, deliveryDetails, status, paidAmount: pA, deliveryCharge, totalAmount } = req.body;
+    let { date, oldProducts, newProducts, deliveryDetails, status, paidAmount: pA, deliveryCharge, totalAmount, orderRemark } = req.body;
     const paidAmount = Number(pA);
 
     if (paidAmount <= 0) return res.status(400).json({
@@ -1062,6 +1064,9 @@ const editOrder = async (req, res) => {
       }
       order.status = status;
     }
+    if (orderRemark) {
+      order.orderRemark = orderRemark;
+    }
 
     // Save the updated order
     await order.save();
@@ -1078,19 +1083,24 @@ const editOrder = async (req, res) => {
     }
     await user.save();
 
-    // Update related payments ordersPendingAmount
-    if (pendingAmountDifference !== 0) {
-      const paymentsToUpdate = await Payment.find({ 
+    const paymentsToUpdate = await Payment.find({ 
         orderId: order.orderId,
         taxType: taxTypeForPayment === "withTax" ? "withTax" : "withoutTax"
       });
-
+    // Update related payments ordersPendingAmount
+    if (pendingAmountDifference !== 0) {
       for (const payment of paymentsToUpdate) {
         if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
           payment.ordersPendingAmount += pendingAmountDifference;
-          await payment.save();
         }
+        await payment.save();
       }
+    }
+    if (orderRemark) {
+      paymentsToUpdate.forEach(async (payment) => {
+        payment.remark = orderRemark;
+        await payment.save();
+      });
     }
 
     res.status(200).json({

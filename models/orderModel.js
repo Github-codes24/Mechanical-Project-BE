@@ -195,6 +195,9 @@ const orderSchema = new mongoose.Schema(
     enum: ["admin", "user"],
     default: "user",
 
+  },
+  orderRemark:{
+    type: String,
   }
 },
   {

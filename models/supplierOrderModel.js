@@ -118,6 +118,9 @@ const OrderSchema = new Schema(
       type: Number,
       default: 0,
     },
+    orderRemark: {
+      type: String,
+    },
   },
   { timestamps: true }
 );
