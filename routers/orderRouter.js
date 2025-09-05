@@ -5,7 +5,8 @@ const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrde
    getProductFromOrderHistory, userOrderSummary, getOrderById, getAllPendingPayments, deleteOrder, getAllPaymentSlips,
    getAllOrdersOverview, getAllUsersFromPayments, getUserPayments, getAllUsersPayments, 
    getAllDummyOrders,
-   deleteDummyOrder} = require("../controllers/orderController");
+   deleteDummyOrder,
+   getDummyOrderById} = require("../controllers/orderController");
 const userOrderRouter = express.Router();
 const adminOrderRouter = express.Router();
  
@@ -25,6 +26,7 @@ userOrderRouter.get('/paymentHistory/:userId',paymentHistory)
 userOrderRouter.get("/getOrderProductDetails/:orderId/:productId", getProductFromOrderHistory);
 userOrderRouter.get('/order-summary/:orderId',userOrderSummary)
 adminOrderRouter.get('/getOrderById/:orderId',getOrderById)
+adminOrderRouter.get('/getDummyOrderById/:dummyOrderId',getDummyOrderById)
 userOrderRouter.get('/getAllPendingAmount/:userId',getAllPendingPayments)
 adminOrderRouter.delete('/deleteOrder/:orderId', deleteOrder)
 userOrderRouter.get('/getAllPaymentSlips/:userId',getAllPaymentSlips)

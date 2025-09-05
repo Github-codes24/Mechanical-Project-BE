@@ -1594,6 +1594,59 @@ const getOrderById = async (req, res) => {
   }
 };
 
+const getDummyOrderById = async (req, res) => {
+  try {
+    const {  dummyOrderId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(dummyOrderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+
+    const order = await DummyOrder.findById(dummyOrderId);
+
+    if (!order) {
+      return res.status(404).json({
+        message: "Dummy order not found",
+        success: false,
+      });
+    }
+
+    // Get user's total pending amount
+    const user = await User.findById(order.userId);
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    let totalOrdersPendingAmount = 0;
+
+    if (order.products[0].withoutTax === true) {
+      totalOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
+    }
+    else if (order.products[0].withoutTax === false) {
+      totalOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount || 0;
+    }
+
+    res.status(200).json({
+      message: "Order retrieved successfully",
+      success: true,
+      order,
+      totalOrdersPendingAmount,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
 const orderSummary = async (req, res) => {
   try {
     const { startDate, endDate, page = 1, limit = 10, taxType, searchCustomerName } = req.query;
@@ -3741,6 +3794,7 @@ module.exports = {
   getAllOrders,
   getAllDummyOrders,
   deleteDummyOrder,
+  getDummyOrderById,
   orderSummary,
   viewOrderSummaryDetails,
   invoice,
