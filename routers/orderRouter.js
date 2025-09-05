@@ -3,16 +3,20 @@ const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrde
    addOrderPayment, addOrderWithTaxPayment, addOrderWithoutTaxPayment, getAllPayments, getParticularPayment, 
    deleteOrderPayment, getUserOrderIds, orderSummary, invoice, viewOrderSummaryDetails, paymentSlip, paymentHistory,
    getProductFromOrderHistory, userOrderSummary, getOrderById, getAllPendingPayments, deleteOrder, getAllPaymentSlips,
-   getAllOrdersOverview, getAllUsersFromPayments, getUserPayments, getAllUsersPayments } = require("../controllers/orderController");
+   getAllOrdersOverview, getAllUsersFromPayments, getUserPayments, getAllUsersPayments, 
+   getAllDummyOrders,
+   deleteDummyOrder} = require("../controllers/orderController");
 const userOrderRouter = express.Router();
 const adminOrderRouter = express.Router();
  
 userOrderRouter.post("/createOrder", createOrder);
 userOrderRouter.get("/orderHistory/:userId", orderHistory);
-userOrderRouter.post('/confirmOrder',confirmOrder)
+adminOrderRouter.post('/confirmOrder',confirmOrder)
 adminOrderRouter.post("/addOrder", addOrder);
 adminOrderRouter.put("/editOrder/:orderId", editOrder);
 adminOrderRouter.get("/getAllOrders",getAllOrders);
+adminOrderRouter.get("/getAllDummyOrders",getAllDummyOrders);
+adminOrderRouter.delete("/deleteDummyOrder/:dummyOrderId",deleteDummyOrder);
 adminOrderRouter.get("/getOrderSummary",orderSummary);
 adminOrderRouter.get("/invoice/:orderId",invoice);
 adminOrderRouter.get("/getOrderSummuryById/:orderId",viewOrderSummaryDetails);

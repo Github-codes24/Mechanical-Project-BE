@@ -28,7 +28,7 @@ const supplierCategoryRouter = require('./routers/supplierCategoryRouter');
 const supplierOrderRouter = require('./routers/supplierOrderRouter');
  
 require('dotenv').config();
-require("./utils/cleanup")
+// require("./utils/cleanup")
 
 const app = express();
 

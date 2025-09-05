@@ -1,10 +1,10 @@
 const Product = require("../models/productModel");
 const Order = require("../models/orderModel");
 const Payment = require("../models/paymentModel");
- 
+
 const { default: mongoose } = require("mongoose");
 const User = require("../models/userModel");
-const dummyOrder = require("../models/dummyOrder");
+const DummyOrder = require("../models/dummyOrder");
 const adminNotification = require("../models/adminNotificationModel");
 const { createNotificationForAdmin } = require("../utils/socketHandler");
 const getDateByName = require("../utils/getDateByName");
@@ -15,7 +15,7 @@ const ReferralPoints = require("../models/refferalpointsModel");
 const Referral = require("../models/referralModel");
 
 
- 
+
 const createOrder = async (req, res) => {
   try {
     const { userId, date, products, deliveryDetails, paidAmount = 0, deliveryCharge, totalAmount, orderRemark } = req.body;
@@ -180,7 +180,6 @@ const createOrder = async (req, res) => {
     }
 
     // Generate order ID and determine status
-    const newOrderId = await generateOrderId();
     const status = totalAmount === paidAmount ? "Completed" : "Pending";
 
     // Create new order with rounded amounts
@@ -189,8 +188,7 @@ const createOrder = async (req, res) => {
     const roundedPendingAmount = Number((totalAmount - paidAmount).toFixed(2));
     const roundedDeliveryCharge = Number((deliveryCharge || 0).toFixed(2));
 
-    const newOrder = new Order({
-      orderId: newOrderId,
+    const dummyOrder = new DummyOrder({
       userId,
       date: date ? new Date(date) : new Date(),
       products: items,
@@ -200,49 +198,24 @@ const createOrder = async (req, res) => {
       paidAmount: roundedPaidAmount,
       pendingAmount: roundedPendingAmount,
       deliveryCharge: roundedDeliveryCharge,
-      invoiceNo: await generateInvoiceNo(),
       orderCreatedBy: "user",
-      orderRemark
+      orderRemark,
+      taxTypeForPayment,
+      ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
+
     });
 
     // Add initial payment if paidAmount > 0
     if (roundedPaidAmount > 0) {
-      newOrder.payments.push({
+      dummyOrder.payments.push({
         amount: roundedPaidAmount
       });
 
-      // Create a new payment record
-      const payment = new Payment({
-        customerName: finalDeliveryDetails.name,
-        phoneNumber: finalDeliveryDetails.phone,
-        address: finalDeliveryDetails.address,
-        paymentAmount: roundedPaidAmount,
-        orderId: newOrder.orderId,
-        ordersPendingAmount: roundedTotalAmount,
-        taxType: taxTypeForPayment,
-        remark: orderRemark,
-        date: date ? new Date(date) : new Date(),
-        ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
-      });
-      await payment.save();
-    } else {
-      // Create a payment record for pending amount
-      const payment = new Payment({
-        customerName: finalDeliveryDetails.name,
-        phoneNumber: finalDeliveryDetails.phone,
-        address: finalDeliveryDetails.address,
-        orderId: newOrder.orderId,
-        ordersPendingAmount: roundedTotalAmount,
-        taxType: taxTypeForPayment,
-        remark: orderRemark,
-        date: date ? new Date(date) : new Date(),
-        ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
-      });
-      await payment.save();
+
     }
 
     // Save the order
-    const savedOrder = await newOrder.save();
+    const savedOrder = await dummyOrder.save();
 
     // Update user's total pending amount
     if (taxTypeForPayment === "withTax") {
@@ -250,7 +223,6 @@ const createOrder = async (req, res) => {
     } else if (taxTypeForPayment === "withoutTax") {
       userExists.totalWithoutTaxOrdersPendingAmount = (userExists.totalWithoutTaxOrdersPendingAmount || 0) + roundedPendingAmount;
     }
-    await userExists.save();
 
     // If payment was made, fetch and format payment history
     let paymentHistory = null;
@@ -258,8 +230,8 @@ const createOrder = async (req, res) => {
       const payments = await Payment.find({
         phoneNumber: userExists.phone, taxType: "withTax" // Always withTax for user orders
       })
-      .sort({ date: -1 })
-      .limit(10);
+        .sort({ date: -1 })
+        .limit(10);
 
       paymentHistory = payments.map(payment => {
         let balanceAfterPayment = 0;
@@ -285,7 +257,7 @@ const createOrder = async (req, res) => {
     resultTotalPendingAmount = userExists.totalWithTaxOrdersPendingAmount;
 
     res.status(201).json({
-      message: "Order added successfully",
+      message: "Dummy order added successfully",
       order: savedOrder,
       paymentHistory: paymentHistory ? {
         userName: userExists.fullName,
@@ -305,66 +277,97 @@ const createOrder = async (req, res) => {
 };
 const confirmOrder = async (req, res) => {
   try {
-    const { dummyOrderId } = req.body;
- 
+    const {status,dummyOrderId} = req.body;
+
     if (!dummyOrderId) {
       return res.status(400).json({
         message: "dummyOrderId is required",
         success: false,
       });
     }
- 
+
     if (!mongoose.Types.ObjectId.isValid(dummyOrderId)) {
       return res.status(400).json({
         message: "Invalid dummyOrderId",
         success: false,
       });
     }
- 
-    const newdummyOrder = await dummyOrder.findById(dummyOrderId);
- 
+
+    const newdummyOrder = await DummyOrder.findById(dummyOrderId);
+
     if (!newdummyOrder) {
-      return res.status(400).json({
+      return res.status(404).json({
         message: "dummyOrder not found",
         success: false,
       });
     }
-    const conuntOrder = await Order.countDocuments();
-    
-    // Ensure amounts are rounded to two decimals
-    const roundedTotalProductsAmount = Number(newdummyOrder.totalProductsAmount.toFixed(2));
-    const roundedDeliveryCharge = Number(newdummyOrder.deliveryCharge.toFixed(2));
-    const roundedTotalAmount = Number(newdummyOrder.totalAmount?.toFixed(2) ?? newdummyOrder.totalPayableAmout?.toFixed(2));
-    const roundedPaidAmount = Number((newdummyOrder.paidAmount || 0).toFixed(2));
-    const roundedPendingAmount = Number((newdummyOrder.pendingAmount !== undefined ? newdummyOrder.pendingAmount : (roundedTotalAmount - roundedPaidAmount)).toFixed(2));
 
+    if(!status){
+      return res.status(400).json({
+        message: "Status is required",
+        success: false,
+      });
+    }
+
+    if(!['Reject','Accept'].includes(status)){
+       return res.status(400).json({
+        message: "Invalid status",
+        success: false,
+      });
+    }
+
+    const userExists = await User.findById(newdummyOrder.userId)
+    console.log('userExists',userExists)
+
+   
+    if(status ==='Accept'){
+        const orderId = await  generateOrderId()
+     const invoiceNo = await generateInvoiceNo()
     const newOrder = new Order({
       userId: newdummyOrder.userId,
-      orderId: newdummyOrder.orderId || await generateOrderId(),
+      orderId,
       date: newdummyOrder.date || new Date(),
       products: newdummyOrder.products,
       deliveryDetails: newdummyOrder.deliveryDetails,
-      totalProductsAmount: roundedTotalProductsAmount,
-      deliveryCharge: roundedDeliveryCharge,
-      totalAmount: roundedTotalAmount,
-      paidAmount: roundedPaidAmount,
-      pendingAmount: roundedPendingAmount,
-      status: newdummyOrder.status || "Pending",
+      totalProductsAmount: newdummyOrder.totalProductsAmount,
+      deliveryCharge: newdummyOrder.deliveryCharge,
+      totalAmount: newdummyOrder.totalAmount,
+      paidAmount: newdummyOrder.paidAmount,
+      pendingAmount: newdummyOrder.pendingAmount,
+      status:  "Pending",
       orderCreatedBy: newdummyOrder.orderCreatedBy || "user",
-      invoiceNo: newdummyOrder.invoiceNo || await generateInvoiceNo(),
+      invoiceNo,
       payments: Array.isArray(newdummyOrder.payments) ? newdummyOrder.payments : [],
       note: newdummyOrder.note,
+      taxTypeForPayment:newdummyOrder.taxTypeForPayment,
+      paymentMode:newdummyOrder.paymentMode,
     });
     // Save the new order to the database
     const savedOrder = await newOrder.save();
- 
-    // Delete the dummy order after confirmation
-    await newdummyOrder.deleteOne();
- 
+
+     // Create a new payment record
+      const payment = new Payment({
+        customerName: savedOrder?.deliveryDetails?.name,
+        phoneNumber: savedOrder?.deliveryDetails?.phone,
+        address: savedOrder?.deliveryDetails?.address,
+        paymentAmount: savedOrder.paidAmount,
+        orderId: savedOrder.orderId,
+        ordersPendingAmount: savedOrder.totalAmount,
+        taxType: savedOrder.taxTypeForPayment,
+        remark: savedOrder.orderRemark,
+        date: savedOrder.date ? new Date(savedOrder.date) : new Date(),
+        ...(savedOrder.paymentMode && { paymentMode: savedOrder.paymentMode })
+      });
+     const updatedpayment= await payment.save();
+
+   
+     newdummyOrder.status='Accept'
+
+     await newdummyOrder.save()
     const orderData = await Order.findById(savedOrder._id).populate(
       "products.productId"
     );
- 
+
     const products = [];
     orderData.products.forEach((product) => {
       products.push({
@@ -374,12 +377,12 @@ const confirmOrder = async (req, res) => {
         quantity: product.quantity,
       });
     });
- 
+
     const totalQuantity = orderData.products.reduce(
       (sum, product) => sum + product.quantity,
       0
     );
- 
+
     const notification = new adminNotification({
       orderId: orderData._id,
       products,
@@ -388,13 +391,104 @@ const confirmOrder = async (req, res) => {
     });
     await Cart.findOneAndDelete({ userId: orderData.userId });
     await notification.save()
-    
+
     createNotificationForAdmin(notification);
+
+
+     // If payment was made, fetch and format payment history
+    
+    let paymentHistory = null;
+    if (newdummyOrder.paidAmount > 0) {
+      const payments = await Payment.find({
+        phoneNumber: savedOrder?.deliveryDetails?.phone, taxType: "withTax" // Always withTax for user orders
+      })
+        .sort({ date: -1 })
+        .limit(10);
+  
+      paymentHistory = payments.map(payment => {
+        let balanceAfterPayment = 0;
+        // Always withTax for user orders
+        balanceAfterPayment = userExists.totalWithTaxOrdersPendingAmount;
+        const paymentIndex = payments.findIndex(p => p._id.toString() === payment._id.toString());
+        for (let i = 0; i < paymentIndex; i++) {
+          balanceAfterPayment += payments[i].paymentAmount;
+        }
+
+        return {
+          date: payment.date,
+          paymentAmount: payment.paymentAmount,
+          paymentMode: payment.paymentMode,
+          balanceAfterPayment: balanceAfterPayment,
+          newOrderPendingAmount: balanceAfterPayment
+        };
+      });
+    }
+
+    let resultTotalPendingAmount = 0;
+    // Always withTax for user orders
+    resultTotalPendingAmount = userExists.totalWithTaxOrdersPendingAmount;
+
+
     res.status(201).json({
       message: "Order confirmed successfully",
       order: savedOrder,
+      paymentHistory: paymentHistory ? {
+        userName: userExists.fullName,
+        payments: paymentHistory,
+        totalPendingAmount: resultTotalPendingAmount,
+      } : null,
       success: true,
     });
+    }
+    else if (status === 'Reject'){
+       newdummyOrder.status='Reject'
+       await newdummyOrder.save()
+
+        // If payment was made, fetch and format payment history
+    let paymentHistory = null;
+    if (newdummyOrder.paidAmount > 0) {
+      const payments = await Payment.find({
+        phoneNumber: userExists.phone, taxType: "withTax" // Always withTax for user orders
+      })
+        .sort({ date: -1 })
+        .limit(10);
+
+      paymentHistory = payments.map(payment => {
+        let balanceAfterPayment = 0;
+        // Always withTax for user orders
+        balanceAfterPayment = userExists.totalWithTaxOrdersPendingAmount;
+        const paymentIndex = payments.findIndex(p => p._id.toString() === payment._id.toString());
+        for (let i = 0; i < paymentIndex; i++) {
+          balanceAfterPayment += payments[i].paymentAmount;
+        }
+
+        return {
+          date: payment.date,
+          paymentAmount: payment.paymentAmount,
+          paymentMode: payment.paymentMode,
+          balanceAfterPayment: balanceAfterPayment,
+          newOrderPendingAmount: balanceAfterPayment
+        };
+      });
+    }
+
+    let resultTotalPendingAmount = 0;
+    // Always withTax for user orders
+    resultTotalPendingAmount = userExists.totalWithTaxOrdersPendingAmount;
+
+
+       res.status(200).json({
+      message: "Order rejected successfully",
+      order: newdummyOrder,
+      paymentHistory: paymentHistory ? {
+        userName: userExists.fullName,
+        payments: paymentHistory,
+        totalPendingAmount: resultTotalPendingAmount,
+      } : null,
+      success: true,
+    });
+    }
+   
   } catch (error) {
     res.status(500).json({
       message: "Internal server error",
@@ -403,12 +497,12 @@ const confirmOrder = async (req, res) => {
     });
   }
 };
- 
+
 const orderHistory = async (req, res) => {
   try {
     const { userId } = req.params;
     const { searchTitle } = req.query;
- 
+
     // Validate MongoDB ObjectId for userId
     if (!mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({
@@ -416,7 +510,7 @@ const orderHistory = async (req, res) => {
         success: false,
       });
     }
- 
+
     // Check if the user exists
     const userExists = await User.findById(userId);
     if (!userExists) {
@@ -470,10 +564,10 @@ const orderHistory = async (req, res) => {
         }
       }
     })
- 
+
     // Fetch all orders for the user
     const orders = await Order.aggregate([...query]);
- 
+
     res.status(200).json({
       message: "Order history retrieved successfully",
       orders,
@@ -487,13 +581,13 @@ const orderHistory = async (req, res) => {
     });
   }
 };
- 
+
 const getAllPendingPayments = async (req, res) => {
   try {
     // Get the userId from the request parameters and the number of days from the query parameter
     const { userId } = req.params;
     const { days } = req.query;
- 
+
     // Validate the 'days' parameter
     if (!days || isNaN(days) || days <= 0) {
       return res.status(400).json({
@@ -501,7 +595,7 @@ const getAllPendingPayments = async (req, res) => {
         success: false,
       });
     }
- 
+
     // Validate the 'userId'
     if (!mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({
@@ -509,7 +603,7 @@ const getAllPendingPayments = async (req, res) => {
         success: false,
       });
     }
- 
+
     // Check if the user exists
     const userExists = await User.findById(userId);
     if (!userExists) {
@@ -517,18 +611,18 @@ const getAllPendingPayments = async (req, res) => {
         .status(404)
         .json({ message: "User not found", success: false });
     }
- 
+
     // Calculate the date based on the number of days
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - parseInt(days));
- 
+
     // Query to find orders with pending payments for the specific user created within the specified number of days
     const pendingPayments = await Order.find({
       userId, // Filter for the specific user
       status: "Pending", // Filter for pending orders
       createdAt: { $gte: startDate }, // Filter for orders created within the specified date range
     }).select("pendingAmount");
- 
+
     // Check if there are no pending payments
     if (!pendingPayments || pendingPayments.length === 0) {
       return res.status(404).json({
@@ -536,13 +630,13 @@ const getAllPendingPayments = async (req, res) => {
         success: false,
       });
     }
- 
+
     // Calculate the total sum of pending payments
     const totalPendingAmount = pendingPayments.reduce(
       (sum, order) => sum + order.pendingAmount,
       0
     );
- 
+
     // Return the pending payments and the total sum
     res.status(200).json({
       message: `Pending payments retrieved successfully for the user in the last ${days} days`,
@@ -562,7 +656,7 @@ const getAllPendingPayments = async (req, res) => {
 const addOrder = async (req, res) => {
   try {
     const { userId, date, products, deliveryDetails, paidAmount = 0, deliveryCharge, totalAmount, orderRemark } = req.body;
-    
+
     // Validate required fields
     if (!userId) {
       return res.status(400).json({
@@ -802,8 +896,8 @@ const addOrder = async (req, res) => {
       const payments = await Payment.find({
         phoneNumber: userExists.phone, taxType: taxTypeForPayment
       })
-      .sort({ date: -1 })
-      .limit(10);
+        .sort({ date: -1 })
+        .limit(10);
 
       // Format payment details
       paymentHistory = payments.map(payment => {
@@ -854,7 +948,7 @@ const addOrder = async (req, res) => {
     });
   }
 };
- 
+
 const editOrder = async (req, res) => {
   try {
     const { orderId } = req.params; // Extract orderId from request parameters
@@ -990,7 +1084,7 @@ const editOrder = async (req, res) => {
       }
     }
     if (date) {
-        order.date = new Date(date);
+      order.date = new Date(date);
     }
 
     if (products && products.length > 0) {
@@ -1165,10 +1259,10 @@ const editOrder = async (req, res) => {
     }
     await user.save();
 
-    const paymentsToUpdate = await Payment.find({ 
-        orderId: order.orderId,
-        taxType: taxTypeForPayment === "withTax" ? "withTax" : "withoutTax"
-      });
+    const paymentsToUpdate = await Payment.find({
+      orderId: order.orderId,
+      taxType: taxTypeForPayment === "withTax" ? "withTax" : "withoutTax"
+    });
     // Update related payments ordersPendingAmount
     if (pendingAmountDifference !== 0) {
       for (const payment of paymentsToUpdate) {
@@ -1238,9 +1332,9 @@ const getAllOrders = async (req, res) => {
 
     let query = []
 
-     
+
     query.push({ $match: matchStage })
-    query.push( {
+    query.push({
       $lookup: {
         from: "users",
         localField: "userId",
@@ -1248,27 +1342,27 @@ const getAllOrders = async (req, res) => {
         as: "userDetails",
       },
     }
-  )
-  query.push( {
-    $addFields: {
-      isBlock: {
-        $cond: {
-          if: { $gt: [{ $size: "$userDetails" }, 0] },
-          then: { $arrayElemAt: ["$userDetails.isBlock", 0] },
-          else: false, // Default to false if user not found
+    )
+    query.push({
+      $addFields: {
+        isBlock: {
+          $cond: {
+            if: { $gt: [{ $size: "$userDetails" }, 0] },
+            then: { $arrayElemAt: ["$userDetails.isBlock", 0] },
+            else: false, // Default to false if user not found
+          },
         },
       },
-    },
-  })
+    })
 
-  query.push( {
-    $project: {
-      userDetails: 0, // Remove userDetails array
-    },
-  }
-)
+    query.push({
+      $project: {
+        userDetails: 0, // Remove userDetails array
+      },
+    }
+    )
 
-query.push({ $sort: { date: 1, _id: 1 } })
+    query.push({ $sort: { date: 1, _id: 1 } })
     query.push({ $skip: skip })
     query.push({ $limit: limit })
 
@@ -1283,13 +1377,13 @@ query.push({ $sort: { date: 1, _id: 1 } })
       success: true,
       totalOrdersAmountAfterFilter,
       orders,
-        totalOrders,
-        totalPages: Math.ceil(totalOrders / limit),
-        currentPage: page,
-        limit,
-        isNextPage: page * limit < totalOrders,
-        isPreviousPage: page > 1,
-  
+      totalOrders,
+      totalPages: Math.ceil(totalOrders / limit),
+      currentPage: page,
+      limit,
+      isNextPage: page * limit < totalOrders,
+      isPreviousPage: page > 1,
+
     });
   } catch (error) {
     console.log("Error retrieving orders:", error);
@@ -1300,6 +1394,152 @@ query.push({ $sort: { date: 1, _id: 1 } })
     });
   }
 };
+
+const getAllDummyOrders = async (req, res) => {
+  try {
+    // Pagination parameters with defaults
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+    const searchTitle = req.query.searchTitle || '';
+    const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
+    const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
+    const taxType = req.query.taxType; // New parameter for tax type filtering
+
+    // Search query
+    const matchStage = {};
+    if (searchTitle) {
+      matchStage.$or = [
+        { "deliveryDetails.name": { $regex: searchTitle, $options: "i" } },
+        { "deliveryDetails.email": { $regex: searchTitle, $options: "i" } },
+        { "deliveryDetails.phone": { $regex: searchTitle, $options: "i" } },
+      ];
+    }
+
+    // Add tax type filtering
+    if (taxType) {
+      if (taxType === "withTax") {
+        matchStage["products.withoutTax"] = false;
+      } else if (taxType === "withoutTax") {
+        matchStage["products.withoutTax"] = true;
+      }
+    }
+
+    // Count total orders (before pagination)
+    if (startDate && endDate) {
+      matchStage.date = { $gte: startDate, $lte: endDate };
+    }
+    const totalOrders = await DummyOrder.countDocuments(matchStage);
+
+    let query = []
+
+
+    query.push({ $match: matchStage })
+    query.push({
+      $lookup: {
+        from: "users",
+        localField: "userId",
+        foreignField: "_id",
+        as: "userDetails",
+      },
+    }
+    )
+    query.push({
+      $addFields: {
+        isBlock: {
+          $cond: {
+            if: { $gt: [{ $size: "$userDetails" }, 0] },
+            then: { $arrayElemAt: ["$userDetails.isBlock", 0] },
+            else: false, // Default to false if user not found
+          },
+        },
+      },
+    })
+
+    query.push({
+      $project: {
+        userDetails: 0, // Remove userDetails array
+      },
+    }
+    )
+
+    query.push({ $sort: { date: 1, _id: 1 } })
+    query.push({ $skip: skip })
+    query.push({ $limit: limit })
+
+    // Execute aggregation
+    const orders = await DummyOrder.aggregate(query);
+
+    // total orders amount according to orders filtered
+    const totalOrdersAmountAfterFilter = orders.reduce((sum, order) => sum + order.totalAmount, 0).toFixed(2);
+
+    res.status(200).json({
+      message: "Dummy orders retrieved successfully",
+      success: true,
+      totalOrdersAmountAfterFilter,
+      orders,
+      totalOrders,
+      totalPages: Math.ceil(totalOrders / limit),
+      currentPage: page,
+      limit,
+      isNextPage: page * limit < totalOrders,
+      isPreviousPage: page > 1,
+
+    });
+  } catch (error) {
+    console.log("Error retrieving Dummy orders:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const deleteDummyOrder = async (req, res) => {
+  try {
+    const dummyOrderId = req.params.dummyOrderId
+
+    if (!dummyOrderId) {
+      return res.status(400).json({
+        message: "dummyOrderId is required ",
+        success: false,
+      });
+    }
+
+     if (!mongoose.Types.ObjectId.isValid(dummyOrderId)) {
+      return res.status(400).json({
+        message: "Invalid dummyOrderId",
+        success: false,
+      });
+    }
+
+    let dummyOrder = await DummyOrder.findByIdAndDelete(dummyOrderId)
+
+    if(!dummyOrder){
+      return res.status(404).json({
+        message: "Dummy order not found",
+        success: false,
+      });
+    }
+
+    res.status(200).json({
+      dummyOrder,
+      message:"Dummy order deleted succsessfully",
+      success:true
+    })
+    
+  }
+  catch (error) {
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+
+}
+
 
 const getOrderById = async (req, res) => {
   try {
@@ -1329,7 +1569,7 @@ const getOrderById = async (req, res) => {
         success: false,
       });
     }
-    
+
     let totalOrdersPendingAmount = 0;
 
     if (order.products[0].withoutTax === true) {
@@ -1358,7 +1598,7 @@ const orderSummary = async (req, res) => {
   try {
     const { startDate, endDate, page = 1, limit = 10, taxType, searchCustomerName } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
-    
+
     // Build date filter
     let dateFilter = {};
     let nameFilterForUser = {};
@@ -1414,10 +1654,12 @@ const orderSummary = async (req, res) => {
     // Get total amount received (paid amount) from orders
     const totalAmountReceived = await Order.aggregate([
       { $match: dateFilter },
-      { $group: { 
-        _id: null, 
-        total: { $sum: { $round: ["$paidAmount", 2] } } 
-      }}
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $round: ["$paidAmount", 2] } }
+        }
+      }
     ]);
 
     if (taxType) {
@@ -1430,63 +1672,71 @@ const orderSummary = async (req, res) => {
     // Get total amount received from payments
     const totalPaymentsReceived = await Payment.aggregate([
       { $match: matchStage },
-      { $group: {
-        _id: null,
-        total: { $sum: { $round: ["$paymentAmount", 2] } }
-      }}
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $round: ["$paymentAmount", 2] } }
+        }
+      }
     ]);
 
     // Get total tax invoice amount (products with tax)
     const totalTaxInvoiceResult = await Order.aggregate([
       { $match: { ...dateFilter, "products.withoutTax": false } }, // Only orders where at least one product is with tax
-      { $group: {
-        _id: null,
-        total: { $sum: { $round: ["$totalAmount", 2] } }
-      }}
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $round: ["$totalAmount", 2] } }
+        }
+      }
     ]);
 
     // Get total delivery memo amount (products without tax)
     const deliveryMemoResult = await Order.aggregate([
       { $match: { ...dateFilter, "products.withoutTax": true } }, // Only orders where at least one product is without tax
-      { $group: {
-        _id: null,
-        total: { $sum: { $round: ["$totalAmount", 2] } }
-      }}
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $round: ["$totalAmount", 2] } }
+        }
+      }
     ]);
 
     // Get total pending amount
     const totalPendingAmount = await Order.aggregate([
       { $match: dateFilter },
-      { $group: { 
-        _id: null, 
-        total: { $sum: { $round: ["$pendingAmount", 2] } } 
-      }}
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $round: ["$pendingAmount", 2] } }
+        }
+      }
     ]);
 
-    
-// Determine the correct field based on taxType
-let pendingAmountField;
-if (taxType === "withTax") {
-  pendingAmountField = "totalWithTaxOrdersPendingAmount";
-} else if (taxType === "withoutTax") {
-  pendingAmountField = "totalWithoutTaxOrdersPendingAmount";
-}
 
-// Build aggregation pipeline dynamically
-// const totalUsersOrdersPending = await User.aggregate([
-//   {
-//     $match: {
-//       ...nameFilterForUser,
-//       [pendingAmountField]: { $gt: 0 }
-//     }
-//   },
-//   {
-//     $group: {
-//       _id: null,
-//       total: { $sum: { $round: [`$${pendingAmountField}`, 2] } }
-//     }
-//   }
-// ]);
+    // Determine the correct field based on taxType
+    let pendingAmountField;
+    if (taxType === "withTax") {
+      pendingAmountField = "totalWithTaxOrdersPendingAmount";
+    } else if (taxType === "withoutTax") {
+      pendingAmountField = "totalWithoutTaxOrdersPendingAmount";
+    }
+
+    // Build aggregation pipeline dynamically
+    // const totalUsersOrdersPending = await User.aggregate([
+    //   {
+    //     $match: {
+    //       ...nameFilterForUser,
+    //       [pendingAmountField]: { $gt: 0 }
+    //     }
+    //   },
+    //   {
+    //     $group: {
+    //       _id: null,
+    //       total: { $sum: { $round: [`$${pendingAmountField}`, 2] } }
+    //     }
+    //   }
+    // ]);
 
     // find orders after filteration without skip and limit and project userId and date
     const ordersWithoutPagination = await Order.aggregate([
@@ -1496,15 +1746,19 @@ if (taxType === "withTax") {
 
     // calculate totalUsersOrdersPending from pendingAmountField field of users found ordersWithoutPagination
     const totalUsersOrdersPending = await User.aggregate([
-      { $match: {
-        _id: { $in: ordersWithoutPagination.map(order => order.userId) },
-        ...nameFilterForUser,
-        [pendingAmountField]: { $gt: 0 }
-      }},
-      { $group: {
-        _id: null,
-        total: { $sum: { $round: [`$${pendingAmountField}`, 2] } }
-      }}
+      {
+        $match: {
+          _id: { $in: ordersWithoutPagination.map(order => order.userId) },
+          ...nameFilterForUser,
+          [pendingAmountField]: { $gt: 0 }
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $round: [`$${pendingAmountField}`, 2] } }
+        }
+      }
     ]);
 
     // Get paginated orders with detailed information
@@ -1533,12 +1787,14 @@ if (taxType === "withTax") {
                 name: "$$product.name",
                 quantity: "$$product.quantity",
                 price: { $round: ["$$product.price", 2] },
-                totalAmount: { 
+                totalAmount: {
                   $round: [
-                    { $multiply: [
-                      "$$product.withoutTax" ? "$$product.totalAmountWithOutTax" : "$$product.totalAmountWithTax",
-                      "$$product.quantity"
-                    ]},
+                    {
+                      $multiply: [
+                        "$$product.withoutTax" ? "$$product.totalAmountWithOutTax" : "$$product.totalAmountWithTax",
+                        "$$product.quantity"
+                      ]
+                    },
                     2
                   ]
                 },
@@ -1591,7 +1847,7 @@ if (taxType === "withTax") {
 const viewOrderSummaryDetails = async (req, res) => {
   try {
     const { orderId } = req.params;
- 
+
     // Validate order ID
     if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
       return res.status(400).json({
@@ -1599,17 +1855,17 @@ const viewOrderSummaryDetails = async (req, res) => {
         success: false,
       });
     }
- 
+
     // Fetch the order with product population
     const order = await Order.findById(orderId)
- 
+
     if (!order) {
       return res.status(404).json({
         message: "Order not found",
         success: false,
       });
     }
- 
+
     // Prepare product details
     const productDetails = [];
     let totalWithTax = false;
@@ -1617,27 +1873,27 @@ const viewOrderSummaryDetails = async (req, res) => {
 
     totalWithTax = order.products.some(product => product.withoutTax === false);
     totalWithoutTax = order.products.some(product => product.withoutTax === true);
-     
+
     order.products.forEach((item, index) => {
       productDetails.push({
         "SR.No": index + 1,
-        "Category": item.category || "Uncategorized", 
+        "Category": item.category || "Uncategorized",
         "Product Name": item.name || "Unknown Product",
         "Quantity": item.quantity,
         "Unit Price": item.withoutTax
-        ? item.totalAmountWithOutTax  
-        : item.totalAmountWithTax,
+          ? item.totalAmountWithOutTax
+          : item.totalAmountWithTax,
         "Total Amount": item.withoutTax
-          ? (item.totalAmountWithOutTax * item.quantity) 
-          : (item.totalAmountWithTax * item.quantity)  ,
+          ? (item.totalAmountWithOutTax * item.quantity)
+          : (item.totalAmountWithTax * item.quantity),
         "Discount": item.discount || 0,
       });
     });
- 
-    const paidAmount = order.paidAmount || 0; 
-    const pendingAmount =  order.pendingAmount || 0;
+
+    const paidAmount = order.paidAmount || 0;
+    const pendingAmount = order.pendingAmount || 0;
     const totalAmount = order.totalAmount || 0;
- 
+
     // Response formatting
     const response = {
       "Customer Name": order.deliveryDetails?.name || "Not provided",
@@ -1645,17 +1901,17 @@ const viewOrderSummaryDetails = async (req, res) => {
       "Address": order.deliveryDetails?.address || "Not provided",
       "Product Details": productDetails,
       "Total With Tax Amount": totalWithTax
-      ? (order.products.reduce((sum, item) => sum + (item.totalAmountWithTax * item.quantity), 0)+order.deliveryCharge).toFixed(2)
-      : "NA",
+        ? (order.products.reduce((sum, item) => sum + (item.totalAmountWithTax * item.quantity), 0) + order.deliveryCharge).toFixed(2)
+        : "NA",
       "Total Without Tax Amount": totalWithoutTax
-      ? (order.products.reduce((sum, item) => sum + (item.totalAmountWithOutTax * item.quantity), 0)+order.deliveryCharge).toFixed(2)
-      : "NA",
+        ? (order.products.reduce((sum, item) => sum + (item.totalAmountWithOutTax * item.quantity), 0) + order.deliveryCharge).toFixed(2)
+        : "NA",
       "Total Amount": totalAmount.toFixed(2),
       "Delivery Charge": order.deliveryCharge || 0,
       "Paid Amount": paidAmount.toFixed(2),
       "Pending Amount": pendingAmount.toFixed(2),
     };
- 
+
     return res.status(200).json({
       message: "Order summary retrieved successfully",
       data: response,
@@ -1670,14 +1926,14 @@ const viewOrderSummaryDetails = async (req, res) => {
     });
   }
 };
- 
+
 
 // delete order by id
 const deleteOrder = async (req, res) => {
   try {
     const { orderId } = req.params;
-    
-    if(!orderId){
+
+    if (!orderId) {
       return res.status(400).json({
         message: "OrderId is required",
         success: false,
@@ -1722,8 +1978,8 @@ const deleteOrder = async (req, res) => {
     await user.save();
 
     // Delete all payments associated with this order
-    
-    const deletedPayments = await Payment.deleteMany({ 
+
+    const deletedPayments = await Payment.deleteMany({
       orderId: order.orderId
     });
 
@@ -1756,121 +2012,121 @@ const invoice = async (req, res) => {
         success: false,
       });
     }
- 
+
     // Fetch the order details from the database
     const order = await Order.findById(orderId);
- 
+
     if (!order) {
       return res.status(404).json({
         message: "Order not found",
         success: false,
       });
     }
-let producTotalAmount = 0,
-  taxAmount = 0;
+    let producTotalAmount = 0,
+      taxAmount = 0;
 
-let products = [];
-
-
-if(withoutTax === "true") {
-  for (const product of order.products) {
-  
-    // Calculate total price for the product
-    const productFinalPrice =   product.totalAmountWithOutTax * product.quantity
-    producTotalAmount += productFinalPrice;
-     taxAmount += product.price * product.quantity * (product.tax || 0) / 100;
-  
-    products.push({
-      productId: product.productId ? product.productId : "productId not found",
-      productName: product.name || "Unknown Product",
-      totalAmount: productFinalPrice,
-      category: product.category || "not found",
-    });
-  }
-}
-else if(withoutTax === "false") {
-  for (const product of order.products) {
-  
-    // Calculate total price for the product
-    const productFinalPrice =   product.totalAmountWithTax * product.quantity
-    producTotalAmount += productFinalPrice;
-    taxAmount += product.price * product.quantity * (product.tax || 0) / 100;
-    products.push({
-      productId: product.productId ? product.productId : "productId not found",
-      productName: product.name || "Unknown Product",
-      totalAmount: productFinalPrice,
-      category: product.category || "not found",
-    });
-  }
-}
-else{
-  for (const product of order.products) {
-    // Determine whether to calculate with or without tax
-     ;
-  
-    // Calculate total price for the product
-    const productFinalPrice = order.withoutTax === false
-      ? product.totalAmountWithOutTax * product.quantity
-      : product.totalAmountWithTax * product.quantity;
-    producTotalAmount += productFinalPrice;
-  
-    // Tax Amount
-    taxAmount += product.price * product.quantity * (product.tax || 0) / 100;
-    products.push({
-      productId: product.productId ? product.productId : "productId not found",
-      productName: product.name || "Unknown Product",
-      totalAmount: productFinalPrice,
-      category: product.category || "not found",
-    });
-  }
-}
+    let products = [];
 
 
+    if (withoutTax === "true") {
+      for (const product of order.products) {
 
-let result= {}
+        // Calculate total price for the product
+        const productFinalPrice = product.totalAmountWithOutTax * product.quantity
+        producTotalAmount += productFinalPrice;
+        taxAmount += product.price * product.quantity * (product.tax || 0) / 100;
 
-if(withoutTax === "true") {
-  result =   {
-    finalPrice: producTotalAmount.toFixed(2),
-    totalAmount: (producTotalAmount + order.deliveryCharge).toFixed(2),
-    amountPaid: order.payments,
-    pendingAmount: (order.pendingAmount-taxAmount).toFixed(2),
-    products,
-    userDetails: order.deliveryDetails,
-    invoiceNo: order.invoiceNo,
-    invoiceDate: order.createdAt,
-  };
-}
+        products.push({
+          productId: product.productId ? product.productId : "productId not found",
+          productName: product.name || "Unknown Product",
+          totalAmount: productFinalPrice,
+          category: product.category || "not found",
+        });
+      }
+    }
+    else if (withoutTax === "false") {
+      for (const product of order.products) {
 
-else if(withoutTax === "false") {
-  result =   {
-    finalPrice: producTotalAmount.toFixed(2),
-    taxAmount: taxAmount.toFixed(2),
-    totalAmount: (producTotalAmount + order.deliveryCharge).toFixed(2),
-    amountPaid: order.payments,
-    pendingAmount: order.pendingAmount.toFixed(2),
-    products,
-    userDetails: order.deliveryDetails,
-    invoiceNo: order.invoiceNo,
-    invoiceDate: order.createdAt,
-  };
-}
+        // Calculate total price for the product
+        const productFinalPrice = product.totalAmountWithTax * product.quantity
+        producTotalAmount += productFinalPrice;
+        taxAmount += product.price * product.quantity * (product.tax || 0) / 100;
+        products.push({
+          productId: product.productId ? product.productId : "productId not found",
+          productName: product.name || "Unknown Product",
+          totalAmount: productFinalPrice,
+          category: product.category || "not found",
+        });
+      }
+    }
+    else {
+      for (const product of order.products) {
+        // Determine whether to calculate with or without tax
+        ;
 
-else {
-  result =   {
-    finalPrice: producTotalAmount.toFixed(2),
-    taxAmount: taxAmount.toFixed(2),
-    totalAmount: (producTotalAmount + order.deliveryCharge).toFixed(2),
-    amountPaid: order.payments,
-    pendingAmount: order.pendingAmount.toFixed(2),
-    products,
-    userDetails: order.deliveryDetails,
-    invoiceNo: order.invoiceNo,
-    invoiceDate: order.createdAt,
-  };
-}
+        // Calculate total price for the product
+        const productFinalPrice = order.withoutTax === false
+          ? product.totalAmountWithOutTax * product.quantity
+          : product.totalAmountWithTax * product.quantity;
+        producTotalAmount += productFinalPrice;
 
- 
+        // Tax Amount
+        taxAmount += product.price * product.quantity * (product.tax || 0) / 100;
+        products.push({
+          productId: product.productId ? product.productId : "productId not found",
+          productName: product.name || "Unknown Product",
+          totalAmount: productFinalPrice,
+          category: product.category || "not found",
+        });
+      }
+    }
+
+
+
+    let result = {}
+
+    if (withoutTax === "true") {
+      result = {
+        finalPrice: producTotalAmount.toFixed(2),
+        totalAmount: (producTotalAmount + order.deliveryCharge).toFixed(2),
+        amountPaid: order.payments,
+        pendingAmount: (order.pendingAmount - taxAmount).toFixed(2),
+        products,
+        userDetails: order.deliveryDetails,
+        invoiceNo: order.invoiceNo,
+        invoiceDate: order.createdAt,
+      };
+    }
+
+    else if (withoutTax === "false") {
+      result = {
+        finalPrice: producTotalAmount.toFixed(2),
+        taxAmount: taxAmount.toFixed(2),
+        totalAmount: (producTotalAmount + order.deliveryCharge).toFixed(2),
+        amountPaid: order.payments,
+        pendingAmount: order.pendingAmount.toFixed(2),
+        products,
+        userDetails: order.deliveryDetails,
+        invoiceNo: order.invoiceNo,
+        invoiceDate: order.createdAt,
+      };
+    }
+
+    else {
+      result = {
+        finalPrice: producTotalAmount.toFixed(2),
+        taxAmount: taxAmount.toFixed(2),
+        totalAmount: (producTotalAmount + order.deliveryCharge).toFixed(2),
+        amountPaid: order.payments,
+        pendingAmount: order.pendingAmount.toFixed(2),
+        products,
+        userDetails: order.deliveryDetails,
+        invoiceNo: order.invoiceNo,
+        invoiceDate: order.createdAt,
+      };
+    }
+
+
     // Return the order details
     res.status(200).json({
       message: "Order details retrieved successfully",
@@ -1878,7 +2134,7 @@ else {
       success: true,
     });
 
-    
+
   } catch (error) {
     console.error("Error fetching order details:", error);
     res.status(500).json({
@@ -1892,8 +2148,8 @@ else {
 const paymentHistory = async (req, res) => {
   try {
     const { userId } = req.params;
-    const {searchTitle} = req.query
- 
+    const { searchTitle } = req.query
+
     // Validate MongoDB ObjectId for userId
     if (!mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({
@@ -1901,7 +2157,7 @@ const paymentHistory = async (req, res) => {
         success: false,
       });
     }
- 
+
     // Check if the user exists
     const userExists = await User.findById(userId);
     if (!userExists) {
@@ -1911,39 +2167,39 @@ const paymentHistory = async (req, res) => {
       });
     }
 
-    let query=[]
+    let query = []
 
     query.push({
       $match: {
         userId: new mongoose.Types.ObjectId(userId)
-    }
+      }
     })
 
     if (searchTitle) {
       if (searchTitle.toLowerCase() === "outstanding") {
         query.push({
           $match: {
-        status: { $ne: "Completed" } // Search for orders with status not equal to "Completed"
+            status: { $ne: "Completed" } // Search for orders with status not equal to "Completed"
           }
         });
       } else if (searchTitle.toLowerCase() === "completed") {
         query.push({
           $match: {
-        status: "Completed" // Search for orders with status "Completed"
+            status: "Completed" // Search for orders with status "Completed"
           }
         });
       } else {
         query.push({
           $match: {
-        $expr: {
-          $or: [
-            { $regexMatch: { input: { $toString: { $arrayElemAt: ["$products.name", 0] } }, regex: searchTitle, options: "i" } },
-            { $regexMatch: { input: { $toString: "$orderId" }, regex: searchTitle, options: "i" } },
-            { $regexMatch: { input: { $toString: "$status" }, regex: searchTitle, options: "i" } },
-            { $eq: ["$totalAmount", parseFloat(searchTitle)] }, // Handle numeric search
-            { $eq: ["$createdAt", new Date(searchTitle)] } // Handle date search
-          ]
-        }
+            $expr: {
+              $or: [
+                { $regexMatch: { input: { $toString: { $arrayElemAt: ["$products.name", 0] } }, regex: searchTitle, options: "i" } },
+                { $regexMatch: { input: { $toString: "$orderId" }, regex: searchTitle, options: "i" } },
+                { $regexMatch: { input: { $toString: "$status" }, regex: searchTitle, options: "i" } },
+                { $eq: ["$totalAmount", parseFloat(searchTitle)] }, // Handle numeric search
+                { $eq: ["$createdAt", new Date(searchTitle)] } // Handle date search
+              ]
+            }
           }
         });
       }
@@ -1982,15 +2238,15 @@ const paymentHistory = async (req, res) => {
       }
     });
 
- 
+
     // Fetch all orders for the user
     const orders = await Order.aggregate(query);
-    
+
 
     // Ensure the 'orders' variable is used or remove it if unnecessary
-  
- 
-    
+
+
+
     res.status(200).json({
       message: "Order history retrieved successfully",
       orders,
@@ -2008,7 +2264,7 @@ const paymentHistory = async (req, res) => {
 const paymentSlip = async (req, res) => {
   try {
     const { orderId } = req.params;
- 
+
     // Validate MongoDB ObjectId for userId
     if (!mongoose.Types.ObjectId.isValid(orderId)) {
       return res.status(400).json({
@@ -2016,27 +2272,27 @@ const paymentSlip = async (req, res) => {
         success: false,
       });
     }
- 
- 
+
+
     // Fetch all orders for the user
-    const order = await Order.findById( orderId );
- 
-    if(!order){
+    const order = await Order.findById(orderId);
+
+    if (!order) {
       return res.status(404).json({
         message: "Order not found",
         success: false,
-        });
+      });
     }
- 
-    const data={
-      products:order.products.map((item) => ({
+
+    const data = {
+      products: order.products.map((item) => ({
         name: item?.name || "Unknown Product",
         model: item?.model || "Unknown Model",
         quantity: item.quantity,
         image: item?.image || [],
       })),
-      contactInfo:order.deliveryDetails,
-      totalProducts: {count:order.products.length,totalProductsAmount:order.totalProductsAmount},
+      contactInfo: order.deliveryDetails,
+      totalProducts: { count: order.products.length, totalProductsAmount: order.totalProductsAmount },
       totalAmount: order.totalAmount,
       shippingFee: order.deliveryCharge,
     }
@@ -2055,28 +2311,28 @@ const paymentSlip = async (req, res) => {
 };
 
 const getAllPaymentSlips = async (req, res) => {
-  try{
+  try {
     const userId = req.params.userId;
 
-    if(!userId){
+    if (!userId) {
       return res.status(400).json({
         message: "UserId is required",
         success: false,
       });
     }
 
-    if(!mongoose.Types.ObjectId.isValid(userId)){
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({
         message: "Invalid userId",
         success: false,
       });
     }
-    const paymentSlips = await Order.find({userId}).select("invoiceNo createdAt").lean();
-   
+    const paymentSlips = await Order.find({ userId }).select("invoiceNo createdAt").lean();
+
     res.status(200).json({
       message: "Payment slips retrieved successfully",
       paymentSlips,
-      totalCount: await Order.countDocuments({userId}),
+      totalCount: await Order.countDocuments({ userId }),
       success: true,
     });
   }
@@ -2087,14 +2343,14 @@ const getAllPaymentSlips = async (req, res) => {
       error: error.message,
       success: false,
     });
-  
-}
+
+  }
 }
 
 const getProductFromOrderHistory = async (req, res) => {
   try {
     const { orderId, productId } = req.params;
- 
+
     if (!orderId || !productId) {
       return res
         .status(400)
@@ -2108,13 +2364,13 @@ const getProductFromOrderHistory = async (req, res) => {
         .status(400)
         .json({ success: false, message: "Invalid Product ID and order ID" });
     }
- 
+
     // Find the order
     const order = await Order.findById(orderId).lean();
     if (!order) {
       return res.status(404).json({ message: "Order not found." });
     }
- 
+
     // Check if product exists in order
     const productInOrder = order.products.find(
       (p) => p.productId.toString() === productId.toString()
@@ -2124,7 +2380,7 @@ const getProductFromOrderHistory = async (req, res) => {
         .status(404)
         .json({ message: "Product not found in the specified order." });
     }
- 
+
     // Fetch full product details
     const product = order.products.find(
       (p) => p.productId.toString() === productId.toString()
@@ -2133,27 +2389,27 @@ const getProductFromOrderHistory = async (req, res) => {
       return res.status(404).json({ message: "Product not found." });
     }
 
- 
+
     // Calculate discounted price
-   
-    const originalPrice = product.withoutTax?product.totalAmountWithOutTax + (product.totalAmountWithOutTax * (product.discount || 0) / 100):product.totalAmountWithTax + (product.totalAmountWithTax * (product.discount || 0) / 100)
- 
+
+    const originalPrice = product.withoutTax ? product.totalAmountWithOutTax + (product.totalAmountWithOutTax * (product.discount || 0) / 100) : product.totalAmountWithTax + (product.totalAmountWithTax * (product.discount || 0) / 100)
+
     // Prepare response
     const data = {
       _id: product._id,
       name: product.name,
       description: product.description,
       originalPrice,
-      discountedPrice: product.withoutTax?product.totalAmountWithOutTax:product.totalAmountWithTax,
-      totalAmount:product.withoutTax?product.totalAmountWithOutTax:product.totalAmountWithTax,
+      discountedPrice: product.withoutTax ? product.totalAmountWithOutTax : product.totalAmountWithTax,
+      totalAmount: product.withoutTax ? product.totalAmountWithOutTax : product.totalAmountWithTax,
       discountPercentage: product.discount,
       deliveryCharge: product.deliveryCharge,
       image: product.image?.[0] || null,
       points: product.points,
-      orderDeliveryDetails: { orderId: order.orderId || "Not provided",...order.deliveryDetails},
+      orderDeliveryDetails: { orderId: order.orderId || "Not provided", ...order.deliveryDetails },
       orderDate: order.createdAt,
     };
- 
+
     return res.status(200).json({
       success: true,
       message: "Order product history fetched successfully.",
@@ -2172,7 +2428,7 @@ const getProductFromOrderHistory = async (req, res) => {
 const userOrderSummary = async (req, res) => {
   try {
     const { orderId } = req.params;
- 
+
     // Validate Order ID
     if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
       return res.status(400).json({
@@ -2180,64 +2436,64 @@ const userOrderSummary = async (req, res) => {
         success: false,
       });
     }
- 
+
     // Get order with populated product details
     const order = await Order.findById(orderId)
- 
+
     if (!order) {
       return res.status(404).json({
         message: "Order not found",
         success: false,
       });
     }
- 
+
     // Initialize required fields
     let totalProductPrice = 0;
     let totalItems = 0;
     const productDetails = [];
- 
+
     order.products.forEach((item) => {
-     
+
       if (!item) return;
       totalProductPrice += item.withoutTax
-        ? item.totalAmountWithOutTax  
-        : item.totalAmountWithTax ;
-    
+        ? item.totalAmountWithOutTax
+        : item.totalAmountWithTax;
+
       productDetails.push({
         _id: item.productId,
         name: item.name || "Unknown Product",
         description: item.description || "",
         quantity: item.quantity || 0,
         price: item.withoutTax
-          ? item.totalAmountWithOutTax 
-          : item.totalAmountWithTax ,
+          ? item.totalAmountWithOutTax
+          : item.totalAmountWithTax,
         image: item.image || null,
         points: item.points || 0,
-         discount: item.discount || 0,
+        discount: item.discount || 0,
       });
     });
- 
+
     // Set delivery charges (optional: from DB or fixed)
-  
+
     // Prepare response
     const response = {
       orderId: order._id,
       orderDate: order.createdAt.toDateString(),
       productDetails,
-      totalItems:{
-            count:productDetails.length,
-            totalAmount: totalProductPrice.toFixed(2),
+      totalItems: {
+        count: productDetails.length,
+        totalAmount: totalProductPrice.toFixed(2),
       },
-      deliveryCharges:order.deliveryCharge || 0,
+      deliveryCharges: order.deliveryCharge || 0,
       orderTotal: totalProductPrice + order.deliveryCharge || 0,
       deliveryDetails: {
         name: order.deliveryDetails?.name || "Not provided",
         phone: order.deliveryDetails?.phone || "Not provided",
         address: order.deliveryDetails?.address || "Not provided",
-        deliveryId: order.orderId|| "Not provided",
+        deliveryId: order.orderId || "Not provided",
       },
     };
- 
+
     return res.status(200).json({
       message: "Order summary retrieved successfully",
       data: response,
@@ -2261,96 +2517,96 @@ const getAllOrdersOverview = async (req, res) => {
     const days = req.query.days || 30;
     if (!userId) {
       return res.status(400).json({ message: "User ID is required", success: false });
-    
-      }
+
+    }
     if (!mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({ message: "Invalid User ID", success: false });
-    
-      }
-      const startDate = new Date();
-      startDate.setDate(startDate.getDate() - parseInt(days));
+
+    }
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - parseInt(days));
     const orders = await Order.find({ userId }).select("orderId orderDate status").lean();
     // orders will fetch by days 
-  const data = await Order.aggregate([
-    { $match: { userId: mongoose.Types.ObjectId.createFromHexString(userId) } },
-    { $match: { createdAt: { $gte: startDate } } },
-    {$sort: { createdAt: -1 } },
-    {
-      $group: {
-        _id: null,
-        totalPendingAmount: { $sum: "$pendingAmount" },
-        orderHistory: {
-          $push: {
-            _id:"$_id",
-            orderId: "$orderId",
-            orderDate:{ $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
-            status: "$status",
-            products: {
-              $map: {
-                input: "$products",
-                as: "product",
-                in: { _id: "$$product._id", name: "$$product.name" },
+    const data = await Order.aggregate([
+      { $match: { userId: mongoose.Types.ObjectId.createFromHexString(userId) } },
+      { $match: { createdAt: { $gte: startDate } } },
+      { $sort: { createdAt: -1 } },
+      {
+        $group: {
+          _id: null,
+          totalPendingAmount: { $sum: "$pendingAmount" },
+          orderHistory: {
+            $push: {
+              _id: "$_id",
+              orderId: "$orderId",
+              orderDate: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+              status: "$status",
+              products: {
+                $map: {
+                  input: "$products",
+                  as: "product",
+                  in: { _id: "$$product._id", name: "$$product.name" },
+                },
               },
-            },
-            totalAmount: "$totalAmount",
-          },
-        },
-        paymentHistory: {
-          $push: {
-            _id:"$_id",
-            orderId: "$orderId",
-            orderDate: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
-            status: {
-              $cond: {
-                if: { $eq: ["$status", "Completed"] },
-                then: "Payment Completed",
-                else: "Outstanding Payment",
-              },
-            },
-            totalAmount: "$totalAmount",
-            products: {
-              $map: {
-                input: "$products",
-                as: "product",
-                in: { _id: "$$product._id", name: "$$product.name" },
-              },
+              totalAmount: "$totalAmount",
             },
           },
-        },
-        paymentSlips: {
-          $push: {
-            _id:"$_id",
-            invoiceNo: "$invoiceNo",
-            date: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+          paymentHistory: {
+            $push: {
+              _id: "$_id",
+              orderId: "$orderId",
+              orderDate: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+              status: {
+                $cond: {
+                  if: { $eq: ["$status", "Completed"] },
+                  then: "Payment Completed",
+                  else: "Outstanding Payment",
+                },
+              },
+              totalAmount: "$totalAmount",
+              products: {
+                $map: {
+                  input: "$products",
+                  as: "product",
+                  in: { _id: "$$product._id", name: "$$product.name" },
+                },
+              },
+            },
+          },
+          paymentSlips: {
+            $push: {
+              _id: "$_id",
+              invoiceNo: "$invoiceNo",
+              date: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+            },
           },
         },
       },
-    },
-    {
-      $project: {
-        _id: 0,
-        totalPendingAmount: 1,
-        orderHistory: 1,
-        paymentHistory: 1,
-        paymentSlips: 1,
+      {
+        $project: {
+          _id: 0,
+          totalPendingAmount: 1,
+          orderHistory: 1,
+          paymentHistory: 1,
+          paymentSlips: 1,
+        },
       },
-    },
-  ]);
+    ]);
 
-    
+
     return res.status(200).json({
       message: "Orders overview retrieved successfully",
       data: data,
       success: true,
     });
-    } catch (error) {
-      console.error("Error fetching orders overview:", error);
-      return res.status(500).json({
-        message: "Internal server error",
-        success: false,
-        error: error.message,
-      });
-}
+  } catch (error) {
+    console.error("Error fetching orders overview:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      success: false,
+      error: error.message,
+    });
+  }
 }
 
 const getUserOrderIds = async (req, res) => {
@@ -2745,11 +3001,11 @@ const getParticularPayment = async (req, res) => {
 
 //       // Calculate the difference in payment amount
 //       const amountDifference = paymentAmount - payment.paymentAmount;
-      
+
 //       // Update user's total pending amount
 //       user.totalOrdersPendingAmount = user.totalOrdersPendingAmount + amountDifference;
 //       await user.save();
-      
+
 //       // Update payment amount
 //       payment.paymentAmount = paymentAmount;
 //     }
@@ -3138,7 +3394,7 @@ const getUserPayments = async (req, res) => {
 
     // Get total count of payments
     const totalPayments = await Payment.countDocuments({
-      phoneNumber: user.phone, 
+      phoneNumber: user.phone,
       taxType,
       ...dateFilter
     });
@@ -3152,9 +3408,9 @@ const getUserPayments = async (req, res) => {
       taxType,
       ...dateFilter
     })
-    .sort(sortOrder)
-    .skip(skip)
-    .limit(itemsPerPage);
+      .sort(sortOrder)
+      .skip(skip)
+      .limit(itemsPerPage);
 
     // Calculate balanceAfterPayment up to the start of the current page
     let balanceAfterPayment = 0;
@@ -3181,7 +3437,7 @@ const getUserPayments = async (req, res) => {
     }
 
     let formattedPayments;
-    if ( detailsType === "withoutDetails" ) {
+    if (detailsType === "withoutDetails") {
       // Now, as before, use balanceAfterPayment as the starting value for the current page
       formattedPayments = payments.map(payment => {
         if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
@@ -3215,8 +3471,8 @@ const getUserPayments = async (req, res) => {
         }
         // get product details for each payment from order Id
         const products = await Order.findOne({ orderId: payment.orderId })
-        .select("products")
-        .lean();
+          .select("products")
+          .lean();
 
         // Format products to include only necessary fields
         if (products && products.products) {
@@ -3363,9 +3619,9 @@ const getAllUsersPayments = async (req, res) => {
       ...dateFilter,
       ...(customerName ? { customerName: { $regex: customerName, $options: 'i' } } : {})
     })
-    .sort(sortOrder)
-    .skip(skip)
-    .limit(itemsPerPage);
+      .sort(sortOrder)
+      .skip(skip)
+      .limit(itemsPerPage);
 
     // Calculate balanceAfterPayment up to the start of the current page
     let balanceAfterPayment = 0;
@@ -3483,6 +3739,8 @@ module.exports = {
   addOrder,
   editOrder,
   getAllOrders,
+  getAllDummyOrders,
+  deleteDummyOrder,
   orderSummary,
   viewOrderSummaryDetails,
   invoice,
