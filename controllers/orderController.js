@@ -277,7 +277,8 @@ const createOrder = async (req, res) => {
 };
 const confirmOrder = async (req, res) => {
   try {
-    const {status,dummyOrderId} = req.body;
+    const {status} = req.body;
+    const {dummyOrderId}=req.params
 
     if (!dummyOrderId) {
       return res.status(400).json({
@@ -319,6 +320,12 @@ const confirmOrder = async (req, res) => {
     const userExists = await User.findById(newdummyOrder.userId)
    
     if(status ==='Accept'){
+      if(newdummyOrder.status==='Accept'){
+        return res.status(400).json({
+        message: "Order alredy accepted",
+        success: false,
+      });
+      }
         const orderId = await  generateOrderId()
      const invoiceNo = await generateInvoiceNo()
     const newOrder = new Order({
