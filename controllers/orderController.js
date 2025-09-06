@@ -1430,6 +1430,7 @@ const getAllDummyOrders = async (req, res) => {
 
     // Count total orders (before pagination)
     if (startDate && endDate) {
+       endDate.setHours(23, 59, 59, 999);
       matchStage.date = { $gte: startDate, $lte: endDate };
     }
     const totalOrders = await DummyOrder.countDocuments(matchStage);
