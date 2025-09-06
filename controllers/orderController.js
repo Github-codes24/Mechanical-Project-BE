@@ -317,8 +317,6 @@ const confirmOrder = async (req, res) => {
     }
 
     const userExists = await User.findById(newdummyOrder.userId)
-    console.log('userExists',userExists)
-
    
     if(status ==='Accept'){
         const orderId = await  generateOrderId()
@@ -339,8 +337,6 @@ const confirmOrder = async (req, res) => {
       invoiceNo,
       payments: Array.isArray(newdummyOrder.payments) ? newdummyOrder.payments : [],
       note: newdummyOrder.note,
-      taxTypeForPayment:newdummyOrder.taxTypeForPayment,
-      paymentMode:newdummyOrder.paymentMode,
     });
     // Save the new order to the database
     const savedOrder = await newOrder.save();
@@ -353,12 +349,12 @@ const confirmOrder = async (req, res) => {
         paymentAmount: savedOrder.paidAmount,
         orderId: savedOrder.orderId,
         ordersPendingAmount: savedOrder.totalAmount,
-        taxType: savedOrder.taxTypeForPayment,
+        taxType: newdummyOrder.taxTypeForPayment,
         remark: savedOrder.orderRemark,
         date: savedOrder.date ? new Date(savedOrder.date) : new Date(),
-        ...(savedOrder.paymentMode && { paymentMode: savedOrder.paymentMode })
+        ...(newdummyOrder.paymentMode && { paymentMode: newdummyOrder.paymentMode })
       });
-     const updatedpayment= await payment.save();
+      await payment.save();
 
    
      newdummyOrder.status='Accept'

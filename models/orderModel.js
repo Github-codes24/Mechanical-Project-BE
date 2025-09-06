@@ -199,15 +199,6 @@ const orderSchema = new mongoose.Schema(
   orderRemark:{
     type: String,
   },
-  paymentMode: {
-      type: String,
-      enum: ["Cash", "Online"],
-  },
-  taxType: {
-      type: String,
-      enum: ["withTax", "withoutTax"],
-      default: "withTax",
-  },
 },
   {
     timestamps: true, // Automatically manage createdAt and updatedAt fields

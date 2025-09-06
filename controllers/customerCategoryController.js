@@ -134,8 +134,11 @@ const updateCustomerCategory = async (req, res) => {
     }
 
     if (image) {
-      const publicId = category?.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
+      if(category?.image){
+      const publicId = category?.image?.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
       await cloudinary.uploader.destroy(publicId);
+      }
+     
       category.image = image
     }
 
