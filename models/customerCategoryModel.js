@@ -6,7 +6,10 @@ const categorySchema = new mongoose.Schema({
     required: true,
     trim: true,
     unique: true,
-  }
+  },
+  image:{
+   type:String,
+  },
 }, { timestamps: true });
 
 const Category = mongoose.model('Category', categorySchema);
