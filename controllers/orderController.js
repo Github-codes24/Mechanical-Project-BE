@@ -179,9 +179,6 @@ const createOrder = async (req, res) => {
       });
     }
 
-    // Generate order ID and determine status
-    const status = totalAmount === paidAmount ? "Completed" : "Pending";
-
     // Create new order with rounded amounts
     const roundedTotalAmount = Number(totalAmount.toFixed(2));
     const roundedPaidAmount = Number(paidAmount.toFixed(2));
@@ -193,7 +190,7 @@ const createOrder = async (req, res) => {
       date: date ? new Date(date) : new Date(),
       products: items,
       deliveryDetails: finalDeliveryDetails,
-      status,
+      status:'pending',
       totalAmount: roundedTotalAmount,
       paidAmount: roundedPaidAmount,
       pendingAmount: roundedPendingAmount,
@@ -310,7 +307,7 @@ const confirmOrder = async (req, res) => {
       });
     }
 
-    if(!['Reject','Accept'].includes(status)){
+    if(!['rejected','approved'].includes(status)){
        return res.status(400).json({
         message: "Invalid status",
         success: false,
@@ -319,10 +316,10 @@ const confirmOrder = async (req, res) => {
 
     const userExists = await User.findById(newdummyOrder.userId)
    
-    if(status ==='Accept'){
-      if(newdummyOrder.status==='Accept'){
+    if(status ==='approved'){
+      if(newdummyOrder.status==='approved'){
         return res.status(400).json({
-        message: "Order alredy accepted",
+        message: "Order alredy approved",
         success: false,
       });
       }
@@ -364,7 +361,7 @@ const confirmOrder = async (req, res) => {
       await payment.save();
 
    
-     newdummyOrder.status='Accept'
+     newdummyOrder.status='approved'
 
      await newdummyOrder.save()
     const orderData = await Order.findById(savedOrder._id).populate(
@@ -433,7 +430,7 @@ const confirmOrder = async (req, res) => {
 
 
     res.status(201).json({
-      message: "Order confirmed successfully",
+      message: "Order approved successfully",
       order: savedOrder,
       paymentHistory: paymentHistory ? {
         userName: userExists.fullName,
@@ -443,8 +440,8 @@ const confirmOrder = async (req, res) => {
       success: true,
     });
     }
-    else if (status === 'Reject'){
-       newdummyOrder.status='Reject'
+    else if (status === 'rejected'){
+       newdummyOrder.status='rejected'
        await newdummyOrder.save()
 
         // If payment was made, fetch and format payment history
@@ -1470,9 +1467,20 @@ const getAllDummyOrders = async (req, res) => {
     query.push({ $sort: { date: 1, _id: 1 } })
     query.push({ $skip: skip })
     query.push({ $limit: limit })
+    // This is NOT correct. There is no $select stage in MongoDB aggregation pipelines.
+    // To project only specific fields, use $project, not $select.
+
+    query.push({
+      $project: {
+        date: 1,
+        deliveryDetails: 1,
+        totalAmount: 1,
+        status:1
+      }
+    });
 
     // Execute aggregation
-    const orders = await DummyOrder.aggregate(query);
+    const orders = await DummyOrder.aggregate(query)
 
     // total orders amount according to orders filtered
     const totalOrdersAmountAfterFilter = orders.reduce((sum, order) => sum + order.totalAmount, 0).toFixed(2);
