@@ -12,7 +12,7 @@ const adminOrderRouter = express.Router();
  
 userOrderRouter.post("/createOrder", createOrder);
 userOrderRouter.get("/orderHistory/:userId", orderHistory);
-adminOrderRouter.post('/confirmOrder',confirmOrder)
+adminOrderRouter.put('/confirmOrder/:dummyOrderId',confirmOrder)
 adminOrderRouter.post("/addOrder", addOrder);
 adminOrderRouter.put("/editOrder/:orderId", editOrder);
 adminOrderRouter.get("/getAllOrders",getAllOrders);

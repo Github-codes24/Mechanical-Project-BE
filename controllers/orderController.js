@@ -277,7 +277,8 @@ const createOrder = async (req, res) => {
 };
 const confirmOrder = async (req, res) => {
   try {
-    const {status,dummyOrderId} = req.body;
+    const {status} = req.body;
+    const {dummyOrderId}=req.params
 
     if (!dummyOrderId) {
       return res.status(400).json({
@@ -319,6 +320,12 @@ const confirmOrder = async (req, res) => {
     const userExists = await User.findById(newdummyOrder.userId)
    
     if(status ==='Accept'){
+      if(newdummyOrder.status==='Accept'){
+        return res.status(400).json({
+        message: "Order alredy accepted",
+        success: false,
+      });
+      }
         const orderId = await  generateOrderId()
      const invoiceNo = await generateInvoiceNo()
     const newOrder = new Order({
@@ -1400,7 +1407,7 @@ const getAllDummyOrders = async (req, res) => {
     const searchTitle = req.query.searchTitle || '';
     const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
     const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
-    const taxType = req.query.taxType; // New parameter for tax type filtering
+    // const taxType = req.query.taxType; // New parameter for tax type filtering
 
     // Search query
     const matchStage = {};
@@ -1412,14 +1419,14 @@ const getAllDummyOrders = async (req, res) => {
       ];
     }
 
-    // Add tax type filtering
-    if (taxType) {
-      if (taxType === "withTax") {
-        matchStage["products.withoutTax"] = false;
-      } else if (taxType === "withoutTax") {
-        matchStage["products.withoutTax"] = true;
-      }
-    }
+    // // Add tax type filtering
+    // if (taxType) {
+    //   if (taxType === "withTax") {
+    //     matchStage["products.withoutTax"] = false;
+    //   } else if (taxType === "withoutTax") {
+    //     matchStage["products.withoutTax"] = true;
+    //   }
+    // }
 
     // Count total orders (before pagination)
     if (startDate && endDate) {
