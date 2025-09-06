@@ -1407,7 +1407,7 @@ const getAllDummyOrders = async (req, res) => {
     const searchTitle = req.query.searchTitle || '';
     const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
     const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
-    const taxType = req.query.taxType; // New parameter for tax type filtering
+    // const taxType = req.query.taxType; // New parameter for tax type filtering
 
     // Search query
     const matchStage = {};
@@ -1419,14 +1419,14 @@ const getAllDummyOrders = async (req, res) => {
       ];
     }
 
-    // Add tax type filtering
-    if (taxType) {
-      if (taxType === "withTax") {
-        matchStage["products.withoutTax"] = false;
-      } else if (taxType === "withoutTax") {
-        matchStage["products.withoutTax"] = true;
-      }
-    }
+    // // Add tax type filtering
+    // if (taxType) {
+    //   if (taxType === "withTax") {
+    //     matchStage["products.withoutTax"] = false;
+    //   } else if (taxType === "withoutTax") {
+    //     matchStage["products.withoutTax"] = true;
+    //   }
+    // }
 
     // Count total orders (before pagination)
     if (startDate && endDate) {
