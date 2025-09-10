@@ -1608,61 +1608,69 @@ const getSupplierPayments = async (req, res) => {
       });
     }
 
-    // Get total count of payments
-    const totalPayments = await SupplierPayment.countDocuments({
-      phoneNumber: supplier.supplier_Mobile, 
-      taxType,
-      ...dateFilter
-    });
-
     // Sort by date and _id for stable ordering
     const sortOrder = { date: 1, _id: 1 };
 
-    // Get paginated payments for the supplier
-    const payments = await SupplierPayment.find({
-      phoneNumber: supplier.supplier_Mobile, 
-      taxType,
-      ...dateFilter
-    })
-    .sort(sortOrder)
-    .skip(skip)
-    .limit(itemsPerPage);
+    // First, get all payments for the supplier to calculate running balance correctly
+    const allPayments = await SupplierPayment.find({
+      phoneNumber: supplier.supplier_Mobile,
+      taxType
+    }).sort(sortOrder);
 
-    // Calculate balanceAfterPayment up to the start of the current page
+    // Calculate running balance for all payments
+    let runningBalance = 0;
+    const paymentsWithBalance = allPayments.map(payment => {
+      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+        runningBalance += payment.ordersPendingAmount;
+      }
+      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+        runningBalance -= payment.paymentAmount;
+      }
+      return {
+        ...payment.toObject(),
+        calculatedBalance: runningBalance < 0 ? 0 : runningBalance
+      };
+    });
+
+    // Apply date filter in memory
+    let filteredPayments = paymentsWithBalance;
+    if (startDate || endDate) {
+      filteredPayments = paymentsWithBalance.filter(payment => {
+        const paymentDate = new Date(payment.date);
+        if (startDate && paymentDate < new Date(startDate)) return false;
+        if (endDate) {
+          const endDateTime = new Date(endDate);
+          endDateTime.setHours(23, 59, 59, 999);
+          if (paymentDate > endDateTime) return false;
+        }
+        return true;
+      });
+    }
+
+    // Get total count after filtering
+    const totalPayments = filteredPayments.length;
+
+    // Apply pagination
+    const payments = filteredPayments.slice(skip, skip + itemsPerPage);
+    
+    // For the first page, start balance is 0, otherwise get the last balance from previous page
     let balanceAfterPayment = 0;
     if (skip > 0 && payments.length > 0) {
       const firstPayment = payments[0];
-      // Get all payments before the first payment on this page
-      const previousPayments = await SupplierPayment.find({
-        phoneNumber: supplier.supplier_Mobile,
-        taxType,
-        ...dateFilter,
-        $or: [
-          { date: { $lt: firstPayment.date } },
-          { date: firstPayment.date, _id: { $lt: firstPayment._id } }
-        ]
-      }).sort(sortOrder);
-
-      previousPayments.forEach(payment => {
-        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
-          balanceAfterPayment += payment.ordersPendingAmount;
-        }
-        if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
-          balanceAfterPayment -= payment.paymentAmount;
-        }
-      });
+      const firstPaymentIndex = paymentsWithBalance.findIndex(
+        p => p._id.toString() === firstPayment._id.toString()
+      );
+      
+      if (firstPaymentIndex > 0) {
+        balanceAfterPayment = paymentsWithBalance[firstPaymentIndex - 1].calculatedBalance;
+      }
     }
 
     let formattedPayments;
     if (detailsType === "withoutDetails") {
-      // Now, as before, use balanceAfterPayment as the starting value for the current page
+      // Use the pre-calculated balance from the complete dataset
       formattedPayments = payments.map(payment => {
-        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
-          balanceAfterPayment += payment.ordersPendingAmount;
-        }
-        if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
-          balanceAfterPayment -= payment.paymentAmount;
-        }
+        balanceAfterPayment = payment.calculatedBalance;
         const result = {
           paymentId: payment._id,
           supplierName: payment.supplierName,
@@ -1680,12 +1688,7 @@ const getSupplierPayments = async (req, res) => {
       // Format payments with details of products
       formattedPayments = [];
       for (const payment of payments) {
-        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
-          balanceAfterPayment += payment.ordersPendingAmount;
-        }
-        if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
-          balanceAfterPayment -= payment.paymentAmount;
-        }
+        balanceAfterPayment = payment.calculatedBalance;
         // get product details for each payment from supplier order Id
         const products = await SupplierOrder.findOne({ orderId: payment.orderId })
         .select("products")
