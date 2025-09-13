@@ -214,6 +214,9 @@ const createOrder = async (req, res) => {
     // Save the order
     const savedOrder = await dummyOrder.save();
 
+    // Update user's cart
+    await Cart.findOneAndDelete({ userId });
+
     // Update user's total pending amount
     if (taxTypeForPayment === "withTax") {
       userExists.totalWithTaxOrdersPendingAmount = (userExists.totalWithTaxOrdersPendingAmount || 0) + roundedPendingAmount;
@@ -389,7 +392,7 @@ const confirmOrder = async (req, res) => {
       totalPrice: orderData.totalAmount,
       totalQuantity,
     });
-    await Cart.findOneAndDelete({ userId: orderData.userId });
+    // await Cart.findOneAndDelete({ userId: orderData.userId });
     await notification.save()
 
     createNotificationForAdmin(notification);
