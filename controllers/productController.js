@@ -869,6 +869,18 @@ const deleteProduct = async (req, res) => {
   }
 };
  
+// Function to get all categories name of customer
+const getCategoriesForAdmin = async (req, res) => {
+  try{
+    // fetch all categories form existing products
+    const categories = await Category.distinct("name", { name: { $ne: null } });
+    res.status(200).json({ success: true, data: categories,message:'categories fetched successfully' });
+  }
+  catch (error) {
+    console.error("Error deleting product:", error);
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
 
  
 // Function to get all categories name of customer
@@ -1367,6 +1379,7 @@ module.exports = {
   updateProduct,
   deleteProduct,
   getAdminProducts,
+  getCategoriesForAdmin,
   getCategories,
   //admin functions for supplier products
   addProductForSupplier,

@@ -1,6 +1,6 @@
 const express = require('express')
 const { addProduct, makeProductVisibleOrHiddenForApp, getProducts, getProductById, updateProduct, deleteProduct, getAdminProducts, getAdminProductById, 
-    getProductsForUser,  getCategories, addProductForSupplier, getAdminProductsForSupplier,getAdminProductByIdForSupplier, updateProductForSupplier, deleteProductForSupplier, getCategoriesForSupplier } = require('../controllers/productController')
+    getProductsForUser, getCategoriesForAdmin,  getCategories, addProductForSupplier, getAdminProductsForSupplier,getAdminProductByIdForSupplier, updateProductForSupplier, deleteProductForSupplier, getCategoriesForSupplier } = require('../controllers/productController')
 const multer = require("multer");
 const { storage } = require("../utils/cloudinary");
 const upload = multer({ storage });
@@ -24,7 +24,7 @@ adminProductRouter.delete('/deleteProductForSupplier/:id', deleteProductForSuppl
 
 
 // customer product categories
-adminProductRouter.get('/getProductsCategories',getCategories)
+adminProductRouter.get('/getProductsCategories',getCategoriesForAdmin)
 userProductRouter.get('/getProductsCategories',getCategories)
 
 // supplier product categories
