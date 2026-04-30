@@ -1647,11 +1647,20 @@ const getSupplierPayments = async (req, res) => {
       });
     }
 
+    // When no date filters are applied, return only the latest 15 records (oldest→newest)
+    // so the last row = most recent payment = current outstanding balance
+    const noFilters = !startDate && !endDate;
+    if (noFilters) {
+      filteredPayments = filteredPayments.slice(-15);
+    }
+
     // Get total count after filtering
     const totalPayments = filteredPayments.length;
 
-    // Apply pagination
-    const payments = filteredPayments.slice(skip, skip + itemsPerPage);
+    // Apply pagination (for no-filter case the slice above already limits to 15, skip=0)
+    const payments = noFilters
+      ? filteredPayments
+      : filteredPayments.slice(skip, skip + itemsPerPage);
     
     // For the first page, start balance is 0, otherwise get the last balance from previous page
     let balanceAfterPayment = 0;
