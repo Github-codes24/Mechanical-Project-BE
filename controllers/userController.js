@@ -14,11 +14,17 @@ const Payment = require("../models/paymentModel");
 // Create User
 exports.registerUser = async (req, res) => {
   try {
+    let { userId, mpin } = req.body;
 
-    const { userId, mpin } = req.body;
+    userId = typeof userId === 'string' ? userId.trim() : '';
+    mpin = typeof mpin === 'string' ? mpin.trim() : '';
  
     if (!userId || !mpin) {
       return res.status(400).json({ message: "userId and mpin are required", success: false });
+    }
+
+    if (/\s/.test(userId)) {
+      return res.status(400).json({ message: "userId cannot contain spaces", success: false });
     }
   
     if(userId.length>=10 || userId.length<=4 ){
@@ -31,7 +37,7 @@ exports.registerUser = async (req, res) => {
     }
     const existingUser = await User.findOne({ userId });
     if (existingUser) {
-      return res.status(400).json({ success: false, message: "UserId already exists", success: false });
+      return res.status(400).json({ success: false, message: "UserId already exists" });
     }
     const referralCodes = await import("referral-codes");
     // Generate a referral code
@@ -60,10 +66,13 @@ exports.registerUser = async (req, res) => {
 };
 
 // Login User
-// Login User
 exports.loginUser = async (req, res) => {
   try {
-    const { userId, mpin } = req.body;
+    let { userId, mpin } = req.body;
+
+    userId = typeof userId === 'string' ? userId.trim() : '';
+    mpin = typeof mpin === 'string' ? mpin.trim() : '';
+
     if (!userId || !mpin) {
       return res.status(400).json({ message: "userId and mpin are required", success: false });
     }
@@ -138,15 +147,19 @@ exports.updateUser = async (req, res) => {
     }
 
     if(newUserId){
-      if(newUserId.length>=10 || newUserId.length<=4 ){
+      const cleanNewUserId = typeof newUserId === 'string' ? newUserId.trim() : '';
+      if (/\s/.test(cleanNewUserId)) {
+        return res.status(400).json({ message: "userId cannot contain spaces", success: false });
+      }
+      if(cleanNewUserId.length>=10 || cleanNewUserId.length<=4 ){
         return res.status(400).json({ message: "userId must be greater than 4 and less than 11 digit", success: false });
       }
 
-      const existingUser = await User.findOne({ userId: newUserId });
-      if (existingUser) {
-        return res.status(400).json({ success: false, message: "UserId already exists", success: false });
+      const existingUser = await User.findOne({ userId: cleanNewUserId });
+      if (existingUser && existingUser._id.toString() !== user._id.toString()) {
+        return res.status(400).json({ success: false, message: "UserId already exists" });
       }
-      user.userId = newUserId;
+      user.userId = cleanNewUserId;
     }
  
     // Validate and update phone
@@ -248,7 +261,15 @@ exports.getAllUsersWithSpecificFields = async (req, res) => {
 // adminAddUser
 exports.adminAddUser = async (req, res) => {
   try {
-    const { fullName, customerType, userId, mpin, address, aadhaarNumber, phone } = req.body;
+    let { fullName, customerType, userId, mpin, address, aadhaarNumber, phone } = req.body;
+    userId = typeof userId === 'string' ? userId.trim() : '';
+    mpin = typeof mpin === 'string' ? mpin.trim() : '';
+    phone = typeof phone === 'string' ? phone.trim() : '';
+    aadhaarNumber = typeof aadhaarNumber === 'string' ? aadhaarNumber.trim() : '';
+
+    if (userId && /\s/.test(userId)) {
+      return res.status(400).json({ message: "userId cannot contain spaces", success: false });
+    }
 
     const image = req.files?.image ? req.files?.image[0].path : null;
     const aadhaarFront = req.files?.aadhaarFront
@@ -531,7 +552,10 @@ if (!mongoose.Types.ObjectId.isValid(userDocId)) {
         updateFields.mpin = mpin;
       }
       if(userId){
-        
+        userId = typeof userId === 'string' ? userId.trim() : '';
+        if (/\s/.test(userId)) {
+          return res.status(400).json({ message: "userId cannot contain spaces", success: false });
+        }
         const existingUser = await User.findOne({ userId });
 
         if (existingUser && existingUser._id.toString() !== userDocId) {

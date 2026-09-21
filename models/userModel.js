@@ -1,14 +1,14 @@
 const mongoose = require('mongoose');
  
 const userSchema = new mongoose.Schema({
-    userId: { type: String, unique: true, required: true },
-    customerType: { type: String },
-    mpin: { type: String, required: true },
-    fullName: { type: String },
-    address: { type: String },
+    userId: { type: String, unique: true, required: true, trim: true },
+    customerType: { type: String, trim: true },
+    mpin: { type: String, required: true, trim: true },
+    fullName: { type: String, trim: true },
+    address: { type: String, trim: true },
     gender: { type: String, enum: ['male', 'female', 'other'], default: null }, 
-    phone: { type: String },
-    email: { type: String },
+    phone: { type: String, trim: true },
+    email: { type: String, trim: true },
     bio: { type: String, default: null },
     image: { type: String, default: null },
     isBlock:{type:Boolean,default:false},
