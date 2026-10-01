@@ -187,7 +187,8 @@ const getCart = async (req, res) => {
  
 const deleteProduct = async (req, res) => {
   try {
-    const { userId, productId } = req.body;
+    const userId = req.body?.userId || req.query?.userId || req.params?.userId;
+    const productId = req.body?.productId || req.query?.productId || req.params?.productId;
  
     // Validate input
     if (!userId || !productId) {
@@ -260,7 +261,9 @@ const deleteProduct = async (req, res) => {
  
 const updateProductQuantity = async (req, res) => {
   try {
-    const { userId, productId, quantity } = req.body;
+    const userId = req.body?.userId || req.query?.userId || req.params?.userId;
+    const productId = req.body?.productId || req.query?.productId || req.params?.productId;
+    const quantity = req.body?.quantity !== undefined ? req.body.quantity : req.query?.quantity;
  
     // Validate input
     if (!userId || !productId || quantity === undefined) {
