@@ -508,7 +508,10 @@ const confirmOrder = async (req, res) => {
 const orderHistory = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { searchTitle } = req.query;
+    const { searchTitle, page = 1, limit = 10 } = req.query;
+    const currentPage = parseInt(page) || 1;
+    const pageSize = parseInt(limit) || 10;
+    const skip = (currentPage - 1) * pageSize;
 
     // Validate MongoDB ObjectId for userId
     if (!mongoose.Types.ObjectId.isValid(userId)) {
@@ -527,61 +530,98 @@ const orderHistory = async (req, res) => {
       });
     }
 
-    let query = []
-    query.push({ $match: { userId: new mongoose.Types.ObjectId(userId) } })
+    // Fetch unapproved/pending or rejected dummy orders for this user
+    const dummyOrders = await DummyOrder.find({
+      userId,
+      status: { $in: ["pending", "rejected"] },
+    }).sort({ createdAt: -1 });
 
-    if (searchTitle) {
-      query.push({
-        $match: {
-          $expr: {
-            $or: [
-              { $regexMatch: { input: { $toString: { $arrayElemAt: ["$products.name", 0] } }, regex: searchTitle, options: "i" } },
-              { $regexMatch: { input: { $toString: "$orderId" }, regex: searchTitle, options: "i" } },
-              { $regexMatch: { input: { $toString: "$status" }, regex: searchTitle, options: "i" } },
-              { $eq: ["$totalAmount", parseFloat(searchTitle)] }, // Handle numeric search
-              { $eq: ["$createdAt", new Date(searchTitle)] } // Handle date search
-            ]
-          }
-        }
+    // Fetch all confirmed orders for this user
+    const confirmedOrders = await Order.find({
+      userId,
+    }).sort({ createdAt: -1 });
+
+    // Format dummy orders
+    const formattedDummyOrders = dummyOrders.map((order) => {
+      const createdDate = order.createdAt || order.date || new Date();
+      return {
+        _id: order._id,
+        productsName: (order.products || []).map((p) => ({
+          name: p.name || "Unknown Product",
+          id: p.productId,
+        })),
+        totalAmount: order.totalAmount || 0,
+        status: order.status === "pending" ? "Pending Approval" : "Rejected",
+        orderId: `APP-${order._id.toString().slice(-6).toUpperCase()}`,
+        invoiceNo: null,
+        date: new Date(createdDate).toLocaleDateString("en-US", {
+          month: "short",
+          day: "2-digit",
+          year: "numeric",
+        }),
+        createdAt: createdDate,
+      };
+    });
+
+    // Format confirmed orders
+    const formattedConfirmedOrders = confirmedOrders.map((order) => {
+      const createdDate = order.createdAt || order.date || new Date();
+      return {
+        _id: order._id,
+        productsName: (order.products || []).map((p) => ({
+          name: p.name || "Unknown Product",
+          id: p.productId,
+        })),
+        totalAmount: order.totalAmount || 0,
+        status: order.status || "Approved",
+        orderId: order.orderId || `ORD-${order._id.toString().slice(-6).toUpperCase()}`,
+        invoiceNo: order.invoiceNo || null,
+        date: new Date(createdDate).toLocaleDateString("en-US", {
+          month: "short",
+          day: "2-digit",
+          year: "numeric",
+        }),
+        createdAt: createdDate,
+      };
+    });
+
+    // Combine and sort newest first
+    let allOrders = [...formattedDummyOrders, ...formattedConfirmedOrders].sort(
+      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+    );
+
+    // Apply search filter if query is provided
+    if (searchTitle && searchTitle.trim()) {
+      const term = searchTitle.trim().toLowerCase();
+      allOrders = allOrders.filter((order) => {
+        const hasMatchingProduct = (order.productsName || []).some((p) =>
+          p.name?.toLowerCase().includes(term)
+        );
+        const matchesOrderId = order.orderId?.toLowerCase().includes(term);
+        const matchesStatus = order.status?.toLowerCase().includes(term);
+        const matchesAmount = order.totalAmount?.toString().includes(term);
+        return hasMatchingProduct || matchesOrderId || matchesStatus || matchesAmount;
       });
     }
-    query.push({ $sort: { createdAt: -1 } })
-    query.push({
-      $addFields: {
-        products: { $ifNull: ["$products", []] } // Ensure products is always an array
-      }
-    })
 
-    query.push({
-      $project: {
-        _id: 1,
-        productsName: {
-          $map: {
-            input: "$products",
-            as: "product",
-            in: { name: "$$product.name", id: "$$product.productId" }
-          }
-        },
-        totalAmount: 1,
-        status: 1,
-        orderId: 1,
-        //date in format jan 23,2023
-        date: {
-          $dateToString: { format: "%b %d, %Y", date: "$createdAt" }
-        }
-      }
-    })
+    const totalOrders = allOrders.length;
+    const totalPages = Math.ceil(totalOrders / pageSize) || 1;
+    const paginatedOrders = allOrders.slice(skip, skip + pageSize);
 
-    // Fetch all orders for the user
-    const orders = await Order.aggregate([...query]);
-
-    res.status(200).json({
+    return res.status(200).json({
       message: "Order history retrieved successfully",
-      orders,
+      orders: paginatedOrders,
+      totalOrders,
+      totalPages,
+      currentPage,
+      limit: pageSize,
+      hasNextPage: currentPage < totalPages,
+      hasPrevPage: currentPage > 1,
       success: true,
     });
   } catch (error) {
-    res.status(500).json({
+    console.error("Error in orderHistory:", error);
+    return res.status(500).json({
       message: "Internal server error",
       error: error.message,
       success: false,
@@ -2535,8 +2575,11 @@ const userOrderSummary = async (req, res) => {
       });
     }
 
-    // Get order with populated product details
-    const order = await Order.findById(orderId)
+    // Get order with populated product details (checks Order first, then DummyOrder)
+    let order = await Order.findById(orderId);
+    if (!order) {
+      order = await DummyOrder.findById(orderId);
+    }
 
     if (!order) {
       return res.status(404).json({
