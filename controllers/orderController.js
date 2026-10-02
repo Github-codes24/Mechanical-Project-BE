@@ -79,7 +79,7 @@ const createOrder = async (req, res) => {
 
     // Fetch delivery details from user or req.body if not provided in deliveryDetails object
     const finalDeliveryDetails = {
-      name: deliveryDetails?.name || req.body.name || req.body.fullName || userExists.fullName || "",
+      name: deliveryDetails?.name || req.body.name || req.body.fullName || userExists.fullName || userExists.userId || "Customer",
       phone: deliveryDetails?.phone || req.body.phone || userExists.phone || "",
       address: deliveryDetails?.address || (typeof address === "string" ? address : "") || userExists.address || "",
       email: deliveryDetails?.email || req.body.email || userExists.email || "",
@@ -1408,10 +1408,9 @@ const getAllDummyOrders = async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
     const skip = (page - 1) * limit;
-    const searchTitle = req.query.searchTitle || '';
+    const searchTitle = req.query.searchTitle ? req.query.searchTitle.trim() : "";
     const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
     const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
-    // const taxType = req.query.taxType; // New parameter for tax type filtering
 
     // Search query
     const matchStage = {};
@@ -1420,29 +1419,20 @@ const getAllDummyOrders = async (req, res) => {
         { "deliveryDetails.name": { $regex: searchTitle, $options: "i" } },
         { "deliveryDetails.email": { $regex: searchTitle, $options: "i" } },
         { "deliveryDetails.phone": { $regex: searchTitle, $options: "i" } },
+        { "deliveryDetails.address": { $regex: searchTitle, $options: "i" } },
       ];
     }
 
-    // // Add tax type filtering
-    // if (taxType) {
-    //   if (taxType === "withTax") {
-    //     matchStage["products.withoutTax"] = false;
-    //   } else if (taxType === "withoutTax") {
-    //     matchStage["products.withoutTax"] = true;
-    //   }
-    // }
-
     // Count total orders (before pagination)
     if (startDate && endDate) {
-       endDate.setHours(23, 59, 59, 999);
+      endDate.setHours(23, 59, 59, 999);
       matchStage.date = { $gte: startDate, $lte: endDate };
     }
     const totalOrders = await DummyOrder.countDocuments(matchStage);
 
-    let query = []
+    let query = [];
 
-
-    query.push({ $match: matchStage })
+    query.push({ $match: matchStage });
     query.push({
       $lookup: {
         from: "users",
@@ -1450,8 +1440,7 @@ const getAllDummyOrders = async (req, res) => {
         foreignField: "_id",
         as: "userDetails",
       },
-    }
-    )
+    });
     query.push({
       $addFields: {
         isBlock: {
@@ -1461,53 +1450,81 @@ const getAllDummyOrders = async (req, res) => {
             else: false, // Default to false if user not found
           },
         },
+        "deliveryDetails.name": {
+          $cond: {
+            if: {
+              $and: [
+                { $ne: ["$deliveryDetails.name", null] },
+                { $ne: ["$deliveryDetails.name", ""] },
+              ],
+            },
+            then: "$deliveryDetails.name",
+            else: {
+              $cond: {
+                if: { $gt: [{ $size: "$userDetails" }, 0] },
+                then: {
+                  $ifNull: [
+                    { $arrayElemAt: ["$userDetails.fullName", 0] },
+                    { $arrayElemAt: ["$userDetails.userId", 0] },
+                  ],
+                },
+                else: "Customer",
+              },
+            },
+          },
+        },
       },
-    })
+    });
 
     query.push({
       $project: {
         userDetails: 0, // Remove userDetails array
       },
-    }
-    )
+    });
 
-    query.push({ $sort: { date: 1, _id: 1 } })
-    query.push({ $skip: skip })
-    query.push({ $limit: limit })
-    // This is NOT correct. There is no $select stage in MongoDB aggregation pipelines.
-    // To project only specific fields, use $project, not $select.
+    // Sort newest orders first so fresh orders appear on page 1
+    query.push({ $sort: { date: -1, createdAt: -1, _id: -1 } });
+    query.push({ $skip: skip });
+    query.push({ $limit: limit });
 
     query.push({
       $project: {
+        _id: 1,
         date: 1,
         deliveryDetails: 1,
         totalAmount: 1,
-        status:1
-      }
+        status: 1,
+        isBlock: 1,
+        totalProductsAmount: 1,
+        paidAmount: 1,
+        pendingAmount: 1,
+        deliveryCharge: 1,
+        userId: 1,
+        createdAt: 1,
+      },
     });
 
     // Execute aggregation
-    const orders = await DummyOrder.aggregate(query)
+    const orders = await DummyOrder.aggregate(query);
 
     // total orders amount according to orders filtered
-    const totalOrdersAmountAfterFilter = orders.reduce((sum, order) => sum + order.totalAmount, 0).toFixed(2);
+    const totalOrdersAmountAfterFilter = orders.reduce((sum, order) => sum + (order.totalAmount || 0), 0).toFixed(2);
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Dummy orders retrieved successfully",
       success: true,
       totalOrdersAmountAfterFilter,
       orders,
       totalOrders,
-      totalPages: Math.ceil(totalOrders / limit),
+      totalPages: Math.ceil(totalOrders / limit) || 1,
       currentPage: page,
       limit,
       isNextPage: page * limit < totalOrders,
       isPreviousPage: page > 1,
-
     });
   } catch (error) {
-    console.log("Error retrieving Dummy orders:", error);
-    res.status(500).json({
+    console.error("Error retrieving Dummy orders:", error);
+    return res.status(500).json({
       message: "Internal server error",
       error: error.message,
       success: false,
@@ -1651,7 +1668,16 @@ const getDummyOrderById = async (req, res) => {
       totalOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount || 0;
     }
 
-    res.status(200).json({
+    if (!order.deliveryDetails || !order.deliveryDetails.name) {
+      order.deliveryDetails = {
+        ...(order.deliveryDetails ? order.deliveryDetails.toObject?.() || order.deliveryDetails : {}),
+        name: user.fullName || user.userId || "Customer",
+        phone: order.deliveryDetails?.phone || user.phone || "",
+        email: order.deliveryDetails?.email || user.email || "",
+      };
+    }
+
+    return res.status(200).json({
       message: "Order retrieved successfully",
       success: true,
       order,
