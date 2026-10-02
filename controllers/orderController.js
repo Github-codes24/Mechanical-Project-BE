@@ -567,7 +567,7 @@ const orderHistory = async (req, res) => {
           id: p.productId,
         })),
         totalAmount: order.totalAmount || 0,
-        status: order.status === "pending" ? "Pending Approval" : "Rejected",
+        status: order.status === "pending" ? "Pending" : (order.status === "rejected" ? "Rejected" : (order.status === "approved" ? "Approved" : order.status)),
         orderId: `APP-${order._id.toString().slice(-6).toUpperCase()}`,
         invoiceNo: null,
         date: new Date(createdDate).toLocaleDateString("en-US", {
@@ -2522,7 +2522,7 @@ const getAllPaymentSlips = async (req, res) => {
         invoiceNo: `APP-${o._id.toString().slice(-6).toUpperCase()}`,
         orderId: `APP-${o._id.toString().slice(-6).toUpperCase()}`,
         totalAmount: o.totalAmount,
-        status: o.status === "pending" ? "Pending Approval" : "Rejected",
+        status: o.status === "pending" ? "Pending" : (o.status === "rejected" ? "Rejected" : (o.status === "approved" ? "Approved" : o.status)),
         createdAt: o.createdAt || o.date,
       })),
       ...confirmedOrders.map((o) => ({
