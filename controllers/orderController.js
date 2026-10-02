@@ -2419,17 +2419,19 @@ const paymentSlip = async (req, res) => {
   try {
     const { orderId } = req.params;
 
-    // Validate MongoDB ObjectId for userId
-    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+    // Validate MongoDB ObjectId for orderId
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
       return res.status(400).json({
         message: "Invalid orderId",
         success: false,
       });
     }
 
-
-    // Fetch all orders for the user
-    const order = await Order.findById(orderId);
+    // Fetch order details from Order collection, fallback to DummyOrder if unapproved
+    let order = await Order.findById(orderId);
+    if (!order) {
+      order = await DummyOrder.findById(orderId);
+    }
 
     if (!order) {
       return res.status(404).json({
@@ -2438,25 +2440,50 @@ const paymentSlip = async (req, res) => {
       });
     }
 
+    const user = await User.findById(order.userId);
+
     const data = {
-      products: order.products.map((item) => ({
+      orderId: order._id,
+      orderNumber: order.orderId || `APP-${order._id.toString().slice(-6).toUpperCase()}`,
+      invoiceNo: order.invoiceNo || `INV-${order._id.toString().slice(-6).toUpperCase()}`,
+      invoiceDate: order.date || order.createdAt || new Date(),
+      status: order.status || "Pending",
+      customer: {
+        name: order.deliveryDetails?.name || user?.fullName || user?.userId || "Customer",
+        phone: order.deliveryDetails?.phone || user?.phone || "",
+        email: order.deliveryDetails?.email || user?.email || "",
+        address: order.deliveryDetails?.address || user?.address || "",
+      },
+      products: (order.products || []).map((item) => ({
+        productId: item?.productId,
         name: item?.name || "Unknown Product",
         model: item?.model || "Unknown Model",
-        quantity: item.quantity,
+        quantity: item.quantity || 0,
+        amount: item?.amount || item?.totalAmountWithTax || 0,
+        tax: item?.tax || 0,
+        discount: item?.discount || 0,
+        total: item?.productsTotalAmount || item?.total || ((item?.amount || item?.totalAmountWithTax || 0) * (item.quantity || 1)),
         image: item?.image || [],
       })),
-      contactInfo: order.deliveryDetails,
-      totalProducts: { count: order.products.length, totalProductsAmount: order.totalProductsAmount },
-      totalAmount: order.totalAmount,
-      shippingFee: order.deliveryCharge,
-    }
-    res.status(200).json({
-      message: "Order history retrieved successfully",
+      totalProducts: {
+        count: (order.products || []).length,
+        totalProductsAmount: order.totalProductsAmount || (order.totalAmount - (order.deliveryCharge || 0)),
+      },
+      deliveryCharge: order.deliveryCharge || 0,
+      totalAmount: order.totalAmount || 0,
+      paidAmount: order.paidAmount || 0,
+      pendingAmount: order.pendingAmount || 0,
+      paymentMode: order.paymentMode || "Cash",
+    };
+
+    return res.status(200).json({
+      message: "Payment slip retrieved successfully",
       data,
       success: true,
     });
   } catch (error) {
-    res.status(500).json({
+    console.error("Error in paymentSlip:", error);
+    return res.status(500).json({
       message: "Internal server error",
       error: error.message,
       success: false,
@@ -2466,40 +2493,68 @@ const paymentSlip = async (req, res) => {
 
 const getAllPaymentSlips = async (req, res) => {
   try {
-    const userId = req.params.userId;
+    const { userId } = req.params;
+    const { page = 1, limit = 10 } = req.query;
+    const currentPage = parseInt(page) || 1;
+    const pageSize = parseInt(limit) || 10;
+    const skip = (currentPage - 1) * pageSize;
 
-    if (!userId) {
-      return res.status(400).json({
-        message: "UserId is required",
-        success: false,
-      });
-    }
-
-    if (!mongoose.Types.ObjectId.isValid(userId)) {
+    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
       return res.status(400).json({
         message: "Invalid userId",
         success: false,
       });
     }
-    const paymentSlips = await Order.find({ userId }).select("invoiceNo createdAt").lean();
 
-    res.status(200).json({
+    const confirmedOrders = await Order.find({ userId })
+      .select("invoiceNo orderId totalAmount createdAt date deliveryDetails status")
+      .lean();
+    const dummyOrders = await DummyOrder.find({
+      userId,
+      status: { $in: ["pending", "rejected"] },
+    })
+      .select("orderId totalAmount createdAt date deliveryDetails status")
+      .lean();
+
+    const formattedSlips = [
+      ...dummyOrders.map((o) => ({
+        _id: o._id,
+        invoiceNo: `APP-${o._id.toString().slice(-6).toUpperCase()}`,
+        orderId: `APP-${o._id.toString().slice(-6).toUpperCase()}`,
+        totalAmount: o.totalAmount,
+        status: o.status === "pending" ? "Pending Approval" : "Rejected",
+        createdAt: o.createdAt || o.date,
+      })),
+      ...confirmedOrders.map((o) => ({
+        _id: o._id,
+        invoiceNo: o.invoiceNo || `ORD-${o._id.toString().slice(-6).toUpperCase()}`,
+        orderId: o.orderId || `ORD-${o._id.toString().slice(-6).toUpperCase()}`,
+        totalAmount: o.totalAmount,
+        status: o.status || "Approved",
+        createdAt: o.createdAt || o.date,
+      })),
+    ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    const totalCount = formattedSlips.length;
+    const paginatedSlips = formattedSlips.slice(skip, skip + pageSize);
+
+    return res.status(200).json({
       message: "Payment slips retrieved successfully",
-      paymentSlips,
-      totalCount: await Order.countDocuments({ userId }),
+      paymentSlips: paginatedSlips,
+      totalCount,
+      totalPages: Math.ceil(totalCount / pageSize) || 1,
+      currentPage,
       success: true,
     });
-  }
-  catch (error) {
+  } catch (error) {
     console.error("Error fetching payment slips:", error);
-    res.status(500).json({
+    return res.status(500).json({
       message: "Internal server error",
       error: error.message,
       success: false,
     });
-
   }
-}
+};
 
 const getProductFromOrderHistory = async (req, res) => {
   try {
