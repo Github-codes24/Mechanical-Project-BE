@@ -360,7 +360,7 @@ const confirmOrder = async (req, res) => {
         totalAmount: newdummyOrder.totalAmount || 0,
         paidAmount: newdummyOrder.paidAmount || 0,
         pendingAmount: newdummyOrder.pendingAmount || 0,
-        status: "Pending",
+        status: "Approved",
         orderCreatedBy: newdummyOrder.orderCreatedBy || "user",
         invoiceNo,
         payments: Array.isArray(newdummyOrder.payments) ? newdummyOrder.payments : [],
@@ -546,38 +546,18 @@ const orderHistory = async (req, res) => {
       });
     }
 
-    // Fetch unapproved/pending or rejected dummy orders for this user
+    const userObjId = mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : null;
+    const userFilter = userObjId ? { $in: [userId, userObjId] } : userId;
+
+    // Fetch dummy orders for this user
     const dummyOrders = await DummyOrder.find({
-      userId,
-      status: { $in: ["pending", "rejected"] },
+      userId: userFilter,
     }).sort({ createdAt: -1 });
 
-    // Fetch all confirmed orders for this user
+    // Fetch confirmed orders for this user
     const confirmedOrders = await Order.find({
-      userId,
+      userId: userFilter,
     }).sort({ createdAt: -1 });
-
-    // Format dummy orders
-    const formattedDummyOrders = dummyOrders.map((order) => {
-      const createdDate = order.createdAt || order.date || new Date();
-      return {
-        _id: order._id,
-        productsName: (order.products || []).map((p) => ({
-          name: p.name || "Unknown Product",
-          id: p.productId,
-        })),
-        totalAmount: order.totalAmount || 0,
-        status: order.status === "pending" ? "Pending" : (order.status === "rejected" ? "Rejected" : (order.status === "approved" ? "Approved" : order.status)),
-        orderId: `APP-${order._id.toString().slice(-6).toUpperCase()}`,
-        invoiceNo: null,
-        date: new Date(createdDate).toLocaleDateString("en-US", {
-          month: "short",
-          day: "2-digit",
-          year: "numeric",
-        }),
-        createdAt: createdDate,
-      };
-    });
 
     // Format confirmed orders
     const formattedConfirmedOrders = confirmedOrders.map((order) => {
@@ -589,7 +569,7 @@ const orderHistory = async (req, res) => {
           id: p.productId,
         })),
         totalAmount: order.totalAmount || 0,
-        status: order.status || "Approved",
+        status: order.status === "Pending" ? "Approved" : (order.status || "Approved"),
         orderId: order.orderId || `ORD-${order._id.toString().slice(-6).toUpperCase()}`,
         invoiceNo: order.invoiceNo || null,
         date: new Date(createdDate).toLocaleDateString("en-US", {
@@ -601,10 +581,48 @@ const orderHistory = async (req, res) => {
       };
     });
 
-    // Combine and sort newest first
-    let allOrders = [...formattedDummyOrders, ...formattedConfirmedOrders].sort(
-      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-    );
+    // Format dummy orders
+    const formattedDummyOrders = dummyOrders.map((order) => {
+      const createdDate = order.createdAt || order.date || new Date();
+      let orderStatus = "Pending";
+      if (order.status === "approved") orderStatus = "Approved";
+      else if (order.status === "rejected") orderStatus = "Rejected";
+
+      return {
+        _id: order._id,
+        productsName: (order.products || []).map((p) => ({
+          name: p.name || "Unknown Product",
+          id: p.productId,
+        })),
+        totalAmount: order.totalAmount || 0,
+        status: orderStatus,
+        orderId: `APP-${order._id.toString().slice(-6).toUpperCase()}`,
+        invoiceNo: null,
+        date: new Date(createdDate).toLocaleDateString("en-US", {
+          month: "short",
+          day: "2-digit",
+          year: "numeric",
+        }),
+        createdAt: createdDate,
+      };
+    });
+
+    // Merge logic: If confirmed orders exist, prioritize them and only add non-approved dummy orders.
+    // If no confirmed orders exist or a dummy order has not been migrated, include the dummy order.
+    let allOrders = [];
+    if (formattedConfirmedOrders.length > 0) {
+      allOrders = [...formattedConfirmedOrders];
+      for (const d of formattedDummyOrders) {
+        if (d.status !== "Approved") {
+          allOrders.push(d);
+        }
+      }
+    } else {
+      allOrders = [...formattedDummyOrders];
+    }
+
+    // Sort newest first
+    allOrders.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
     // Apply search filter if query is provided
     if (searchTitle && searchTitle.trim()) {
