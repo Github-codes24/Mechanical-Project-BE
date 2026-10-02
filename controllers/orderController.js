@@ -321,56 +321,72 @@ const confirmOrder = async (req, res) => {
       });
     }
 
-    const userExists = await User.findById(newdummyOrder.userId)
-   
-    if(status ==='approved'){
-      if(newdummyOrder.status==='approved'){
-        return res.status(400).json({
-        message: "Order alredy approved",
-        success: false,
-      });
-      }
-        const orderId = await  generateOrderId()
-     const invoiceNo = await generateInvoiceNo()
-    const newOrder = new Order({
-      userId: newdummyOrder.userId,
-      orderId,
-      date: newdummyOrder.date || new Date(),
-      products: newdummyOrder.products,
-      deliveryDetails: newdummyOrder.deliveryDetails,
-      totalProductsAmount: newdummyOrder.totalProductsAmount,
-      deliveryCharge: newdummyOrder.deliveryCharge,
-      totalAmount: newdummyOrder.totalAmount,
-      paidAmount: newdummyOrder.paidAmount,
-      pendingAmount: newdummyOrder.pendingAmount,
-      status:  "Pending",
-      orderCreatedBy: newdummyOrder.orderCreatedBy || "user",
-      invoiceNo,
-      payments: Array.isArray(newdummyOrder.payments) ? newdummyOrder.payments : [],
-      note: newdummyOrder.note,
-    });
-    // Save the new order to the database
-    const savedOrder = await newOrder.save();
+    const userExists = await User.findById(newdummyOrder.userId);
 
-     // Create a new payment record
+    if (status === "approved") {
+      if (newdummyOrder.status === "approved") {
+        return res.status(400).json({
+          message: "Order already approved",
+          success: false,
+        });
+      }
+
+      const customerName = newdummyOrder.deliveryDetails?.name || userExists?.fullName || userExists?.userId || "Customer";
+      let rawPhone = newdummyOrder.deliveryDetails?.phone || userExists?.phone || "";
+      let cleanPhone = String(rawPhone).replace(/\D/g, "");
+      if (cleanPhone.length > 10) cleanPhone = cleanPhone.slice(-10);
+      if (cleanPhone.length !== 10) cleanPhone = "9999999999";
+      const customerPhone = cleanPhone;
+      const customerAddress = newdummyOrder.deliveryDetails?.address || userExists?.address || "";
+      const customerEmail = newdummyOrder.deliveryDetails?.email || userExists?.email || "";
+
+      const finalDeliveryDetails = {
+        name: customerName,
+        phone: customerPhone,
+        address: customerAddress,
+        email: customerEmail,
+      };
+
+      const orderId = await generateOrderId();
+      const invoiceNo = await generateInvoiceNo();
+      const newOrder = new Order({
+        userId: newdummyOrder.userId,
+        orderId,
+        date: newdummyOrder.date || new Date(),
+        products: newdummyOrder.products,
+        deliveryDetails: finalDeliveryDetails,
+        totalProductsAmount: newdummyOrder.totalProductsAmount || 0,
+        deliveryCharge: newdummyOrder.deliveryCharge || 0,
+        totalAmount: newdummyOrder.totalAmount || 0,
+        paidAmount: newdummyOrder.paidAmount || 0,
+        pendingAmount: newdummyOrder.pendingAmount || 0,
+        status: "Pending",
+        orderCreatedBy: newdummyOrder.orderCreatedBy || "user",
+        invoiceNo,
+        payments: Array.isArray(newdummyOrder.payments) ? newdummyOrder.payments : [],
+        note: newdummyOrder.note,
+      });
+
+      // Save the new order to the database
+      const savedOrder = await newOrder.save();
+
+      // Create a new payment record
       const payment = new Payment({
-        customerName: savedOrder?.deliveryDetails?.name,
-        phoneNumber: savedOrder?.deliveryDetails?.phone,
-        address: savedOrder?.deliveryDetails?.address,
-        paymentAmount: savedOrder.paidAmount,
+        customerName: customerName,
+        phoneNumber: customerPhone,
+        address: customerAddress,
+        paymentAmount: savedOrder.paidAmount || 0,
         orderId: savedOrder.orderId,
-        ordersPendingAmount: savedOrder.totalAmount,
-        taxType: newdummyOrder.taxTypeForPayment,
-        remark: savedOrder.orderRemark,
+        ordersPendingAmount: savedOrder.totalAmount || 0,
+        taxType: newdummyOrder.taxType || newdummyOrder.taxTypeForPayment || "withTax",
+        remark: savedOrder.orderRemark || "",
         date: savedOrder.date ? new Date(savedOrder.date) : new Date(),
-        ...(newdummyOrder.paymentMode && { paymentMode: newdummyOrder.paymentMode })
+        ...(newdummyOrder.paymentMode && { paymentMode: newdummyOrder.paymentMode }),
       });
       await payment.save();
 
-   
-     newdummyOrder.status='approved'
-
-     await newdummyOrder.save()
+      newdummyOrder.status = "approved";
+      await newdummyOrder.save();
     const orderData = await Order.findById(savedOrder._id).populate(
       "products.productId"
     );
