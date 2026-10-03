@@ -307,15 +307,16 @@ const confirmOrder = async (req, res) => {
       });
     }
 
-    if(!status){
+    if (!status) {
       return res.status(400).json({
         message: "Status is required",
         success: false,
       });
     }
 
-    if(!['rejected','approved'].includes(status)){
-       return res.status(400).json({
+    const normalizedStatus = String(status).toLowerCase().trim();
+    if (!["rejected", "approved"].includes(normalizedStatus)) {
+      return res.status(400).json({
         message: "Invalid status",
         success: false,
       });
@@ -323,8 +324,8 @@ const confirmOrder = async (req, res) => {
 
     const userExists = await User.findById(newdummyOrder.userId);
 
-    if (status === "approved") {
-      if (newdummyOrder.status === "approved") {
+    if (normalizedStatus === "approved") {
+      if (newdummyOrder.status === "approved" || newdummyOrder.status === "Approved") {
         return res.status(400).json({
           message: "Order already approved",
           success: false,
@@ -463,7 +464,7 @@ const confirmOrder = async (req, res) => {
       success: true,
     });
     }
-    else if (status === 'rejected'){
+    else if (normalizedStatus === 'rejected'){
        newdummyOrder.status='rejected'
        await newdummyOrder.save()
 

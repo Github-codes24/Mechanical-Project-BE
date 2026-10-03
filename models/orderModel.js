@@ -136,7 +136,8 @@ const orderSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["Pending", "Completed", "Canceled"],
+      enum: ["Pending", "Approved", "Completed", "Canceled", "Cancelled", "In Progress", "Delivered", "pending", "approved", "rejected"],
+      default: "Pending",
       required: true,
     },
     totalProductsAmount: {
