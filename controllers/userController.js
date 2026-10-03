@@ -106,33 +106,41 @@ exports.loginUser = async (req, res) => {
   }
 };
 
-// Update User (excluding userId & mpin)
-// Update User (excluding userId & mpin)
+// Update User (excluding mpin)
 exports.updateUser = async (req, res) => {
   const { userId } = req.params;
-  const { gender, phone,fullName,email,newUserId,address } = req.body;
-  const cleanPhone = phone?.trim();
+  const { gender, phone, phoneNumber, mobile, fullName, email, newUserId, address, bio } = req.body;
+  
+  const rawPhone = phone || phoneNumber || mobile;
+  let cleanPhone = rawPhone ? String(rawPhone).trim() : null;
+  if (cleanPhone) {
+    cleanPhone = cleanPhone.replace(/^\+91/, '').replace(/\D/g, '');
+  }
+
   const image = req.files?.image
     ? Array.isArray(req.files.image)
       ? req.files.image[0].path
       : req.files.image.path
-    : null;
- 
+    : req.file?.path || null;
+
   // Basic validation
   if (!userId) {
     return res.status(400).json({ success: false, message: "userId is required" });
   }
- 
-  if (!mongoose.Types.ObjectId.isValid(userId)) {
-    return res.status(400).json({ success: false, message: "Invalid userId" });
-  }
- 
+
   try {
-    const user = await User.findById(userId);
+    let user = null;
+    if (mongoose.Types.ObjectId.isValid(userId)) {
+      user = await User.findById(userId);
+    }
+    if (!user) {
+      user = await User.findOne({ userId });
+    }
+
     if (!user) {
       return res.status(404).json({ success: false, message: "User not found" });
     }
- 
+
     // Validate and update gender
     if (gender) {
       const allowedGenders = ['male', 'female', 'other'];
@@ -142,85 +150,87 @@ exports.updateUser = async (req, res) => {
       user.gender = gender.toLowerCase();
     }
 
-    if(address){
-      user.address = address;
+    if (address !== undefined) {
+      user.address = typeof address === 'string' ? address.trim() : address;
     }
 
-    if(newUserId){
+    if (bio !== undefined) {
+      user.bio = typeof bio === 'string' ? bio.trim() : bio;
+    }
+
+    if (newUserId) {
       const cleanNewUserId = typeof newUserId === 'string' ? newUserId.trim() : '';
       if (/\s/.test(cleanNewUserId)) {
         return res.status(400).json({ message: "userId cannot contain spaces", success: false });
       }
-      if(cleanNewUserId.length>=10 || cleanNewUserId.length<=4 ){
+      if (cleanNewUserId.length >= 10 || cleanNewUserId.length <= 4) {
         return res.status(400).json({ message: "userId must be greater than 4 and less than 11 digit", success: false });
       }
 
-      const existingUser = await User.findOne({ userId: cleanNewUserId });
-      if (existingUser && existingUser._id.toString() !== user._id.toString()) {
+      const existingUser = await User.findOne({ userId: cleanNewUserId, _id: { $ne: user._id } });
+      if (existingUser) {
         return res.status(400).json({ success: false, message: "UserId already exists" });
       }
       user.userId = cleanNewUserId;
     }
- 
+
     // Validate and update phone
     if (cleanPhone) {
       const phoneRegex = /^[0-9]{10}$/;
       if (!phoneRegex.test(cleanPhone)) {
         return res.status(400).json({ success: false, message: "Phone number must be exactly 10 digits." });
       }
- 
-      const existingUser = await User.findOne({ phone: cleanPhone, _id: { $ne: userId } });
+
+      const existingUser = await User.findOne({ phone: cleanPhone, _id: { $ne: user._id } });
       if (existingUser) {
         return res.status(400).json({ success: false, message: "Phone number already exists" });
       }
- 
+
       user.phone = cleanPhone;
     }
- 
+
     // Update image if provided
     if (image) {
       // Delete old image from cloudinary if exists
-      if (user.image) {
-        const publicId = user.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
-        await cloudinary.uploader.destroy(publicId, (error, result) => {
-          if (error) {
-            console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
-          } else {
-            console.log(`Image ${publicId} deleted from Cloudinary:`, result);
-          }
-        });
+      if (user.image && user.image.includes("/upload/")) {
+        try {
+          const publicId = user.image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
+          await cloudinary.uploader.destroy(publicId);
+        } catch (imgErr) {
+          console.error("Error deleting image from Cloudinary:", imgErr);
+        }
       }
       user.image = image;
     }
 
-    if (fullName) {
-      user.fullName = fullName;
+    if (fullName !== undefined) {
+      user.fullName = typeof fullName === 'string' ? fullName.trim() : fullName;
     }
 
-    if (email) {
+    if (email !== undefined && email !== null && String(email).trim() !== "") {
+      const cleanEmail = String(email).trim().toLowerCase();
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(email)) {
+      if (!emailRegex.test(cleanEmail)) {
         return res.status(400).json({ success: false, message: "Invalid email format" });
       }
-      const existingEmailUser = await User.findOne({ email, _id: { $ne: userId } });
+      const existingEmailUser = await User.findOne({ email: cleanEmail, _id: { $ne: user._id } });
       if (existingEmailUser) {
         return res.status(400).json({ success: false, message: "Email already exists" });
       }
-      user.email = email;
+      user.email = cleanEmail;
     }
-    
- 
+
     // Save updated user
     const updatedUser = await user.save();
- 
-    res.status(200).json({
+
+    return res.status(200).json({
       success: true,
       message: "User updated successfully",
       data: updatedUser,
     });
   } catch (error) {
     console.error("Update User Error:", error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Server error",
       error: error.message,
@@ -231,20 +241,24 @@ exports.getUserById = async (req, res) => {
   try {
       const { userId } = req.params;
       if (!userId) {
-          return res.status(400).json({ message: 'userId is required',success:false });
-      }
-      if (!mongoose.Types.ObjectId.isValid(userId)) {
-          return res.status(400).json({ message: 'Invalid userId',success:false });
+          return res.status(400).json({ message: 'userId is required', success: false });
       }
 
-      const user = await User.findById(userId);
+      let user = null;
+      if (mongoose.Types.ObjectId.isValid(userId)) {
+          user = await User.findById(userId);
+      }
       if (!user) {
-          return res.status(404).json({ message: 'User not found',success:false });
+          user = await User.findOne({ userId });
       }
 
-      res.status(200).json({data:user,success:true,message:'User found'});
+      if (!user) {
+          return res.status(404).json({ message: 'User not found', success: false });
+      }
+
+      return res.status(200).json({ data: user, success: true, message: 'User found' });
   } catch (error) {
-      res.status(500).json({ message: 'Server error', error:error.message ,success:false});
+      return res.status(500).json({ message: 'Server error', error: error.message, success: false });
   }
 };
 
@@ -523,12 +537,13 @@ exports.adminUpdateUser = async (req, res) => {
       const { userDocId } = req.params;
       const {
         userId,
-          mpin,
-          fullName,
-          address,
-          kycStatus,
-          aadhaarNumber,
-          phone,
+        mpin,
+        fullName,
+        address,
+        kycStatus,
+        aadhaarNumber,
+        phone,
+        bio,
       } = req.body;
 
       const image = req.files?.image ? req.files?.image[0].path : null;
@@ -539,9 +554,9 @@ exports.adminUpdateUser = async (req, res) => {
       if (!userDocId) {
           return res.status(400).json({ message: 'userDocId is required',success:false });
       }
-if (!mongoose.Types.ObjectId.isValid(userDocId)) {
-    return res.status(400).json({ message: 'Invalid Id', success: false });
-}
+      if (!mongoose.Types.ObjectId.isValid(userDocId)) {
+          return res.status(400).json({ message: 'Invalid Id', success: false });
+      }
       // Create an object with only the fields that are provided in the request
       let updateFields = {};
       if (mpin){ 
@@ -564,10 +579,9 @@ if (!mongoose.Types.ObjectId.isValid(userDocId)) {
         updateFields.userId = userId;
       } 
 
-      if (fullName) updateFields.fullName = fullName;
-      if (address) {
-          updateFields.address = address;
-      }
+      if (fullName !== undefined) updateFields.fullName = fullName;
+      if (address !== undefined) updateFields.address = address;
+      if (bio !== undefined) updateFields.bio = bio;
       if (image){
         const existingUser = await User.findById(userDocId );
         if( existingUser.image){
