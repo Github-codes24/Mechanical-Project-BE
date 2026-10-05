@@ -86,21 +86,42 @@ exports.loginUser = async (req, res) => {
     if (!user) {
       return res.status(401).json({ message: "Invalid credentials", success: false });
     }
- 
+
+    if (user.isBlock) {
+      return res.status(403).json({
+        success: false,
+        isBlocked: true,
+        message: "Your account has been blocked by administrator. Please contact customer support for assistance."
+      });
+    }
+
     const kyc = await KYC.findOne({ userId: user._id });
-    // if (!kyc) {
-    //   return res.status(401).json({ message: "KYC not submitted", success: false });
-    // }
- 
-    // if (kyc.status === "pending") {
-    //   return res.status(401).json({ message: "KYC is pending", success: false });
-    // } else if (kyc.status === "rejected") {
-    //   return res.status(401).json({ message: "KYC is rejected", success: false });
-    // } else if (kyc.status !== "approved") {
-    //   return res.status(401).json({ message: "KYC not approved", success: false });
-    // }
- 
-    return res.status(200).json({ message: "Login successful", data: user,kyc, success: true });
+
+    let status = "not_submitted";
+    let statusMessage = "Please submit your KYC verification to access full features.";
+
+    if (kyc) {
+      const kycStatusLower = (kyc.status || "").toLowerCase();
+      if (kycStatusLower === "approved") {
+        status = "approved";
+        statusMessage = "Account verified and active.";
+      } else if (kycStatusLower === "rejected") {
+        status = "rejected";
+        statusMessage = "Your KYC verification was rejected. Please re-submit your documents.";
+      } else {
+        status = "pending";
+        statusMessage = "Your KYC verification is pending admin approval.";
+      }
+    }
+
+    return res.status(200).json({
+      message: "Login successful",
+      data: user,
+      kyc: kyc || null,
+      status,
+      statusMessage,
+      success: true
+    });
   } catch (error) {
     res.status(500).json({ message: error.message, success: false });
   }
@@ -256,7 +277,33 @@ exports.getUserById = async (req, res) => {
           return res.status(404).json({ message: 'User not found', success: false });
       }
 
-      return res.status(200).json({ data: user, success: true, message: 'User found' });
+      const kyc = await KYC.findOne({ userId: user._id });
+
+      let status = "not_submitted";
+      let statusMessage = "Please submit your KYC verification to access full features.";
+
+      if (kyc) {
+        const kycStatusLower = (kyc.status || "").toLowerCase();
+        if (kycStatusLower === "approved") {
+          status = "approved";
+          statusMessage = "Account verified and active.";
+        } else if (kycStatusLower === "rejected") {
+          status = "rejected";
+          statusMessage = "Your KYC verification was rejected. Please re-submit your documents.";
+        } else {
+          status = "pending";
+          statusMessage = "Your KYC verification is pending admin approval.";
+        }
+      }
+
+      return res.status(200).json({
+        data: user,
+        kyc: kyc || null,
+        status,
+        statusMessage,
+        success: true,
+        message: 'User found'
+      });
   } catch (error) {
       return res.status(500).json({ message: 'Server error', error: error.message, success: false });
   }
@@ -535,12 +582,13 @@ exports.getAdminUserById = async (req, res) => {
 exports.adminUpdateUser = async (req, res) => {
   try {
       const { userDocId } = req.params;
-      const {
+      let {
         userId,
         mpin,
         fullName,
         address,
         kycStatus,
+        status,
         aadhaarNumber,
         phone,
         bio,
@@ -552,47 +600,52 @@ exports.adminUpdateUser = async (req, res) => {
       const shopPhoto = req.files?.shopPhoto ? req.files.shopPhoto[0].path : null; 
 
       if (!userDocId) {
-          return res.status(400).json({ message: 'userDocId is required',success:false });
+          return res.status(400).json({ message: 'userDocId is required', success: false });
       }
       if (!mongoose.Types.ObjectId.isValid(userDocId)) {
           return res.status(400).json({ message: 'Invalid Id', success: false });
       }
+
       // Create an object with only the fields that are provided in the request
       let updateFields = {};
-      if (mpin){ 
+      if (mpin) { 
         const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits
-        if (!mpin || !mpinRegex.test(mpin)) {
-          return res.status(400).json({ message: 'mpin must be exactly 4 digits',success:false });
+        if (!mpinRegex.test(mpin)) {
+          return res.status(400).json({ message: 'mpin must be exactly 4 digits', success: false });
         }
         updateFields.mpin = mpin;
       }
-      if(userId){
-        userId = typeof userId === 'string' ? userId.trim() : '';
-        if (/\s/.test(userId)) {
+
+      if (userId) {
+        const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+        if (/\s/.test(cleanUserId)) {
           return res.status(400).json({ message: "userId cannot contain spaces", success: false });
         }
-        const existingUser = await User.findOne({ userId });
+        const existingUser = await User.findOne({ userId: cleanUserId });
 
         if (existingUser && existingUser._id.toString() !== userDocId) {
           return res.status(400).json({ message: 'UserId already exists', success: false });
         }
-        updateFields.userId = userId;
+        updateFields.userId = cleanUserId;
       } 
 
       if (fullName !== undefined) updateFields.fullName = fullName;
       if (address !== undefined) updateFields.address = address;
       if (bio !== undefined) updateFields.bio = bio;
-      if (image){
-        const existingUser = await User.findById(userDocId );
-        if( existingUser.image){
-          const publicId = existingUser.image?.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
-          await cloudinary.uploader.destroy(publicId, (error, result) => {
-            if (error) {
-              console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
-            } else {
-              console.log(`Image ${publicId} deleted from Cloudinary:`, result);
-            }
-          });
+
+      if (image) {
+        const existingUser = await User.findById(userDocId);
+        if (existingUser && existingUser.image) {
+          const publicId = existingUser.image?.split("/upload/")[1]?.split(".")[0]?.split("/").slice(1).join("/");
+          if (publicId) {
+            await cloudinary.uploader.destroy(publicId, (error, result) => {
+              if (error) {
+                console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+              } else {
+                console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+              }
+            });
+          }
         }
        
         updateFields.image = image;
@@ -600,14 +653,15 @@ exports.adminUpdateUser = async (req, res) => {
 
       if (phone) {
         const phoneRegex = /^[0-9]{10}$/;
-        if (!phoneRegex.test(phone)) {
-          return res.status(400).json({ message: 'Phone number must be exactly 10 digits.',success:false });
+        const cleanPhone = String(phone).trim().replace(/^\+91/, '').replace(/\D/g, '');
+        if (!phoneRegex.test(cleanPhone)) {
+          return res.status(400).json({ message: 'Phone number must be exactly 10 digits.', success: false });
         }
-        const existingUser = await User.findOne({ phone });
+        const existingUser = await User.findOne({ phone: cleanPhone });
         if (existingUser && existingUser._id.toString() !== userDocId) {
-          return res.status(400).json({ message: 'Phone number already exists',success:false });
+          return res.status(400).json({ message: 'Phone number already exists', success: false });
         }
-        updateFields.phone = phone;
+        updateFields.phone = cleanPhone;
       }
      
       // Update user details only if at least one field is provided
@@ -615,93 +669,104 @@ exports.adminUpdateUser = async (req, res) => {
       if (Object.keys(updateFields).length > 0) {
           updatedUser = await User.findByIdAndUpdate(userDocId, updateFields, { new: true });
           if (!updatedUser) {
-              return res.status(404).json({ message: 'User not found',success:false });
+              return res.status(404).json({ message: 'User not found', success: false });
           }
       }
 
-      // If kycStatus is provided, update KYC status
-      let updatedKYC = await KYC.findOne({userId:userDocId});
-      if (kycStatus) {
-          const validKYCStatus = ['pending', 'approved', 'rejected'].includes(kycStatus);
-          if (!validKYCStatus) {
-              return res.status(400).json({ message: 'Invalid KYC status',success:false });
+      // If kycStatus or status is provided, update KYC status
+      const incomingStatus = (kycStatus || status)?.toString()?.toLowerCase()?.trim();
+      let updatedKYC = await KYC.findOne({ userId: userDocId });
+
+      if (incomingStatus) {
+          const validKYCStatus = ['pending', 'approved', 'rejected'];
+          if (!validKYCStatus.includes(incomingStatus)) {
+              return res.status(400).json({ message: 'Invalid KYC status. Allowed: pending, approved, rejected', success: false });
           }
-          updatedKYC.status=kycStatus         
+          if (!updatedKYC) {
+              updatedKYC = new KYC({
+                  userId: userDocId,
+                  status: incomingStatus
+              });
+          } else {
+              updatedKYC.status = incomingStatus;
+          }
+
+          if (incomingStatus === 'approved') {
+              await User.findByIdAndUpdate(userDocId, { $set: { isKycSubmitted: true } });
+          }
       }
-      if(aadhaarNumber){
+
+      if (aadhaarNumber) {
+        const cleanAadhaar = String(aadhaarNumber).trim();
         const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
-        if (!aadhaarNumber || !AadhaarNumberRegex.test(aadhaarNumber)) {
-          return res.status(400).json({ message: "Aadhaar number must be exactly 12 digits",success:false });
+        if (!AadhaarNumberRegex.test(cleanAadhaar)) {
+          return res.status(400).json({ message: "Aadhaar number must be exactly 12 digits", success: false });
         }
-        const existingUser = await KYC.findOne({aadhaarNumber});
-        if(existingUser && existingUser.userId.toString() !== userDocId.toString()){
-          return res.status(400).json({ message: "Aadhaar number already exists",success:false });
+        const existingUser = await KYC.findOne({ aadhaarNumber: cleanAadhaar });
+        if (existingUser && existingUser.userId.toString() !== userDocId.toString()) {
+          return res.status(400).json({ message: "Aadhaar number already exists", success: false });
         }
-        updatedKYC.aadhaarNumber=aadhaarNumber
+        if (!updatedKYC) {
+          updatedKYC = new KYC({ userId: userDocId, aadhaarNumber: cleanAadhaar });
+        } else {
+          updatedKYC.aadhaarNumber = cleanAadhaar;
+        }
       }
 
-      if (aadhaarFront){
-        if( updatedKYC.aadhaarFront){
-          const publicId = updatedKYC.aadhaarFront?.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
-          await cloudinary.uploader.destroy(publicId, (error, result) => {
-            if (error) {
-              console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
-            } else {
-              console.log(`aadhaarFront ${publicId} deleted from Cloudinary:`, result);
-            }
-          });
+      if (aadhaarFront) {
+        if (updatedKYC && updatedKYC.aadhaarFront) {
+          const publicId = updatedKYC.aadhaarFront?.split("/upload/")[1]?.split(".")[0]?.split("/").slice(1).join("/");
+          if (publicId) {
+            await cloudinary.uploader.destroy(publicId, (error, result) => {
+              if (error) console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+            });
+          }
         }
-       
+        if (!updatedKYC) updatedKYC = new KYC({ userId: userDocId });
         updatedKYC.aadhaarFront = aadhaarFront;
       } 
 
-
-      if (aadhaarBack){
-        if( updatedKYC.aadhaarBack){
-          const publicId = updatedKYC.aadhaarBack?.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
-          await cloudinary.uploader.destroy(publicId, (error, result) => {
-            if (error) {
-              console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
-            } else {
-              console.log(`aadhaarBack ${publicId} deleted from Cloudinary:`, result);
-            }
-          });
+      if (aadhaarBack) {
+        if (updatedKYC && updatedKYC.aadhaarBack) {
+          const publicId = updatedKYC.aadhaarBack?.split("/upload/")[1]?.split(".")[0]?.split("/").slice(1).join("/");
+          if (publicId) {
+            await cloudinary.uploader.destroy(publicId, (error, result) => {
+              if (error) console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+            });
+          }
         }
-       console.log('aadhaarBack',aadhaarBack)
-       updatedKYC.aadhaarBack = aadhaarBack;
+        if (!updatedKYC) updatedKYC = new KYC({ userId: userDocId });
+        updatedKYC.aadhaarBack = aadhaarBack;
       } 
 
-      if (shopPhoto){
-        if( updatedKYC.shopPhoto){
-          const publicId = updatedKYC.shopPhoto?.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");
-          await cloudinary.uploader.destroy(publicId, (error, result) => {
-            if (error) {
-              console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
-            } else {
-              console.log(`shopPhoto ${publicId} deleted from Cloudinary:`, result);
-            }
-          });
+      if (shopPhoto) {
+        if (updatedKYC && updatedKYC.shopPhoto) {
+          const publicId = updatedKYC.shopPhoto?.split("/upload/")[1]?.split(".")[0]?.split("/").slice(1).join("/");
+          if (publicId) {
+            await cloudinary.uploader.destroy(publicId, (error, result) => {
+              if (error) console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
+            });
+          }
         }
-       
+        if (!updatedKYC) updatedKYC = new KYC({ userId: userDocId });
         updatedKYC.shopPhoto = shopPhoto;
       } 
 
-     if(updatedKYC){
-      await updatedKYC.save()
-     }
-   
+      if (updatedKYC) {
+        await updatedKYC.save();
+      }
 
-       const newUser= await User.findById(userDocId);
-      res.status(200).json({ 
+      const newUser = await User.findById(userDocId);
+      return res.status(200).json({ 
           message: 'User updated successfully', 
-          user: newUser ,
+          user: newUser,
           kycDetails: updatedKYC,
-          success:true
+          success: true
       });
 
   } catch (error) {
-    console.log(error)
-      res.status(500).json({ message: 'Server error', error:error.message,success:false });
+    console.log(error);
+    return res.status(500).json({ message: 'Server error', error: error.message, success: false });
   }
 };
 
