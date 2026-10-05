@@ -823,74 +823,107 @@ exports.deleteUser = async (req, res) => {
 
 exports.submitKYC = async (req, res) => {
   try {
-      const { location,userId,aadhaarNumber } = req.body;
+      const { location, userId, aadhaarNumber } = req.body;
+
+      const cleanUserId = typeof userId === 'string' ? userId.trim() : String(userId || '').trim();
+      const cleanAadhaar = typeof aadhaarNumber === 'string' ? aadhaarNumber.trim() : String(aadhaarNumber || '').trim();
+      const cleanLocation = typeof location === 'string' ? location.trim() : location;
 
       // Check if the user exists
-      if (!userId) {
-          return res.status(400).json({ message: 'userId is required',success:false });
+      if (!cleanUserId) {
+          return res.status(400).json({ message: 'userId is required', success: false });
       }
-      if (!aadhaarNumber) {
-          return res.status(400).json({ message: 'Aadhaar number is required',success:false });
+      if (!cleanAadhaar) {
+          return res.status(400).json({ message: 'Aadhaar number is required', success: false });
       }
-      if (!mongoose.Types.ObjectId.isValid(userId)) {
-          return res.status(400).json({ message: 'Invalid userId',success:false });
+
+      let user = null;
+      if (mongoose.Types.ObjectId.isValid(cleanUserId)) {
+          user = await User.findById(cleanUserId);
       }
-      const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
-      if (!aadhaarNumber || !AadhaarNumberRegex.test(aadhaarNumber)) {
-          return res.status(400).json({ message: 'Aadhaar number must be exactly 12 digits',success:false });
-      }
-      const user = await User.findById(userId);
       if (!user) {
-          return res.status(404).json({ message: 'User not found' ,success:false});
+          user = await User.findOne({ userId: cleanUserId });
       }
 
-      // Check if KYC already exists
-      const existingKYC = await KYC.findOne({userId});
+      if (!user) {
+          return res.status(404).json({ message: 'User not found', success: false });
+      }
+
+      const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
+      if (!AadhaarNumberRegex.test(cleanAadhaar)) {
+          return res.status(400).json({ message: 'Aadhaar number must be exactly 12 digits', success: false });
+      }
+
+      const exitsAdharNumber = await KYC.findOne({ aadhaarNumber: cleanAadhaar, userId: { $ne: user._id } });
+      if (exitsAdharNumber) {
+          return res.status(400).json({ message: 'Aadhaar number already exists', success: false });
+      }
+
+      const aadhaarFront = req.files?.aadhaarFront
+        ? (Array.isArray(req.files.aadhaarFront) ? req.files.aadhaarFront[0].path : req.files.aadhaarFront.path)
+        : null;
+      const aadhaarBack = req.files?.aadhaarBack
+        ? (Array.isArray(req.files.aadhaarBack) ? req.files.aadhaarBack[0].path : req.files.aadhaarBack.path)
+        : null;
+      const shopPhoto = req.files?.shopPhoto
+        ? (Array.isArray(req.files.shopPhoto) ? req.files.shopPhoto[0].path : req.files.shopPhoto.path)
+        : null;
+
+      let existingKYC = await KYC.findOne({ userId: user._id });
+
+      if (!existingKYC && (!aadhaarFront || !aadhaarBack || !shopPhoto)) {
+        return res.status(400).json({ message: 'Please upload all required documents (aadhaarFront, aadhaarBack, shopPhoto)', success: false });
+      }
+
       if (existingKYC) {
-          return res.status(400).json({ message: 'KYC already submitted for this user',success:false });
+        if (existingKYC.status === 'approved') {
+          return res.status(400).json({ message: 'KYC already approved for this user', success: false });
+        }
+        // Update existing KYC record
+        if (cleanLocation) existingKYC.location = cleanLocation;
+        existingKYC.aadhaarNumber = cleanAadhaar;
+        if (aadhaarFront) existingKYC.aadhaarFront = aadhaarFront;
+        if (aadhaarBack) existingKYC.aadhaarBack = aadhaarBack;
+        if (shopPhoto) existingKYC.shopPhoto = shopPhoto;
+        existingKYC.status = 'pending';
+        await existingKYC.save();
+
+        await User.findByIdAndUpdate(user._id, { $set: { isKycSubmitted: true } });
+
+        return res.status(200).json({
+          message: 'KYC submitted successfully',
+          kyc: existingKYC,
+          status: 'pending',
+          statusMessage: 'Your KYC verification is pending admin approval.',
+          success: true
+        });
       }
-
-      if(req.files.length < 3){
-        return res.status(400).json({ message: 'Please upload all required documents',success:false });
-      }
-
-      const exitsAdharNumber = await KYC.findOne({aadhaarNumber});
-      if(exitsAdharNumber){
-        return res.status(400).json({ message: 'Aadhaar number already exists',success:false });
-      }
-  
-
-      const aadhaarFront = req.files.aadhaarFront? req.files.aadhaarFront[0].path : null;
-      const aadhaarBack = req.files.aadhaarBack ? req.files.aadhaarBack[0].path : null;
-      const shopPhoto = req.files.shopPhoto ? req.files.shopPhoto[0].path : null;
-
-      if(!aadhaarFront || !aadhaarBack || !shopPhoto){
-        return res.status(400).json({ message: 'Please upload all required documents',success:false });
-      }
-
-      
-      
 
       // Create and save new KYC record
       const newKYC = new KYC({
-          userId,
+          userId: user._id,
           aadhaarFront,
           aadhaarBack,
-          location,
+          location: cleanLocation,
           shopPhoto,
-          aadhaarNumber
+          aadhaarNumber: cleanAadhaar,
+          status: 'pending'
       });
 
       await newKYC.save();
-      if(newKYC){
-        await User.findByIdAndUpdate(userId, { $set: { isKycSubmitted: true } });
-      }
-      res.status(201).json({ message: 'KYC submitted successfully', kyc: newKYC,success:true });
+      await User.findByIdAndUpdate(user._id, { $set: { isKycSubmitted: true } });
 
+      return res.status(201).json({
+        message: 'KYC submitted successfully',
+        kyc: newKYC,
+        status: 'pending',
+        statusMessage: 'Your KYC verification is pending admin approval.',
+        success: true
+      });
 
   } catch (error) {
     console.log(error);
-      res.status(500).json({ message: 'Server error', error:error.message ,success:false});
+    return res.status(500).json({ message: 'Server error', error: error.message, success: false });
   }
 };
 
