@@ -3624,14 +3624,38 @@ const getUserPayments = async (req, res) => {
       });
     }
 
-    // Sort by date and _id for stable ordering
-    const sortOrder = { date: 1, _id: 1 };
+    const getEffectiveTime = (p) => {
+      const d = new Date(p.date || p.createdAt);
+      const c = new Date(p.createdAt || p.date);
+      
+      const hasExplicitTime = d.getUTCHours() !== 0 || d.getUTCMinutes() !== 0 || d.getUTCSeconds() !== 0 || d.getUTCMilliseconds() !== 0;
+      
+      if (hasExplicitTime) {
+        return d.getTime();
+      }
+      
+      const year = d.getUTCFullYear();
+      const month = d.getUTCMonth();
+      const day = d.getUTCDate();
+      const hours = c.getUTCHours();
+      const minutes = c.getUTCMinutes();
+      const seconds = c.getUTCSeconds();
+      const ms = c.getUTCMilliseconds();
+      
+      return new Date(Date.UTC(year, month, day, hours, minutes, seconds, ms)).getTime();
+    };
 
     // First, get all payments for the user to calculate running balance correctly
     const allPayments = await Payment.find({
       phoneNumber: user.phone,
       taxType
-    }).sort(sortOrder);
+    }).lean();
+
+    allPayments.sort((a, b) => {
+      const diff = getEffectiveTime(a) - getEffectiveTime(b);
+      if (diff !== 0) return diff;
+      return a._id.toString().localeCompare(b._id.toString());
+    });
 
     // Calculate running balance for all payments
     let runningBalance = 0;
@@ -3643,7 +3667,7 @@ const getUserPayments = async (req, res) => {
         runningBalance -= payment.paymentAmount;
       }
       return {
-        ...payment.toObject(),
+        ...payment,
         calculatedBalance: runningBalance < 0 ? 0 : runningBalance
       };
     });
@@ -3699,7 +3723,7 @@ const getUserPayments = async (req, res) => {
         const result = {
           paymentId: payment._id,
           customerName: payment.customerName,
-          date: payment.date,
+          date: new Date(getEffectiveTime(payment)),
           remark: payment.remark || "",
           paymentAmount: payment.paymentAmount || 0,
           balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
@@ -3734,7 +3758,7 @@ const getUserPayments = async (req, res) => {
         const result = {
           paymentId: payment._id,
           customerName: payment.customerName,
-          date: payment.date,
+          date: new Date(getEffectiveTime(payment)),
           remark: payment.remark || "",
           paymentAmount: payment.paymentAmount || 0,
           balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
