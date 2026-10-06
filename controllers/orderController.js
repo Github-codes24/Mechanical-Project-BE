@@ -281,8 +281,8 @@ const createOrder = async (req, res) => {
 };
 const confirmOrder = async (req, res) => {
   try {
-    const {status} = req.body;
-    const {dummyOrderId}=req.params
+    const { status, withoutTax, deliveryCharge, paidAmount, orderRemark, paymentMode } = req.body;
+    const { dummyOrderId } = req.params;
 
     if (!dummyOrderId) {
       return res.status(400).json({
@@ -323,6 +323,16 @@ const confirmOrder = async (req, res) => {
     }
 
     const userExists = await User.findById(newdummyOrder.userId);
+    if (!userExists) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    // Previous pending amount added during dummyOrder creation
+    const dummyInitialPending = Number(newdummyOrder.pendingAmount || 0);
+    const dummyInitialTaxType = newdummyOrder.taxType || "withTax";
 
     if (normalizedStatus === "approved") {
       if (newdummyOrder.status === "approved" || newdummyOrder.status === "Approved") {
@@ -331,6 +341,9 @@ const confirmOrder = async (req, res) => {
           success: false,
         });
       }
+
+      const isWithoutTax = Boolean(withoutTax);
+      const targetTaxType = isWithoutTax ? "withoutTax" : "withTax";
 
       const customerName = newdummyOrder.deliveryDetails?.name || userExists?.fullName || userExists?.userId || "Customer";
       let rawPhone = newdummyOrder.deliveryDetails?.phone || userExists?.phone || "";
@@ -348,24 +361,90 @@ const confirmOrder = async (req, res) => {
         email: customerEmail,
       };
 
+      // Recalculate products based on withoutTax selection
+      let calculatedTotalProductsAmount = 0;
+      const updatedProducts = [];
+
+      for (const item of (newdummyOrder.products || [])) {
+        const qty = Number(item.quantity) || 1;
+        let unitAmount = 0;
+        if (isWithoutTax) {
+          unitAmount = item.totalAmountWithOutTax !== undefined && item.totalAmountWithOutTax !== null
+            ? Number(item.totalAmountWithOutTax)
+            : Number(item.amount || 0);
+        } else {
+          unitAmount = item.totalAmountWithTax !== undefined && item.totalAmountWithTax !== null
+            ? Number(item.totalAmountWithTax)
+            : Number(item.amount || 0);
+        }
+
+        const productTotal = Number((unitAmount * qty).toFixed(2));
+        calculatedTotalProductsAmount += productTotal;
+
+        updatedProducts.push({
+          productId: item.productId,
+          quantity: qty,
+          name: item.name,
+          amount: unitAmount,
+          productsTotalAmount: productTotal,
+          tax: item.tax || 0,
+          model: item.model || null,
+          category: item.category || null,
+          description: item.description || "",
+          image: Array.isArray(item.image) ? item.image : (item.image ? [item.image] : []),
+          discount: item.discount || 0,
+          totalAmountWithTax: item.totalAmountWithTax !== undefined ? item.totalAmountWithTax : unitAmount,
+          totalAmountWithOutTax: item.totalAmountWithOutTax !== undefined ? item.totalAmountWithOutTax : unitAmount,
+          deliveryCharge: item.deliveryCharge || 0,
+          points: item.points || 0,
+          withoutTax: isWithoutTax,
+          remark: item.remark || "",
+        });
+      }
+
+      const finalDeliveryCharge = deliveryCharge !== undefined && deliveryCharge !== null
+        ? Number(Number(deliveryCharge).toFixed(2))
+        : Number((newdummyOrder.deliveryCharge || 0).toFixed(2));
+
+      const finalTotalProductsAmount = Number(calculatedTotalProductsAmount.toFixed(2));
+      const finalTotalAmount = Number((finalTotalProductsAmount + finalDeliveryCharge).toFixed(2));
+
+      const finalPaidAmount = paidAmount !== undefined && paidAmount !== null
+        ? Number(Number(paidAmount).toFixed(2))
+        : Number((newdummyOrder.paidAmount || 0).toFixed(2));
+
+      if (finalPaidAmount > finalTotalAmount) {
+        return res.status(400).json({
+          message: "Paid amount cannot be greater than total amount",
+          success: false,
+        });
+      }
+
+      const finalPendingAmount = Number(Math.max(0, finalTotalAmount - finalPaidAmount).toFixed(2));
+      const finalOrderRemark = orderRemark !== undefined ? orderRemark : (newdummyOrder.orderRemark || newdummyOrder.note || "");
+      const finalPaymentMode = paymentMode || newdummyOrder.paymentMode || (finalPaidAmount > 0 ? "Cash" : undefined);
+
       const orderId = await generateOrderId();
       const invoiceNo = await generateInvoiceNo();
+
       const newOrder = new Order({
         userId: newdummyOrder.userId,
         orderId,
         date: newdummyOrder.date || new Date(),
-        products: newdummyOrder.products,
+        products: updatedProducts,
         deliveryDetails: finalDeliveryDetails,
-        totalProductsAmount: newdummyOrder.totalProductsAmount || 0,
-        deliveryCharge: newdummyOrder.deliveryCharge || 0,
-        totalAmount: newdummyOrder.totalAmount || 0,
-        paidAmount: newdummyOrder.paidAmount || 0,
-        pendingAmount: newdummyOrder.pendingAmount || 0,
+        totalProductsAmount: finalTotalProductsAmount,
+        deliveryCharge: finalDeliveryCharge,
+        totalAmount: finalTotalAmount,
+        paidAmount: finalPaidAmount,
+        pendingAmount: finalPendingAmount,
         status: "Approved",
         orderCreatedBy: newdummyOrder.orderCreatedBy || "user",
         invoiceNo,
-        payments: Array.isArray(newdummyOrder.payments) ? newdummyOrder.payments : [],
+        payments: finalPaidAmount > 0 ? [{ amount: finalPaidAmount, date: new Date() }] : (Array.isArray(newdummyOrder.payments) ? newdummyOrder.payments : []),
         note: newdummyOrder.note,
+        orderRemark: finalOrderRemark,
+        taxType: targetTaxType,
       });
 
       // Save the new order to the database
@@ -376,145 +455,135 @@ const confirmOrder = async (req, res) => {
         customerName: customerName,
         phoneNumber: customerPhone,
         address: customerAddress,
-        paymentAmount: savedOrder.paidAmount || 0,
+        paymentAmount: finalPaidAmount,
         orderId: savedOrder.orderId,
-        ordersPendingAmount: savedOrder.totalAmount || 0,
-        taxType: newdummyOrder.taxType || newdummyOrder.taxTypeForPayment || "withTax",
-        remark: savedOrder.orderRemark || "",
+        ordersPendingAmount: finalTotalAmount,
+        taxType: targetTaxType,
+        remark: finalOrderRemark,
         date: savedOrder.date ? new Date(savedOrder.date) : new Date(),
-        ...(newdummyOrder.paymentMode && { paymentMode: newdummyOrder.paymentMode }),
+        ...(finalPaymentMode && { paymentMode: finalPaymentMode }),
       });
       await payment.save();
 
+      // Update DummyOrder
       newdummyOrder.status = "approved";
+      newdummyOrder.products = updatedProducts;
+      newdummyOrder.totalProductsAmount = finalTotalProductsAmount;
+      newdummyOrder.deliveryCharge = finalDeliveryCharge;
+      newdummyOrder.totalAmount = finalTotalAmount;
+      newdummyOrder.paidAmount = finalPaidAmount;
+      newdummyOrder.pendingAmount = finalPendingAmount;
+      newdummyOrder.taxType = targetTaxType;
+      newdummyOrder.orderRemark = finalOrderRemark;
+      if (finalPaymentMode) newdummyOrder.paymentMode = finalPaymentMode;
       await newdummyOrder.save();
-    const orderData = await Order.findById(savedOrder._id).populate(
-      "products.productId"
-    );
 
-    const products = [];
-    orderData.products.forEach((product) => {
-      products.push({
-        productId: product.productId._id,
-        name: product.productId.name,
-        price: product.productId.price,
-        quantity: product.quantity,
-      });
-    });
+      // Adjust customer's balance:
+      // 1. Revert initial dummy pending amount from user's balance
+      if (dummyInitialTaxType === "withTax") {
+        userExists.totalWithTaxOrdersPendingAmount = Math.max(0, Number(((userExists.totalWithTaxOrdersPendingAmount || 0) - dummyInitialPending).toFixed(2)));
+      } else if (dummyInitialTaxType === "withoutTax") {
+        userExists.totalWithoutTaxOrdersPendingAmount = Math.max(0, Number(((userExists.totalWithoutTaxOrdersPendingAmount || 0) - dummyInitialPending).toFixed(2)));
+      }
 
-    const totalQuantity = orderData.products.reduce(
-      (sum, product) => sum + product.quantity,
-      0
-    );
+      // 2. Add new final approved pending amount
+      if (targetTaxType === "withTax") {
+        userExists.totalWithTaxOrdersPendingAmount = Number(((userExists.totalWithTaxOrdersPendingAmount || 0) + finalPendingAmount).toFixed(2));
+      } else if (targetTaxType === "withoutTax") {
+        userExists.totalWithoutTaxOrdersPendingAmount = Number(((userExists.totalWithoutTaxOrdersPendingAmount || 0) + finalPendingAmount).toFixed(2));
+      }
+      await userExists.save();
 
-    const notification = new adminNotification({
-      orderId: orderData._id,
-      products,
-      totalPrice: orderData.totalAmount,
-      totalQuantity,
-    });
-    // await Cart.findOneAndDelete({ userId: orderData.userId });
-    await notification.save()
-
-    createNotificationForAdmin(notification);
-
-
-     // If payment was made, fetch and format payment history
-    
-    let paymentHistory = null;
-    if (newdummyOrder.paidAmount > 0) {
-      const payments = await Payment.find({
-        phoneNumber: savedOrder?.deliveryDetails?.phone, taxType: "withTax" // Always withTax for user orders
-      })
-        .sort({ date: -1 })
-        .limit(10);
-  
-      paymentHistory = payments.map(payment => {
-        let balanceAfterPayment = 0;
-        // Always withTax for user orders
-        balanceAfterPayment = userExists.totalWithTaxOrdersPendingAmount;
-        const paymentIndex = payments.findIndex(p => p._id.toString() === payment._id.toString());
-        for (let i = 0; i < paymentIndex; i++) {
-          balanceAfterPayment += payments[i].paymentAmount;
+      // Socket notification
+      try {
+        const orderData = await Order.findById(savedOrder._id).populate("products.productId");
+        if (orderData) {
+          const products = [];
+          (orderData.products || []).forEach((product) => {
+            products.push({
+              productId: product.productId?._id || product.productId,
+              name: product.productId?.name || product.name,
+              price: product.productId?.price || product.amount,
+              quantity: product.quantity,
+            });
+          });
+          const totalQuantity = (orderData.products || []).reduce((sum, p) => sum + (p.quantity || 0), 0);
+          const notification = new adminNotification({
+            orderId: orderData._id,
+            products,
+            totalPrice: orderData.totalAmount,
+            totalQuantity,
+          });
+          await notification.save();
+          createNotificationForAdmin(notification);
         }
+      } catch (notifErr) {
+        console.error("Error creating notification:", notifErr);
+      }
 
-        return {
-          date: payment.date,
-          paymentAmount: payment.paymentAmount,
-          paymentMode: payment.paymentMode,
-          balanceAfterPayment: balanceAfterPayment,
-          newOrderPendingAmount: balanceAfterPayment
-        };
+      // Fetch payment history
+      let paymentHistory = null;
+      if (finalPaidAmount > 0) {
+        const payments = await Payment.find({
+          phoneNumber: customerPhone,
+          taxType: targetTaxType,
+        })
+          .sort({ date: -1 })
+          .limit(10);
+
+        paymentHistory = payments.map((p) => {
+          let balanceAfterPayment = targetTaxType === "withTax"
+            ? userExists.totalWithTaxOrdersPendingAmount
+            : userExists.totalWithoutTaxOrdersPendingAmount;
+          const paymentIndex = payments.findIndex((item) => item._id.toString() === p._id.toString());
+          for (let i = 0; i < paymentIndex; i++) {
+            balanceAfterPayment += payments[i].paymentAmount;
+          }
+          return {
+            date: p.date,
+            paymentAmount: p.paymentAmount,
+            paymentMode: p.paymentMode,
+            balanceAfterPayment,
+            newOrderPendingAmount: balanceAfterPayment,
+          };
+        });
+      }
+
+      const resultTotalPendingAmount = targetTaxType === "withTax"
+        ? userExists.totalWithTaxOrdersPendingAmount
+        : userExists.totalWithoutTaxOrdersPendingAmount;
+
+      return res.status(201).json({
+        message: "Order approved successfully",
+        order: savedOrder,
+        paymentHistory: paymentHistory ? {
+          userName: userExists.fullName,
+          payments: paymentHistory,
+          totalPendingAmount: resultTotalPendingAmount,
+        } : null,
+        success: true,
+      });
+    } else if (normalizedStatus === "rejected") {
+      newdummyOrder.status = "rejected";
+      await newdummyOrder.save();
+
+      // Revert initial dummy pending amount since order is rejected
+      if (dummyInitialTaxType === "withTax") {
+        userExists.totalWithTaxOrdersPendingAmount = Math.max(0, Number(((userExists.totalWithTaxOrdersPendingAmount || 0) - dummyInitialPending).toFixed(2)));
+      } else if (dummyInitialTaxType === "withoutTax") {
+        userExists.totalWithoutTaxOrdersPendingAmount = Math.max(0, Number(((userExists.totalWithoutTaxOrdersPendingAmount || 0) - dummyInitialPending).toFixed(2)));
+      }
+      await userExists.save();
+
+      return res.status(200).json({
+        message: "Order rejected successfully",
+        order: newdummyOrder,
+        success: true,
       });
     }
-
-    let resultTotalPendingAmount = 0;
-    // Always withTax for user orders
-    resultTotalPendingAmount = userExists.totalWithTaxOrdersPendingAmount;
-
-
-    res.status(201).json({
-      message: "Order approved successfully",
-      order: savedOrder,
-      paymentHistory: paymentHistory ? {
-        userName: userExists.fullName,
-        payments: paymentHistory,
-        totalPendingAmount: resultTotalPendingAmount,
-      } : null,
-      success: true,
-    });
-    }
-    else if (normalizedStatus === 'rejected'){
-       newdummyOrder.status='rejected'
-       await newdummyOrder.save()
-
-        // If payment was made, fetch and format payment history
-    let paymentHistory = null;
-    if (newdummyOrder.paidAmount > 0) {
-      const payments = await Payment.find({
-        phoneNumber: userExists.phone, taxType: "withTax" // Always withTax for user orders
-      })
-        .sort({ date: -1 })
-        .limit(10);
-
-      paymentHistory = payments.map(payment => {
-        let balanceAfterPayment = 0;
-        // Always withTax for user orders
-        balanceAfterPayment = userExists.totalWithTaxOrdersPendingAmount;
-        const paymentIndex = payments.findIndex(p => p._id.toString() === payment._id.toString());
-        for (let i = 0; i < paymentIndex; i++) {
-          balanceAfterPayment += payments[i].paymentAmount;
-        }
-
-        return {
-          date: payment.date,
-          paymentAmount: payment.paymentAmount,
-          paymentMode: payment.paymentMode,
-          balanceAfterPayment: balanceAfterPayment,
-          newOrderPendingAmount: balanceAfterPayment
-        };
-      });
-    }
-
-    let resultTotalPendingAmount = 0;
-    // Always withTax for user orders
-    resultTotalPendingAmount = userExists.totalWithTaxOrdersPendingAmount;
-
-
-       res.status(200).json({
-      message: "Order rejected successfully",
-      order: newdummyOrder,
-      paymentHistory: paymentHistory ? {
-        userName: userExists.fullName,
-        payments: paymentHistory,
-        totalPendingAmount: resultTotalPendingAmount,
-      } : null,
-      success: true,
-    });
-    }
-   
   } catch (error) {
-    res.status(500).json({
+    console.error("Error in confirmOrder:", error);
+    return res.status(500).json({
       message: "Internal server error",
       error: error.message,
       success: false,
@@ -1736,17 +1805,16 @@ const getDummyOrderById = async (req, res) => {
     }
 
     let totalOrdersPendingAmount = 0;
-
-    if (order.products[0].withoutTax === true) {
+    const isWithoutTax = order.products?.[0]?.withoutTax === true || order.taxType === "withoutTax";
+    if (isWithoutTax) {
       totalOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
-    }
-    else if (order.products[0].withoutTax === false) {
+    } else {
       totalOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount || 0;
     }
 
     if (!order.deliveryDetails || !order.deliveryDetails.name) {
       order.deliveryDetails = {
-        ...(order.deliveryDetails ? order.deliveryDetails.toObject?.() || order.deliveryDetails : {}),
+        ...(order.deliveryDetails ? (order.deliveryDetails.toObject ? order.deliveryDetails.toObject() : order.deliveryDetails) : {}),
         name: user.fullName || user.userId || "Customer",
         phone: order.deliveryDetails?.phone || user.phone || "",
         email: order.deliveryDetails?.email || user.email || "",
@@ -1758,6 +1826,8 @@ const getDummyOrderById = async (req, res) => {
       success: true,
       order,
       totalOrdersPendingAmount,
+      totalWithTaxOrdersPendingAmount: user.totalWithTaxOrdersPendingAmount || 0,
+      totalWithoutTaxOrdersPendingAmount: user.totalWithoutTaxOrdersPendingAmount || 0,
     });
   } catch (error) {
     res.status(500).json({
