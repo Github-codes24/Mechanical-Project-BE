@@ -82,7 +82,17 @@ exports.loginUser = async (req, res) => {
       return res.status(400).json({ message: "mpin must be exactly 4 digits", success: false });
     }
  
-    const user = await User.findOne({ userId, mpin });
+    const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+    const cleanMpin = typeof mpin === 'string' ? mpin.trim() : '';
+    const escapedUserId = cleanUserId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    const user = await User.findOne({
+      $or: [
+        { userId: cleanUserId, mpin: cleanMpin },
+        { userId: { $regex: new RegExp(`^\\s*${escapedUserId}\\s*$`, 'i') }, mpin: cleanMpin },
+        { phone: cleanUserId, mpin: cleanMpin }
+      ]
+    });
     if (!user) {
       return res.status(401).json({ message: "Invalid credentials", success: false });
     }
