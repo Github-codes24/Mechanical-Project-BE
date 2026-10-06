@@ -1557,8 +1557,9 @@ const getAllDummyOrders = async (req, res) => {
       },
     });
 
-    // Sort newest orders first so fresh orders appear on page 1
-    query.push({ $sort: { date: -1, createdAt: -1, _id: -1 } });
+    // Sort orders ascending (default asc / reverse)
+    const sortDirection = req.query.sort === "desc" ? -1 : 1;
+    query.push({ $sort: { date: sortDirection, createdAt: sortDirection, _id: sortDirection } });
     query.push({ $skip: skip });
     query.push({ $limit: limit });
 
