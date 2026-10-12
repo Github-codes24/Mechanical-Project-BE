@@ -9,12 +9,14 @@ const { adminBannerRouter, userBannerRouter } = require('./routes/common/banner.
 const { adminPrivacyPolicyRouter, userPrivacyPolicyRouter } = require('./routes/common/privacyAndPolicy.route');
 const { userTermsAndConditionsRouter, adminTermsAndConditionsRouter } = require('./routes/common/termsAndConditions.route');
 const { userReferAndEarnPolicyRouter, adminReferAndEarnPolicyRouter } = require('./routes/common/referAndEarnPolicy.route');
+const { adminOrderRouter, userOrderRouter } = require('./routes/common/order.route');
 
 // Customer Routes
 const productReviewRouter = require('./routes/customer/productReview.route');
 const { userRouter, adminUserRouter } = require('./routes/customer/customer.route');
 const cartRouter = require('./routes/customer/cart.route');
 const { adminRedeemedRouter, referralRouter } = require('./routes/customer/referral.route');
+const paymentRouter = require('./routes/customer/payment.route');
 
 // Admin Routes
 const adminRouter = require('./routes/admin/admin.route');
@@ -23,11 +25,9 @@ const { adminNotificationsRouter } = require('./routes/admin/adminNotification.r
 const supplierRouter = require('./routes/admin/supplier.route');
 const customerCategoryRouter = require('./routes/admin/customerCategory.route');
 const supplierCategoryRouter = require('./routes/admin/supplierCategory.route');
+const supplierOrderRouter = require('./routes/admin/supplierOrder.route');
 
-// Sales Routes
-const paymentRouter = require('./routes/sales/payment.route');
-const { adminOrderRouter, userOrderRouter } = require('./routes/sales/order.route');
-const supplierOrderRouter = require('./routes/sales/supplierOrder.route');
+// Sales Routes (reserved for future sales panel/app)
 
 const http = require("http");
 const { socketHandler } = require('./utils/socketHandler');

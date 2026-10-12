@@ -22,7 +22,7 @@ const {
     getAllSuppliersFromPayments,
     getSupplierPayments,
     getAllSuppliersPayments
-} = require('../../controllers/sales/supplierOrder.controller');
+} = require('../../controllers/admin/supplierOrder.controller');
 const supplierOrderRouter = express.Router();
 
 //summary routes

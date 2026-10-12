@@ -88,7 +88,7 @@ describe('Routes Integration Tests', () => {
     });
   });
 
-  describe('Sales Routes Integration', () => {
+  describe('Orders & Supplier Order Routes Integration', () => {
     it('POST /api/user/orders/createOrder should reach orders route (400 on empty body, NOT 404)', async () => {
       const res = await fetch(`${baseUrl}/api/user/orders/createOrder`, {
         method: 'POST',

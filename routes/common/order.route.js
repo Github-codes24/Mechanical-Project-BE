@@ -6,7 +6,7 @@ const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrde
    getAllOrdersOverview, getAllUsersFromPayments, getUserPayments, getAllUsersPayments, 
    getAllDummyOrders,
    deleteDummyOrder,
-   getDummyOrderById} = require("../../controllers/sales/order.controller");
+   getDummyOrderById} = require("../../controllers/common/order.controller");
 const userOrderRouter = express.Router();
 const adminOrderRouter = express.Router();
  

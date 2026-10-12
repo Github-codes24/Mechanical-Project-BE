@@ -1,11 +1,11 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert');
 
-const orderController = require('../../controllers/sales/order.controller');
-const paymentController = require('../../controllers/sales/payment.controller');
-const supplierOrderController = require('../../controllers/sales/supplierOrder.controller');
+const orderController = require('../../controllers/common/order.controller');
+const paymentController = require('../../controllers/customer/payment.controller');
+const supplierOrderController = require('../../controllers/admin/supplierOrder.controller');
 
-describe('Sales Controllers - Unit Tests', () => {
+describe('Order, Payment & SupplierOrder Controllers - Unit Tests', () => {
   describe('order.controller exports and validation', () => {
     it('should export order and payment functions', () => {
       assert.strictEqual(typeof orderController.createOrder, 'function');
