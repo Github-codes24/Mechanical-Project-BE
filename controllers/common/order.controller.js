@@ -421,7 +421,8 @@ const confirmOrder = async (req, res) => {
       }
 
       const finalPendingAmount = Number(Math.max(0, finalTotalAmount - finalPaidAmount).toFixed(2));
-      const finalOrderRemark = orderRemark !== undefined ? orderRemark : (newdummyOrder.orderRemark || newdummyOrder.note || "");
+      const fallbackNote = (newdummyOrder.note && newdummyOrder.note !== "exact delivery charge will decide by admin") ? newdummyOrder.note : "";
+      const finalOrderRemark = orderRemark !== undefined ? String(orderRemark).trim() : (newdummyOrder.orderRemark || fallbackNote || "");
       const finalPaymentMode = paymentMode || newdummyOrder.paymentMode || (finalPaidAmount > 0 ? "Cash" : undefined);
 
       const orderId = await generateOrderId();
