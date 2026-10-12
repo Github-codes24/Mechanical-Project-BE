@@ -1812,6 +1812,15 @@ const getDummyOrderById = async (req, res) => {
       totalOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount || 0;
     }
 
+    const orderPending = Number(order.pendingAmount || 0);
+    const oldOutstanding = Math.max(0, Number((totalOrdersPendingAmount - orderPending).toFixed(2)));
+    const oldWithTaxPending = isWithoutTax
+      ? (user.totalWithTaxOrdersPendingAmount || 0)
+      : Math.max(0, Number(((user.totalWithTaxOrdersPendingAmount || 0) - orderPending).toFixed(2)));
+    const oldWithoutTaxPending = isWithoutTax
+      ? Math.max(0, Number(((user.totalWithoutTaxOrdersPendingAmount || 0) - orderPending).toFixed(2)))
+      : (user.totalWithoutTaxOrdersPendingAmount || 0);
+
     if (!order.deliveryDetails || !order.deliveryDetails.name) {
       order.deliveryDetails = {
         ...(order.deliveryDetails ? (order.deliveryDetails.toObject ? order.deliveryDetails.toObject() : order.deliveryDetails) : {}),
@@ -1828,6 +1837,9 @@ const getDummyOrderById = async (req, res) => {
       totalOrdersPendingAmount,
       totalWithTaxOrdersPendingAmount: user.totalWithTaxOrdersPendingAmount || 0,
       totalWithoutTaxOrdersPendingAmount: user.totalWithoutTaxOrdersPendingAmount || 0,
+      oldOutstanding,
+      oldWithTaxPending,
+      oldWithoutTaxPending,
     });
   } catch (error) {
     res.status(500).json({
