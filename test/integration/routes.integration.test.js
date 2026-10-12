@@ -1,0 +1,174 @@
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert');
+const http = require('node:http');
+
+process.env.NODE_ENV = 'test';
+const { app } = require('../../index');
+
+const mongoose = require('mongoose');
+
+describe('Routes Integration Tests', () => {
+  let server;
+  let baseUrl;
+
+  before(async () => {
+    await new Promise((resolve) => {
+      server = http.createServer(app);
+      server.listen(0, () => {
+        const port = server.address().port;
+        baseUrl = `http://127.0.0.1:${port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+    await mongoose.disconnect();
+  });
+
+  describe('Root and Not-Found Handling', () => {
+    it('GET / should return 200 and Welcome message', async () => {
+      const res = await fetch(`${baseUrl}/`);
+      assert.strictEqual(res.status, 200);
+      const text = await res.text();
+      assert.ok(text.includes('Welcome to Mechanical-App Project'));
+    });
+
+    it('GET /api/unknown-route should return 404 Route Not Found', async () => {
+      const res = await fetch(`${baseUrl}/api/unknown-route`);
+      assert.strictEqual(res.status, 404);
+    });
+  });
+
+  describe('Customer Routes Integration', () => {
+    it('POST /api/user/register should reach customer route (400 on empty body, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/user/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.strictEqual(data.message, 'userId and mpin are required');
+    });
+
+    it('POST /api/user/login should reach customer route (400 on empty body, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/user/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      assert.strictEqual(res.status, 400);
+    });
+
+    it('POST /api/user/cart/addProduct should reach cart route (400 on empty body, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/user/cart/addProduct`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+
+    it('POST /api/user/productReview/addReview should reach review route (400 on empty body, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/user/productReview/addReview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+  });
+
+  describe('Sales Routes Integration', () => {
+    it('POST /api/user/orders/createOrder should reach orders route (400 on empty body, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/user/orders/createOrder`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.strictEqual(data.message, 'userId is required');
+    });
+
+    it('POST /api/admin/supplierOrder/create should reach supplier order route (400 on empty body, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/supplierOrder/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+  });
+
+  describe('Admin Routes Integration', () => {
+    it('POST /api/admin/login should reach admin route (400 on empty body, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+
+    it('POST /api/admin/customerCategory/addCustomerCategory should reach category route (400 on empty body, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/customerCategory/addCustomerCategory`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+
+    it('POST /api/admin/supplier/createSupplier should reach supplier route (400 on empty body, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/supplier/createSupplier`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+  });
+
+  describe('Common Routes Integration', () => {
+    it('POST /api/admin/banner/addBanner should reach banner route (400 on empty body, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/banner/addBanner`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+
+    it('POST /api/admin/notification/send should reach notification route (400 on empty body, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/notification/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+  });
+});

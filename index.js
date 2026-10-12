@@ -1,31 +1,36 @@
 const express = require('express');
 const cors = require('cors');
 const mongoDbConnection = require('./config/mongodbConnection');
-const { userProductRouter, adminProductRouter } = require('./routers/productRouter');
-const productReviewRouter = require('./routers/productReviewRouter');
-const { userRouter, adminUserRouter } = require('./routers/userRouter');
-const adminRouter = require('./routers/adminRouter');
-const { userAboutUsRouter, adminAboutUsRouter } = require('./routers/aboutUsRouter');
+// Common Routes
+const { userProductRouter, adminProductRouter } = require('./routes/common/product.route');
+const { userAboutUsRouter, adminAboutUsRouter } = require('./routes/common/aboutUs.route');
+const { userNotificationRouter, adminNotificationRouter } = require('./routes/common/notification.route');
+const { adminBannerRouter, userBannerRouter } = require('./routes/common/banner.route');
+const { adminPrivacyPolicyRouter, userPrivacyPolicyRouter } = require('./routes/common/privacyAndPolicy.route');
+const { userTermsAndConditionsRouter, adminTermsAndConditionsRouter } = require('./routes/common/termsAndConditions.route');
+const { userReferAndEarnPolicyRouter, adminReferAndEarnPolicyRouter } = require('./routes/common/referAndEarnPolicy.route');
+
+// Customer Routes
+const productReviewRouter = require('./routes/customer/productReview.route');
+const { userRouter, adminUserRouter } = require('./routes/customer/customer.route');
+const cartRouter = require('./routes/customer/cart.route');
+const { adminRedeemedRouter, referralRouter } = require('./routes/customer/referral.route');
+
+// Admin Routes
+const adminRouter = require('./routes/admin/admin.route');
+const refferalPointsRouter = require('./routes/admin/referralPoints.route');
+const { adminNotificationsRouter } = require('./routes/admin/adminNotification.route');
+const supplierRouter = require('./routes/admin/supplier.route');
+const customerCategoryRouter = require('./routes/admin/customerCategory.route');
+const supplierCategoryRouter = require('./routes/admin/supplierCategory.route');
+
+// Sales Routes
+const paymentRouter = require('./routes/sales/payment.route');
+const { adminOrderRouter, userOrderRouter } = require('./routes/sales/order.route');
+const supplierOrderRouter = require('./routes/sales/supplierOrder.route');
+
 const http = require("http");
 const { socketHandler } = require('./utils/socketHandler');
-const { userNotificationRouter, adminNotificationRouter } = require('./routers/notificationRouter');
-const { adminBannerRouter, userBannerRouter } = require('./routers/bannerRouter');
-const { adminPrivacyPolicyRouter, userPrivacyPolicyRouter ,} = require('./routers/privacyAndPolicyRouter');
-const cartRouter = require('./routers/cartRouter');
-const { userTermsAndConditionsRouter, adminTermsAndConditionsRouter } = require('./routers/termsAndConditionsRouter');
-const { userReferAndEarnPolicyRouter, adminReferAndEarnPolicyRouter } = require('./routers/referAndEarnPolicyRouter');
- 
-const { adminRedeemedRouter, referralRouter } = require('./routers/referralRouter');
-const paymentRouter = require('./routers/paymentRouter');
-const { adminOrderRouter, userOrderRouter } = require('./routers/orderRouter');
-const refferalPointsRouter = require('./routers/refferalRouter');
-const { adminNotificationsRouter } = require('./routers/adminNotfnRouter');
-const supplierRouter = require('./routers/supplierRouter');
-
-const customerCategoryRouter = require('./routers/customerCategoryRouter');
-const supplierCategoryRouter = require('./routers/supplierCategoryRouter');
-
-const supplierOrderRouter = require('./routers/supplierOrderRouter');
  
 require('dotenv').config();
 // require("./utils/cleanup")
@@ -93,6 +98,11 @@ app.use('/api/admin/supplierOrder',supplierOrderRouter);
 
 
 
-server.listen(process.env.PORT || 8000, ()=>{
-    console.log(`server started at port ${process.env.PORT?process.env.PORT:'8000'}`);
-})
+if (process.env.NODE_ENV !== 'test') {
+  server.listen(process.env.PORT || 8000, () => {
+    console.log(`server started at port ${process.env.PORT ? process.env.PORT : '8000'}`);
+  });
+}
+
+module.exports = { app, server };
+

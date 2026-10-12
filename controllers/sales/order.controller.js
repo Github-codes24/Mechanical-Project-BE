@@ -1,0 +1,4110 @@
+const Product = require("../../models/productModel");
+const Order = require("../../models/orderModel");
+const Payment = require("../../models/paymentModel");
+
+const { default: mongoose } = require("mongoose");
+const User = require("../../models/userModel");
+const DummyOrder = require("../../models/dummyOrder");
+const adminNotification = require("../../models/adminNotificationModel");
+const { createNotificationForAdmin } = require("../../utils/socketHandler");
+const getDateByName = require("../../utils/getDateByName");
+const generateInvoiceNo = require("../../utils/generateInvoic");
+const generateOrderId = require("../../utils/generateOrderId");
+const Cart = require("../../models/cartModel");
+const ReferralPoints = require("../../models/refferalpointsModel");
+const Referral = require("../../models/referralModel");
+
+
+
+const createOrder = async (req, res) => {
+  try {
+    const { userId, date, products, deliveryDetails, paidAmount = 0, deliveryCharge = 0, totalAmount, totalPrice, orderRemark, address } = req.body;
+
+    // Validate required fields
+    if (!userId) {
+      return res.status(400).json({
+        message: "userId is required",
+        success: false,
+      });
+    }
+
+    if (!products || !Array.isArray(products) || products.length === 0) {
+      return res.status(400).json({
+        message: "products is required and should be a non-empty array",
+        success: false,
+      });
+    }
+
+    if (paidAmount < 0) {
+      return res.status(400).json({
+        message: "paidAmount should be a non-negative number",
+        success: false,
+      });
+    }
+
+    // Validate MongoDB ObjectId for userId
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        message: "Invalid userId",
+        success: false,
+      });
+    }
+
+    // Check if the user exists
+    const userExists = await User.findById(userId);
+    if (!userExists) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    // Blocked user cannot place orders
+    if (userExists.isBlock) {
+      return res.status(400).json({
+        message: "User is blocked",
+        success: false,
+      });
+    }
+
+    // Validate delivery details email if provided
+    if (deliveryDetails && deliveryDetails.email) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(deliveryDetails.email)) {
+        return res.status(400).json({
+          message: "Invalid email format in deliveryDetails",
+          success: false,
+        });
+      }
+    }
+
+    // Fetch delivery details from user or req.body if not provided in deliveryDetails object
+    const finalDeliveryDetails = {
+      name: deliveryDetails?.name || req.body.name || req.body.fullName || userExists.fullName || userExists.userId || "Customer",
+      phone: deliveryDetails?.phone || req.body.phone || userExists.phone || "",
+      address: deliveryDetails?.address || (typeof address === "string" ? address : "") || userExists.address || "",
+      email: deliveryDetails?.email || req.body.email || userExists.email || "",
+    };
+
+    // Calculate total amount and prepare items array
+    let calculateTotalProductsAmount = 0;
+    const items = [];
+    const taxTypeForPayment = req.body.taxType || "withTax";
+
+    for (const product of products) {
+      const { productId, quantity, amount, productsTotalAmount, remark } = product;
+
+      if (!productId || quantity === undefined || quantity === null) {
+        return res.status(400).json({
+          message: "productId and quantity are required for each product",
+          success: false,
+        });
+      }
+
+      // Validate MongoDB ObjectId for productId
+      if (!mongoose.Types.ObjectId.isValid(productId)) {
+        return res.status(400).json({
+          message: `Invalid productId: ${productId}`,
+          success: false,
+        });
+      }
+
+      // Validate quantity
+      const parsedQuantity = parseInt(quantity);
+      if (isNaN(parsedQuantity) || parsedQuantity <= 0) {
+        return res.status(400).json({
+          message: `Invalid quantity for product: ${productId}`,
+          success: false,
+        });
+      }
+
+      // Fetch product details from DB
+      const productDetails = await Product.findById(productId);
+      if (!productDetails) {
+        return res.status(404).json({
+          message: `Product with ID ${productId} not found`,
+          success: false,
+        });
+      }
+
+      // Check product availability
+      if (productDetails.stock < parsedQuantity) {
+        return res.status(400).json({
+          message: `Insufficient stock for product: ${productDetails.name}`,
+          success: false,
+        });
+      }
+
+      // Resolve product price: fallback to product database prices if amount not provided
+      const unitAmount = amount !== undefined && amount !== null && !isNaN(Number(amount))
+        ? Number(amount)
+        : Number(productDetails.totalAmountWithTax || productDetails.price || 0);
+
+      const itemTotalAmount = productsTotalAmount !== undefined && productsTotalAmount !== null && !isNaN(Number(productsTotalAmount))
+        ? Number(productsTotalAmount)
+        : Number((unitAmount * parsedQuantity).toFixed(2));
+
+      calculateTotalProductsAmount += itemTotalAmount;
+
+      // Add comprehensive product details to the items array
+      items.push({
+        productId,
+        name: productDetails.name || "",
+        amount: unitAmount,
+        quantity: parsedQuantity,
+        productsTotalAmount: itemTotalAmount,
+        remark: remark || product.remark || "",
+        total: itemTotalAmount,
+        points: productDetails.points || 0,
+        discount: productDetails.discount || 0,
+        tax: productDetails.tax || 0,
+        model: productDetails.model || null,
+        category: productDetails.category || null,
+        description: productDetails.description || "",
+        image: Array.isArray(productDetails.image) ? productDetails.image : (productDetails.image ? [productDetails.image] : []),
+        totalAmountWithTax: productDetails.totalAmountWithTax || unitAmount,
+        totalAmountWithOutTax: productDetails.totalAmountWithOutTax || unitAmount,
+        deliveryCharge: productDetails.deliveryCharge || 0,
+        withoutTax: false, // Always false for user orders
+      });
+    }
+
+    const roundedDeliveryCharge = Number((Number(deliveryCharge) || 0).toFixed(2));
+    const roundedTotalProductsAmount = Number(calculateTotalProductsAmount.toFixed(2));
+
+    // Resolve final total amount
+    let rawTotal = totalAmount !== undefined && totalAmount !== null ? Number(totalAmount) : (totalPrice !== undefined && totalPrice !== null ? Number(totalPrice) : null);
+    if (rawTotal === null || isNaN(rawTotal) || rawTotal < 0) {
+      rawTotal = roundedTotalProductsAmount + roundedDeliveryCharge;
+    }
+    const roundedTotalAmount = Number(rawTotal.toFixed(2));
+
+    const roundedPaidAmount = Number((Number(paidAmount) || 0).toFixed(2));
+
+    // Validate paid amount
+    if (roundedPaidAmount > roundedTotalAmount) {
+      return res.status(400).json({
+        message: "Paid amount cannot be greater than total amount",
+        success: false,
+      });
+    }
+
+    const roundedPendingAmount = Number(Math.max(0, roundedTotalAmount - roundedPaidAmount).toFixed(2));
+
+    const dummyOrder = new DummyOrder({
+      userId,
+      date: date ? new Date(date) : new Date(),
+      products: items,
+      deliveryDetails: finalDeliveryDetails,
+      status: "pending",
+      totalProductsAmount: roundedTotalProductsAmount,
+      totalAmount: roundedTotalAmount,
+      paidAmount: roundedPaidAmount,
+      pendingAmount: roundedPendingAmount,
+      deliveryCharge: roundedDeliveryCharge,
+      orderCreatedBy: "user",
+      orderRemark: orderRemark || req.body.orderRemark || "",
+      taxType: taxTypeForPayment,
+      ...(req.body.paymentMode && { paymentMode: req.body.paymentMode }),
+    });
+
+    // Add initial payment if paidAmount > 0
+    if (roundedPaidAmount > 0) {
+      dummyOrder.payments.push({
+        amount: roundedPaidAmount,
+        date: new Date(),
+      });
+    }
+
+    // Save the order
+    const savedOrder = await dummyOrder.save();
+
+    // Update user's cart (clear user's cart after placing order)
+    await Cart.findOneAndDelete({ userId });
+
+    // Update user's total pending amount
+    if (taxTypeForPayment === "withTax") {
+      userExists.totalWithTaxOrdersPendingAmount = (userExists.totalWithTaxOrdersPendingAmount || 0) + roundedPendingAmount;
+    } else if (taxTypeForPayment === "withoutTax") {
+      userExists.totalWithoutTaxOrdersPendingAmount = (userExists.totalWithoutTaxOrdersPendingAmount || 0) + roundedPendingAmount;
+    }
+    await userExists.save();
+
+    // If payment was made, fetch and format payment history
+    let paymentHistory = null;
+    if (roundedPaidAmount > 0) {
+      const payments = await Payment.find({
+        phoneNumber: userExists.phone,
+        taxType: "withTax",
+      })
+        .sort({ date: -1 })
+        .limit(10);
+
+      paymentHistory = payments.map((payment) => {
+        let balanceAfterPayment = userExists.totalWithTaxOrdersPendingAmount;
+        const paymentIndex = payments.findIndex((p) => p._id.toString() === payment._id.toString());
+        for (let i = 0; i < paymentIndex; i++) {
+          balanceAfterPayment += payments[i].paymentAmount;
+        }
+
+        return {
+          date: payment.date,
+          paymentAmount: payment.paymentAmount,
+          paymentMode: payment.paymentMode,
+          balanceAfterPayment: balanceAfterPayment,
+          newOrderPendingAmount: balanceAfterPayment,
+        };
+      });
+    }
+
+    const resultTotalPendingAmount = userExists.totalWithTaxOrdersPendingAmount;
+
+    return res.status(201).json({
+      message: "Order placed successfully",
+      order: savedOrder,
+      paymentHistory: paymentHistory
+        ? {
+            userName: userExists.fullName,
+            payments: paymentHistory,
+            totalPendingAmount: resultTotalPendingAmount,
+          }
+        : null,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error in createOrder:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+const confirmOrder = async (req, res) => {
+  try {
+    const { status, withoutTax, deliveryCharge, paidAmount, orderRemark, paymentMode } = req.body;
+    const { dummyOrderId } = req.params;
+
+    if (!dummyOrderId) {
+      return res.status(400).json({
+        message: "dummyOrderId is required",
+        success: false,
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(dummyOrderId)) {
+      return res.status(400).json({
+        message: "Invalid dummyOrderId",
+        success: false,
+      });
+    }
+
+    const newdummyOrder = await DummyOrder.findById(dummyOrderId);
+
+    if (!newdummyOrder) {
+      return res.status(404).json({
+        message: "dummyOrder not found",
+        success: false,
+      });
+    }
+
+    if (!status) {
+      return res.status(400).json({
+        message: "Status is required",
+        success: false,
+      });
+    }
+
+    const normalizedStatus = String(status).toLowerCase().trim();
+    if (!["rejected", "approved"].includes(normalizedStatus)) {
+      return res.status(400).json({
+        message: "Invalid status",
+        success: false,
+      });
+    }
+
+    const userExists = await User.findById(newdummyOrder.userId);
+    if (!userExists) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    // Previous pending amount added during dummyOrder creation
+    const dummyInitialPending = Number(newdummyOrder.pendingAmount || 0);
+    const dummyInitialTaxType = newdummyOrder.taxType || "withTax";
+
+    if (normalizedStatus === "approved") {
+      if (newdummyOrder.status === "approved" || newdummyOrder.status === "Approved") {
+        return res.status(400).json({
+          message: "Order already approved",
+          success: false,
+        });
+      }
+
+      const isWithoutTax = Boolean(withoutTax);
+      const targetTaxType = isWithoutTax ? "withoutTax" : "withTax";
+
+      const customerName = newdummyOrder.deliveryDetails?.name || userExists?.fullName || userExists?.userId || "Customer";
+      let rawPhone = newdummyOrder.deliveryDetails?.phone || userExists?.phone || "";
+      let cleanPhone = String(rawPhone).replace(/\D/g, "");
+      if (cleanPhone.length > 10) cleanPhone = cleanPhone.slice(-10);
+      if (cleanPhone.length !== 10) cleanPhone = "9999999999";
+      const customerPhone = cleanPhone;
+      const customerAddress = newdummyOrder.deliveryDetails?.address || userExists?.address || "";
+      const customerEmail = newdummyOrder.deliveryDetails?.email || userExists?.email || "";
+
+      const finalDeliveryDetails = {
+        name: customerName,
+        phone: customerPhone,
+        address: customerAddress,
+        email: customerEmail,
+      };
+
+      // Recalculate products based on withoutTax selection
+      let calculatedTotalProductsAmount = 0;
+      const updatedProducts = [];
+
+      for (const item of (newdummyOrder.products || [])) {
+        const qty = Number(item.quantity) || 1;
+        let unitAmount = 0;
+        if (isWithoutTax) {
+          unitAmount = item.totalAmountWithOutTax !== undefined && item.totalAmountWithOutTax !== null
+            ? Number(item.totalAmountWithOutTax)
+            : Number(item.amount || 0);
+        } else {
+          unitAmount = item.totalAmountWithTax !== undefined && item.totalAmountWithTax !== null
+            ? Number(item.totalAmountWithTax)
+            : Number(item.amount || 0);
+        }
+
+        const productTotal = Number((unitAmount * qty).toFixed(2));
+        calculatedTotalProductsAmount += productTotal;
+
+        updatedProducts.push({
+          productId: item.productId,
+          quantity: qty,
+          name: item.name,
+          amount: unitAmount,
+          productsTotalAmount: productTotal,
+          tax: item.tax || 0,
+          model: item.model || null,
+          category: item.category || null,
+          description: item.description || "",
+          image: Array.isArray(item.image) ? item.image : (item.image ? [item.image] : []),
+          discount: item.discount || 0,
+          totalAmountWithTax: item.totalAmountWithTax !== undefined ? item.totalAmountWithTax : unitAmount,
+          totalAmountWithOutTax: item.totalAmountWithOutTax !== undefined ? item.totalAmountWithOutTax : unitAmount,
+          deliveryCharge: item.deliveryCharge || 0,
+          points: item.points || 0,
+          withoutTax: isWithoutTax,
+          remark: item.remark || "",
+        });
+      }
+
+      const finalDeliveryCharge = deliveryCharge !== undefined && deliveryCharge !== null
+        ? Number(Number(deliveryCharge).toFixed(2))
+        : Number((newdummyOrder.deliveryCharge || 0).toFixed(2));
+
+      const finalTotalProductsAmount = Number(calculatedTotalProductsAmount.toFixed(2));
+      const finalTotalAmount = Number((finalTotalProductsAmount + finalDeliveryCharge).toFixed(2));
+
+      const finalPaidAmount = paidAmount !== undefined && paidAmount !== null
+        ? Number(Number(paidAmount).toFixed(2))
+        : Number((newdummyOrder.paidAmount || 0).toFixed(2));
+
+      if (finalPaidAmount > finalTotalAmount) {
+        return res.status(400).json({
+          message: "Paid amount cannot be greater than total amount",
+          success: false,
+        });
+      }
+
+      const finalPendingAmount = Number(Math.max(0, finalTotalAmount - finalPaidAmount).toFixed(2));
+      const finalOrderRemark = orderRemark !== undefined ? orderRemark : (newdummyOrder.orderRemark || newdummyOrder.note || "");
+      const finalPaymentMode = paymentMode || newdummyOrder.paymentMode || (finalPaidAmount > 0 ? "Cash" : undefined);
+
+      const orderId = await generateOrderId();
+      const invoiceNo = await generateInvoiceNo();
+
+      const newOrder = new Order({
+        userId: newdummyOrder.userId,
+        orderId,
+        date: newdummyOrder.date || new Date(),
+        products: updatedProducts,
+        deliveryDetails: finalDeliveryDetails,
+        totalProductsAmount: finalTotalProductsAmount,
+        deliveryCharge: finalDeliveryCharge,
+        totalAmount: finalTotalAmount,
+        paidAmount: finalPaidAmount,
+        pendingAmount: finalPendingAmount,
+        status: "Approved",
+        orderCreatedBy: newdummyOrder.orderCreatedBy || "user",
+        invoiceNo,
+        payments: finalPaidAmount > 0 ? [{ amount: finalPaidAmount, date: new Date() }] : (Array.isArray(newdummyOrder.payments) ? newdummyOrder.payments : []),
+        note: newdummyOrder.note,
+        orderRemark: finalOrderRemark,
+        taxType: targetTaxType,
+      });
+
+      // Save the new order to the database
+      const savedOrder = await newOrder.save();
+
+      // Create a new payment record
+      const payment = new Payment({
+        customerName: customerName,
+        phoneNumber: customerPhone,
+        address: customerAddress,
+        paymentAmount: finalPaidAmount,
+        orderId: savedOrder.orderId,
+        ordersPendingAmount: finalTotalAmount,
+        taxType: targetTaxType,
+        remark: finalOrderRemark,
+        date: savedOrder.date ? new Date(savedOrder.date) : new Date(),
+        ...(finalPaymentMode && { paymentMode: finalPaymentMode }),
+      });
+      await payment.save();
+
+      // Update DummyOrder
+      newdummyOrder.status = "approved";
+      newdummyOrder.products = updatedProducts;
+      newdummyOrder.totalProductsAmount = finalTotalProductsAmount;
+      newdummyOrder.deliveryCharge = finalDeliveryCharge;
+      newdummyOrder.totalAmount = finalTotalAmount;
+      newdummyOrder.paidAmount = finalPaidAmount;
+      newdummyOrder.pendingAmount = finalPendingAmount;
+      newdummyOrder.taxType = targetTaxType;
+      newdummyOrder.orderRemark = finalOrderRemark;
+      if (finalPaymentMode) newdummyOrder.paymentMode = finalPaymentMode;
+      await newdummyOrder.save();
+
+      // Adjust customer's balance:
+      // 1. Revert initial dummy pending amount from user's balance
+      if (dummyInitialTaxType === "withTax") {
+        userExists.totalWithTaxOrdersPendingAmount = Math.max(0, Number(((userExists.totalWithTaxOrdersPendingAmount || 0) - dummyInitialPending).toFixed(2)));
+      } else if (dummyInitialTaxType === "withoutTax") {
+        userExists.totalWithoutTaxOrdersPendingAmount = Math.max(0, Number(((userExists.totalWithoutTaxOrdersPendingAmount || 0) - dummyInitialPending).toFixed(2)));
+      }
+
+      // 2. Add new final approved pending amount
+      if (targetTaxType === "withTax") {
+        userExists.totalWithTaxOrdersPendingAmount = Number(((userExists.totalWithTaxOrdersPendingAmount || 0) + finalPendingAmount).toFixed(2));
+      } else if (targetTaxType === "withoutTax") {
+        userExists.totalWithoutTaxOrdersPendingAmount = Number(((userExists.totalWithoutTaxOrdersPendingAmount || 0) + finalPendingAmount).toFixed(2));
+      }
+      await userExists.save();
+
+      // Socket notification
+      try {
+        const orderData = await Order.findById(savedOrder._id).populate("products.productId");
+        if (orderData) {
+          const products = [];
+          (orderData.products || []).forEach((product) => {
+            products.push({
+              productId: product.productId?._id || product.productId,
+              name: product.productId?.name || product.name,
+              price: product.productId?.price || product.amount,
+              quantity: product.quantity,
+            });
+          });
+          const totalQuantity = (orderData.products || []).reduce((sum, p) => sum + (p.quantity || 0), 0);
+          const notification = new adminNotification({
+            orderId: orderData._id,
+            products,
+            totalPrice: orderData.totalAmount,
+            totalQuantity,
+          });
+          await notification.save();
+          createNotificationForAdmin(notification);
+        }
+      } catch (notifErr) {
+        console.error("Error creating notification:", notifErr);
+      }
+
+      // Fetch payment history
+      let paymentHistory = null;
+      if (finalPaidAmount > 0) {
+        const payments = await Payment.find({
+          phoneNumber: customerPhone,
+          taxType: targetTaxType,
+        })
+          .sort({ date: -1 })
+          .limit(10);
+
+        paymentHistory = payments.map((p) => {
+          let balanceAfterPayment = targetTaxType === "withTax"
+            ? userExists.totalWithTaxOrdersPendingAmount
+            : userExists.totalWithoutTaxOrdersPendingAmount;
+          const paymentIndex = payments.findIndex((item) => item._id.toString() === p._id.toString());
+          for (let i = 0; i < paymentIndex; i++) {
+            balanceAfterPayment += payments[i].paymentAmount;
+          }
+          return {
+            date: p.date,
+            paymentAmount: p.paymentAmount,
+            paymentMode: p.paymentMode,
+            balanceAfterPayment,
+            newOrderPendingAmount: balanceAfterPayment,
+          };
+        });
+      }
+
+      const resultTotalPendingAmount = targetTaxType === "withTax"
+        ? userExists.totalWithTaxOrdersPendingAmount
+        : userExists.totalWithoutTaxOrdersPendingAmount;
+
+      return res.status(201).json({
+        message: "Order approved successfully",
+        order: savedOrder,
+        paymentHistory: paymentHistory ? {
+          userName: userExists.fullName,
+          payments: paymentHistory,
+          totalPendingAmount: resultTotalPendingAmount,
+        } : null,
+        success: true,
+      });
+    } else if (normalizedStatus === "rejected") {
+      newdummyOrder.status = "rejected";
+      await newdummyOrder.save();
+
+      // Revert initial dummy pending amount since order is rejected
+      if (dummyInitialTaxType === "withTax") {
+        userExists.totalWithTaxOrdersPendingAmount = Math.max(0, Number(((userExists.totalWithTaxOrdersPendingAmount || 0) - dummyInitialPending).toFixed(2)));
+      } else if (dummyInitialTaxType === "withoutTax") {
+        userExists.totalWithoutTaxOrdersPendingAmount = Math.max(0, Number(((userExists.totalWithoutTaxOrdersPendingAmount || 0) - dummyInitialPending).toFixed(2)));
+      }
+      await userExists.save();
+
+      return res.status(200).json({
+        message: "Order rejected successfully",
+        order: newdummyOrder,
+        success: true,
+      });
+    }
+  } catch (error) {
+    console.error("Error in confirmOrder:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const orderHistory = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { searchTitle, page = 1, limit = 10 } = req.query;
+    const currentPage = parseInt(page) || 1;
+    const pageSize = parseInt(limit) || 10;
+    const skip = (currentPage - 1) * pageSize;
+
+    // Validate MongoDB ObjectId for userId
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        message: "Invalid userId",
+        success: false,
+      });
+    }
+
+    // Check if the user exists
+    const userExists = await User.findById(userId);
+    if (!userExists) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    const userObjId = mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : null;
+    const userFilter = userObjId ? { $in: [userId, userObjId] } : userId;
+
+    // Fetch dummy orders for this user
+    const dummyOrders = await DummyOrder.find({
+      userId: userFilter,
+    }).sort({ createdAt: -1 });
+
+    // Fetch confirmed orders for this user
+    const confirmedOrders = await Order.find({
+      userId: userFilter,
+    }).sort({ createdAt: -1 });
+
+    // Format confirmed orders
+    const formattedConfirmedOrders = confirmedOrders.map((order) => {
+      const createdDate = order.createdAt || order.date || new Date();
+      return {
+        _id: order._id,
+        productsName: (order.products || []).map((p) => ({
+          name: p.name || "Unknown Product",
+          id: p.productId,
+        })),
+        totalAmount: order.totalAmount || 0,
+        status: order.status === "Pending" ? "Approved" : (order.status || "Approved"),
+        orderId: order.orderId || `ORD-${order._id.toString().slice(-6).toUpperCase()}`,
+        invoiceNo: order.invoiceNo || null,
+        date: new Date(createdDate).toLocaleDateString("en-US", {
+          month: "short",
+          day: "2-digit",
+          year: "numeric",
+        }),
+        createdAt: createdDate,
+      };
+    });
+
+    // Format dummy orders
+    const formattedDummyOrders = dummyOrders.map((order) => {
+      const createdDate = order.createdAt || order.date || new Date();
+      let orderStatus = "Pending";
+      if (order.status === "approved") orderStatus = "Approved";
+      else if (order.status === "rejected") orderStatus = "Rejected";
+
+      return {
+        _id: order._id,
+        productsName: (order.products || []).map((p) => ({
+          name: p.name || "Unknown Product",
+          id: p.productId,
+        })),
+        totalAmount: order.totalAmount || 0,
+        status: orderStatus,
+        orderId: `APP-${order._id.toString().slice(-6).toUpperCase()}`,
+        invoiceNo: null,
+        date: new Date(createdDate).toLocaleDateString("en-US", {
+          month: "short",
+          day: "2-digit",
+          year: "numeric",
+        }),
+        createdAt: createdDate,
+      };
+    });
+
+    // Merge logic: If confirmed orders exist, prioritize them and only add non-approved dummy orders.
+    // If no confirmed orders exist or a dummy order has not been migrated, include the dummy order.
+    let allOrders = [];
+    if (formattedConfirmedOrders.length > 0) {
+      allOrders = [...formattedConfirmedOrders];
+      for (const d of formattedDummyOrders) {
+        if (d.status !== "Approved") {
+          allOrders.push(d);
+        }
+      }
+    } else {
+      allOrders = [...formattedDummyOrders];
+    }
+
+    // Sort newest first
+    allOrders.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    // Apply search filter if query is provided
+    if (searchTitle && searchTitle.trim()) {
+      const term = searchTitle.trim().toLowerCase();
+      allOrders = allOrders.filter((order) => {
+        const hasMatchingProduct = (order.productsName || []).some((p) =>
+          p.name?.toLowerCase().includes(term)
+        );
+        const matchesOrderId = order.orderId?.toLowerCase().includes(term);
+        const matchesStatus = order.status?.toLowerCase().includes(term);
+        const matchesAmount = order.totalAmount?.toString().includes(term);
+        return hasMatchingProduct || matchesOrderId || matchesStatus || matchesAmount;
+      });
+    }
+
+    const totalOrders = allOrders.length;
+    const totalPages = Math.ceil(totalOrders / pageSize) || 1;
+    const paginatedOrders = allOrders.slice(skip, skip + pageSize);
+
+    return res.status(200).json({
+      message: "Order history retrieved successfully",
+      orders: paginatedOrders,
+      totalOrders,
+      totalPages,
+      currentPage,
+      limit: pageSize,
+      hasNextPage: currentPage < totalPages,
+      hasPrevPage: currentPage > 1,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error in orderHistory:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const getAllPendingPayments = async (req, res) => {
+  try {
+    // Get the userId from the request parameters and the number of days from the query parameter
+    const { userId } = req.params;
+    const { days } = req.query;
+
+    // Validate the 'days' parameter
+    if (!days || isNaN(days) || days <= 0) {
+      return res.status(400).json({
+        message: "Invalid or missing 'days' query parameter",
+        success: false,
+      });
+    }
+
+    // Validate the 'userId'
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        message: "Invalid userId",
+        success: false,
+      });
+    }
+
+    // Check if the user exists
+    const userExists = await User.findById(userId);
+    if (!userExists) {
+      return res
+        .status(404)
+        .json({ message: "User not found", success: false });
+    }
+
+    // Calculate the date based on the number of days
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - parseInt(days));
+
+    // Query to find orders with pending payments for the specific user created within the specified number of days
+    const pendingPayments = await Order.find({
+      userId, // Filter for the specific user
+      status: "Pending", // Filter for pending orders
+      createdAt: { $gte: startDate }, // Filter for orders created within the specified date range
+    }).select("pendingAmount");
+
+    // Check if there are no pending payments
+    if (!pendingPayments || pendingPayments.length === 0) {
+      return res.status(404).json({
+        message: `No pending payments found for the user in the last ${days} days`,
+        success: false,
+      });
+    }
+
+    // Calculate the total sum of pending payments
+    const totalPendingAmount = pendingPayments.reduce(
+      (sum, order) => sum + order.pendingAmount,
+      0
+    );
+
+    // Return the pending payments and the total sum
+    res.status(200).json({
+      message: `Pending payments retrieved successfully for the user in the last ${days} days`,
+      totalPendingAmount,
+      pendingPayments,
+      success: true,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const addOrder = async (req, res) => {
+  try {
+    const { userId, date, products, deliveryDetails, paidAmount = 0, deliveryCharge, totalAmount, orderRemark } = req.body;
+
+    // Validate required fields
+    if (!userId) {
+      return res.status(400).json({
+        message: "userId is required",
+        success: false,
+      });
+    }
+
+    if (!products || !Array.isArray(products) || products.length === 0) {
+      return res.status(400).json({
+        message: "products is required and should be a non-empty array",
+        success: false,
+      });
+    }
+
+    if (paidAmount < 0) {
+      return res.status(400).json({
+        message: "paidAmount should be a non-negative number",
+        success: false,
+      });
+    }
+
+    if (totalAmount === undefined || totalAmount === null || totalAmount < 0) {
+      return res.status(400).json({
+        message: "totalAmount is required and should be a non-negative number",
+        success: false,
+      });
+    }
+
+    // Validate MongoDB ObjectId for userId
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        message: "Invalid userId",
+        success: false,
+      });
+    }
+
+    // Check if the user exists
+    const userExists = await User.findById(userId);
+    if (!userExists) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    // Validate delivery details
+    if (deliveryDetails) {
+      // if (!deliveryDetails.phone || !/^\d{10}$/.test(deliveryDetails.phone)) {
+      //   return res.status(400).json({
+      //     message: "Valid phone number is required",
+      //     success: false,
+      //   });
+      // }
+      if (deliveryDetails.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(deliveryDetails.email)) {
+        return res.status(400).json({
+          message: "Invalid email format",
+          success: false,
+        });
+      }
+    }
+
+    // Fetch delivery details from user if not provided
+    let finalDeliveryDetails = {
+      name: deliveryDetails?.name || userExists.fullName,
+      phone: deliveryDetails?.phone || userExists.phone,
+      address: deliveryDetails?.address || userExists.address,
+      email: deliveryDetails?.email || userExists.email,
+    };
+
+    // Calculate total amount and prepare items array
+    let calculateTotalAmount = 0;
+    const items = [];
+
+    let taxTypeForPayment;
+    for (const product of products) {
+      const { productId, quantity, withoutTax, amount, productsTotalAmount, remark } = product;
+
+      if (!productId || !quantity || withoutTax === undefined, amount === undefined, productsTotalAmount === undefined) {
+        return res.status(400).json({
+          message: "productId, quantity, amount, productsTotalAmount, and withoutTax are required for each product",
+          success: false,
+        });
+      }
+      if (withoutTax === true) {
+        taxTypeForPayment = "withoutTax";
+      } else {
+        taxTypeForPayment = "withTax";
+      }
+      // Validate MongoDB ObjectId for productId
+      if (!mongoose.Types.ObjectId.isValid(productId)) {
+        return res.status(400).json({
+          message: `Invalid productId: ${productId}`,
+          success: false,
+        });
+      }
+
+      // Validate quantity
+      if (!quantity || quantity <= 0) {
+        return res.status(400).json({
+          message: `Invalid quantity for product: ${productId}`,
+          success: false,
+        });
+      }
+
+      // Fetch product details
+      const productDetails = await Product.findById(productId);
+      if (!productDetails) {
+        return res.status(404).json({
+          message: `Product with ID ${productId} not found`,
+          success: false,
+        });
+      }
+
+      // Check product availability
+      if (productDetails.stock < quantity) {
+        return res.status(400).json({
+          message: `Insufficient stock for product: ${productDetails.name}`,
+          success: false,
+        });
+      }
+
+      // Calculate total price for the product
+      const productFinalPrice = withoutTax
+        ? productDetails.totalAmountWithOutTax
+        : productDetails.totalAmountWithTax;
+      const productTotal = productFinalPrice * quantity;
+      calculateTotalAmount += productTotal;
+
+      // Add product details to the items array
+      items.push({
+        productId,
+        name: productDetails.name,
+        amount,
+        quantity,
+        productsTotalAmount,
+        remark,
+        total: productTotal,
+        points: productDetails.points,
+        discount: productDetails.discount,
+        tax: productDetails.tax,
+        model: productDetails.model,
+        category: productDetails.category,
+        description: productDetails.description,
+        image: productDetails.image,
+        totalAmountWithTax: productDetails.totalAmountWithTax,
+        totalAmountWithOutTax: productDetails.totalAmountWithOutTax,
+        deliveryCharge: productDetails.deliveryCharge,
+        withoutTax: withoutTax || false,
+      });
+    }
+
+    // Validate paid amount
+    if (paidAmount > totalAmount) {
+      return res.status(400).json({
+        message: 'Paid amount cannot be greater than total amount',
+        success: false,
+      });
+    }
+
+    // Generate order ID and determine status
+    const newOrderId = await generateOrderId();
+    const status = totalAmount === paidAmount ? "Completed" : "Pending";
+
+    // Create new order with rounded amounts
+    const roundedTotalAmount = Number(totalAmount.toFixed(2));
+    const roundedPaidAmount = Number(paidAmount.toFixed(2));
+    const roundedPendingAmount = Number((totalAmount - paidAmount).toFixed(2));
+    const roundedDeliveryCharge = Number((deliveryCharge || 0).toFixed(2));
+
+    const newOrder = new Order({
+      orderId: newOrderId,
+      userId,
+      date: date ? new Date(date) : new Date(),
+      products: items,
+      deliveryDetails: finalDeliveryDetails,
+      status,
+      totalAmount: roundedTotalAmount,
+      paidAmount: roundedPaidAmount,
+      pendingAmount: roundedPendingAmount,
+      deliveryCharge: roundedDeliveryCharge,
+      invoiceNo: await generateInvoiceNo(),
+      orderCreatedBy: "admin",
+      orderRemark
+    });
+
+    // Add initial payment if paidAmount > 0
+    if (roundedPaidAmount > 0) {
+      newOrder.payments.push({
+        amount: roundedPaidAmount
+      });
+
+      // Create a new payment record
+      const payment = new Payment({
+        customerName: finalDeliveryDetails.name,
+        phoneNumber: finalDeliveryDetails.phone,
+        address: finalDeliveryDetails.address,
+        paymentAmount: roundedPaidAmount,
+        orderId: newOrder.orderId,
+        ordersPendingAmount: roundedTotalAmount,
+        taxType: taxTypeForPayment,
+        remark: orderRemark,
+        date: date ? new Date(date) : new Date(),
+        ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
+      });
+      await payment.save();
+    } else {
+      // Create a payment record for pending amount
+      const payment = new Payment({
+        customerName: finalDeliveryDetails.name,
+        phoneNumber: finalDeliveryDetails.phone,
+        address: finalDeliveryDetails.address,
+        orderId: newOrder.orderId,
+        ordersPendingAmount: roundedTotalAmount,
+        taxType: taxTypeForPayment,
+        date: date ? new Date(date) : new Date(),
+        ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
+      });
+      await payment.save();
+    }
+
+    // Save the order
+    const savedOrder = await newOrder.save();
+
+    // Update user's total pending amount
+    if (taxTypeForPayment === "withTax") {
+      userExists.totalWithTaxOrdersPendingAmount = (userExists.totalWithTaxOrdersPendingAmount || 0) + roundedPendingAmount;
+    } else if (taxTypeForPayment === "withoutTax") {
+      userExists.totalWithoutTaxOrdersPendingAmount = (userExists.totalWithoutTaxOrdersPendingAmount || 0) + roundedPendingAmount;
+    }
+    await userExists.save();
+
+    // If payment was made, fetch and format payment history
+    let paymentHistory = null;
+    if (roundedPaidAmount > 0) {
+      // Get all payments for the user
+      const payments = await Payment.find({
+        phoneNumber: userExists.phone, taxType: taxTypeForPayment
+      })
+        .sort({ date: -1 })
+        .limit(10);
+
+      // Format payment details
+      paymentHistory = payments.map(payment => {
+        // Calculate balance after this payment
+        let balanceAfterPayment = 0;
+        if (taxTypeForPayment === "withTax") {
+          balanceAfterPayment = userExists.totalWithTaxOrdersPendingAmount;
+        } else if (taxTypeForPayment === "withoutTax") {
+          balanceAfterPayment = userExists.totalWithoutTaxOrdersPendingAmount;
+        }
+        const paymentIndex = payments.findIndex(p => p._id.toString() === payment._id.toString());
+        for (let i = 0; i < paymentIndex; i++) {
+          balanceAfterPayment += payments[i].paymentAmount;
+        }
+
+        return {
+          date: payment.date,
+          paymentAmount: payment.paymentAmount,
+          paymentMode: payment.paymentMode,
+          balanceAfterPayment: balanceAfterPayment,
+          newOrderPendingAmount: balanceAfterPayment
+        };
+      });
+    }
+    let resultTotalPendingAmount = 0;
+    if (taxTypeForPayment === "withTax") {
+      resultTotalPendingAmount = userExists.totalWithTaxOrdersPendingAmount;
+    } else if (taxTypeForPayment === "withoutTax") {
+      resultTotalPendingAmount = userExists.totalWithoutTaxOrdersPendingAmount;
+    }
+
+    res.status(201).json({
+      message: "Order added successfully",
+      order: savedOrder,
+      paymentHistory: paymentHistory ? {
+        userName: userExists.fullName,
+        payments: paymentHistory,
+        totalPendingAmount: resultTotalPendingAmount,
+      } : null,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error in addOrder:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const editOrder = async (req, res) => {
+  try {
+    const { orderId } = req.params; // Extract orderId from request parameters
+    let { date, oldProducts, newProducts, deliveryDetails, status, paidAmount: pA, deliveryCharge, totalAmount, orderRemark } = req.body;
+    const paidAmount = Number(pA);
+
+    if (paidAmount <= 0) return res.status(400).json({
+      message: 'paidAmount is required and should be a positive number',
+      success: false
+    });
+
+    // Validate MongoDB ObjectId for orderId
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+
+    // Find the order by ID
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+
+    // Find the user to update totalOrdersPendingAmount
+    const user = await User.findById(order.userId);
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    // Store the old pending amount to calculate the difference
+    const oldPendingAmount = order.pendingAmount;
+
+    let calculateTotalAmount = 0;
+    let products = [];
+    let taxTypeForPayment;
+    if (oldProducts) {
+      if (!Array.isArray(oldProducts)) {
+        return res.status(400).json({
+          message: "oldProducts should be an array",
+          success: false,
+        });
+      }
+      for (const product of oldProducts) {
+        const { quantity, amount, withoutTax, remark, totalAmountWithTax, totalAmountWithOutTax, getAllUsersproductsTotalAmountFromPayments } = product;
+        if (withoutTax === true) {
+          taxTypeForPayment = "withoutTax";
+        } else {
+          taxTypeForPayment = "withTax";
+        }
+        const productFinalPrice = withoutTax
+          ? totalAmountWithOutTax
+          : totalAmountWithTax;
+        const productTotal = productFinalPrice * quantity;
+        calculateTotalAmount += productTotal;
+        products.push(product);
+      }
+    }
+
+    if (newProducts) {
+      if (!Array.isArray(newProducts) || newProducts.length === 0) {
+        return res.status(400).json({
+          message: "newProducts should be an array and not empty",
+          success: false,
+        });
+      }
+
+      // check newProducts already exist in oldProducts
+      const existingProductIds = oldProducts?.map(product => product.productId.toString());
+      const newProductIds = newProducts?.map(product => product.productId.toString());
+      const duplicateProducts = newProductIds?.filter(productId => existingProductIds?.includes(productId));
+      if (duplicateProducts?.length > 0) {
+        return res.status(400).json({
+          message: `Products with IDs ${duplicateProducts.join(", ")} already exist in the order`,
+          success: false,
+        });
+      }
+
+      if (newProducts && Array.isArray(newProducts) && newProducts.length > 0) {
+        for (const product of newProducts) {
+          const { productId, quantity, amount, withoutTax, productsTotalAmount, remark } = product;
+
+          // Validate MongoDB ObjectId for productId
+          if (!mongoose.Types.ObjectId.isValid(productId)) {
+            return res.status(400).json({
+              message: `Invalid productId: ${productId}`,
+              success: false,
+            });
+          }
+
+          // Fetch product details from the database
+          const productDetails = await Product.findById(productId);
+          if (!productDetails) {
+            return res.status(404).json({
+              message: `Product with ID ${productId} not found`,
+              success: false,
+            });
+          }
+          const productFinalPrice = withoutTax
+            ? productDetails.totalAmountWithOutTax
+            : productDetails.totalAmountWithTax;
+          const productTotal = productFinalPrice * quantity;
+          calculateTotalAmount += productTotal;
+
+          let item = {
+            productId,
+            name: productDetails.name,
+            amount: amount,
+            productsTotalAmount: productsTotalAmount,
+            remark,
+            points: productDetails.points,
+            discount: productDetails.discount,
+            tax: productDetails.tax,
+            model: productDetails.model,
+            category: productDetails.category,
+            description: productDetails.description,
+            image: productDetails.image,
+            totalAmountWithTax: productDetails.totalAmountWithTax,
+            totalAmountWithOutTax: productDetails.totalAmountWithOutTax,
+            deliveryCharge: productDetails.deliveryCharge,
+            quantity,
+            withoutTax,
+          };
+          products.push(item);
+        }
+      }
+    }
+    if (date) {
+      order.date = new Date(date);
+    }
+
+    if (products && products.length > 0) {
+      order.totalAmount = totalAmount;
+      order.totalProductsAmount = calculateTotalAmount;
+      order.pendingAmount = order.totalAmount - order.paidAmount;
+      order.products = products;
+    }
+
+    if (deliveryCharge) {
+      if (deliveryCharge < 0) {
+        return res.status(400).json({
+          message: 'deliveryCharge should be a positive number',
+          success: false
+        });
+      }
+      order.deliveryCharge = deliveryCharge;
+      if (order.totalAmount - deliveryCharge !== order.totalProductsAmount) {
+        order.totalAmount = order.totalProductsAmount + deliveryCharge;
+        order.pendingAmount = order.totalAmount - order.paidAmount;
+      }
+    }
+
+    if (totalAmount) {
+      if (totalAmount < 0) {
+        return res.status(400).json({
+          message: 'totalAmount should be a positive number',
+          success: false
+        });
+      }
+      const expectedTotal = deliveryCharge
+        ? Number((order.totalProductsAmount + deliveryCharge).toFixed(2))
+        : Number((order.totalProductsAmount + order.deliveryCharge).toFixed(2));
+      // if (Number(totalAmount.toFixed(2)) !== expectedTotal) {
+      //   return res.status(400).json({
+      //     message: `totalAmount should be equal to totalProductsAmount+deliveryCharge it should be equal to ${expectedTotal}`,
+      //     success: false
+      //   });
+      // }
+
+      const totalPaidBefore = paidAmount ? Number((order.paidAmount + paidAmount).toFixed(2)) : Number(order.paidAmount.toFixed(2));
+      // if (Number(totalPaidBefore.toFixed(2)) > Number(totalAmount.toFixed(2))) {
+      //   return res.status(400).json({
+      //     message: 'amount is greater than total amount',
+      //     success: false,
+      //   });
+      // }
+
+      order.totalAmount = totalAmount;
+      order.pendingAmount = order.totalAmount - order.paidAmount;
+    }
+
+    if (paidAmount) {
+      const totalPaidBefore = order.payments.reduce((sum, pay) => sum + (pay.amount || 0), 0);
+
+      // Compare only up to two decimals
+      const totalPaid = Number((totalPaidBefore + paidAmount).toFixed(2));
+      const totalAmount = Number(order.totalAmount.toFixed(2));
+      if (totalPaid > totalAmount) {
+        return res.status(400).json({
+          message: 'amount is greater than total amount',
+          success: false,
+        });
+      }
+      order.paidAmount = totalPaidBefore + paidAmount;
+      order.pendingAmount = order.totalAmount - order.paidAmount;
+      order.payments.push({
+        amount: paidAmount
+      });
+      if (order.totalAmount === order.paidAmount) {
+        order.status = "Completed";
+        const refferalPoints = await ReferralPoints.findOne({});
+
+        const reward = order.products.reduce(
+          (sum, product) => sum + (product.points || 0) * product.quantity,
+          0
+        );
+        const redeemAmount = (reward / 100) * refferalPoints.amount;
+        const redemptionEntry = {
+          type: "Points Added",
+          status: "Accept",
+          points: reward,
+          amount: redeemAmount,
+          createdAt: new Date(),
+        };
+
+        const updatedRefferal = await Referral.findOneAndUpdate(
+          { userId: order.userId },
+          {
+            $push: { redeemHistory: redemptionEntry },
+            $inc: { "earnings.totalPoints": reward }
+          }
+        );
+      }
+    }
+
+    // Update delivery details if provided
+    for (let key in deliveryDetails) {
+      if (key === "phone") {
+        const validPhone = /^\d{10}$/.test(deliveryDetails[key]);
+        if (!validPhone) return res.status(400).json({ message: "Invalid phone number", success: false });
+      }
+    }
+    if (deliveryDetails) {
+      order.deliveryDetails = {
+        ...order.deliveryDetails,
+        ...deliveryDetails,
+      };
+    }
+
+    // Update status if provided
+    if (status) {
+      const validStatuses = ["Pending", "Completed", "Canceled"];
+      if (!validStatuses.includes(status)) {
+        return res.status(400).json({
+          message: "Invalid status value",
+          success: false,
+        });
+      }
+      //if status is completed then set paidAmount=totalAmount
+      if (status === "Completed") {
+        if (order.pendingAmount > 0) {
+          return res.status(400).json({
+            message: "Pending amount should be 0 to set status as completed",
+            success: false,
+          });
+        }
+        const refferalPoints = await ReferralPoints.findOne({});
+
+        const reward = order.products.reduce(
+          (sum, product) => sum + (product.points || 0) * product.quantity,
+          0
+        );
+        const redeemAmount = (reward / 100) * refferalPoints.amount;
+        const redemptionEntry = {
+          type: "Points Added",
+          status: "Accept",
+          points: reward,
+          amount: redeemAmount,
+          createdAt: new Date(),
+        };
+
+        const updatedRefferal = await Referral.findOneAndUpdate(
+          { userId: order.userId },
+          {
+            $push: { redeemHistory: redemptionEntry },
+            $inc: { "earnings.totalPoints": reward }
+          }
+        );
+        console.log('updatedRefferal', updatedRefferal);
+        order.paidAmount = order.totalAmount;
+        order.pendingAmount = 0;
+      }
+      order.status = status;
+    }
+    if (orderRemark) {
+      order.orderRemark = orderRemark;
+    }
+
+    // Save the updated order
+    await order.save();
+
+    // Update user's totalOrdersPendingAmount
+    const newPendingAmount = order.pendingAmount;
+    const pendingAmountDifference = newPendingAmount - oldPendingAmount;
+
+    if (taxTypeForPayment === "withTax") {
+      user.totalWithTaxOrdersPendingAmount = (user.totalWithTaxOrdersPendingAmount || 0) + pendingAmountDifference;
+    }
+    else if (taxTypeForPayment === "withoutTax") {
+      user.totalWithoutTaxOrdersPendingAmount = (user.totalWithoutTaxOrdersPendingAmount || 0) + pendingAmountDifference;
+    }
+    await user.save();
+
+    const paymentsToUpdate = await Payment.find({
+      orderId: order.orderId,
+      taxType: taxTypeForPayment === "withTax" ? "withTax" : "withoutTax"
+    });
+    // Update related payments ordersPendingAmount
+    if (pendingAmountDifference !== 0) {
+      for (const payment of paymentsToUpdate) {
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          payment.ordersPendingAmount += pendingAmountDifference;
+        }
+        await payment.save();
+      }
+    }
+    if (orderRemark) {
+      paymentsToUpdate.forEach(async (payment) => {
+        payment.remark = orderRemark;
+        await payment.save();
+      });
+    }
+
+    res.status(200).json({
+      message: "Order updated successfully",
+      order,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error updating order:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const getAllOrders = async (req, res) => {
+  try {
+    // Pagination parameters with defaults
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+    const searchTitle = req.query.searchTitle || '';
+    const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
+    const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
+    const taxType = req.query.taxType; // New parameter for tax type filtering
+
+    // Search query
+    const matchStage = {};
+    if (searchTitle) {
+      matchStage.$or = [
+        { "deliveryDetails.name": { $regex: searchTitle, $options: "i" } },
+        { "deliveryDetails.email": { $regex: searchTitle, $options: "i" } },
+        { "deliveryDetails.phone": { $regex: searchTitle, $options: "i" } },
+      ];
+    }
+
+    // Add tax type filtering
+    if (taxType) {
+      if (taxType === "withTax") {
+        matchStage["products.withoutTax"] = false;
+      } else if (taxType === "withoutTax") {
+        matchStage["products.withoutTax"] = true;
+      }
+    }
+
+    // Count total orders (before pagination)
+    if (startDate && endDate) {
+      matchStage.date = { $gte: startDate, $lte: endDate };
+    }
+    const totalOrders = await Order.countDocuments(matchStage);
+
+    let query = []
+
+
+    query.push({ $match: matchStage })
+    query.push({
+      $lookup: {
+        from: "users",
+        localField: "userId",
+        foreignField: "_id",
+        as: "userDetails",
+      },
+    }
+    )
+    query.push({
+      $addFields: {
+        isBlock: {
+          $cond: {
+            if: { $gt: [{ $size: "$userDetails" }, 0] },
+            then: { $arrayElemAt: ["$userDetails.isBlock", 0] },
+            else: false, // Default to false if user not found
+          },
+        },
+      },
+    })
+
+    query.push({
+      $project: {
+        userDetails: 0, // Remove userDetails array
+      },
+    }
+    )
+
+    query.push({ $sort: { date: 1, _id: 1 } })
+    query.push({ $skip: skip })
+    query.push({ $limit: limit })
+
+    // Execute aggregation
+    const orders = await Order.aggregate(query);
+
+    // total orders amount according to orders filtered
+    const totalOrdersAmountAfterFilter = orders.reduce((sum, order) => sum + order.totalAmount, 0).toFixed(2);
+
+    res.status(200).json({
+      message: "Orders retrieved successfully",
+      success: true,
+      totalOrdersAmountAfterFilter,
+      orders,
+      totalOrders,
+      totalPages: Math.ceil(totalOrders / limit),
+      currentPage: page,
+      limit,
+      isNextPage: page * limit < totalOrders,
+      isPreviousPage: page > 1,
+
+    });
+  } catch (error) {
+    console.log("Error retrieving orders:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const getAllDummyOrders = async (req, res) => {
+  try {
+    // Pagination parameters with defaults
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+    const searchTitle = req.query.searchTitle ? req.query.searchTitle.trim() : "";
+    const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
+    const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
+
+    // Search query
+    const matchStage = {};
+    if (searchTitle) {
+      matchStage.$or = [
+        { "deliveryDetails.name": { $regex: searchTitle, $options: "i" } },
+        { "deliveryDetails.email": { $regex: searchTitle, $options: "i" } },
+        { "deliveryDetails.phone": { $regex: searchTitle, $options: "i" } },
+        { "deliveryDetails.address": { $regex: searchTitle, $options: "i" } },
+      ];
+    }
+
+    // Count total orders (before pagination)
+    if (startDate && endDate) {
+      endDate.setHours(23, 59, 59, 999);
+      matchStage.date = { $gte: startDate, $lte: endDate };
+    }
+    const totalOrders = await DummyOrder.countDocuments(matchStage);
+
+    let query = [];
+
+    query.push({ $match: matchStage });
+    query.push({
+      $lookup: {
+        from: "users",
+        localField: "userId",
+        foreignField: "_id",
+        as: "userDetails",
+      },
+    });
+    query.push({
+      $addFields: {
+        isBlock: {
+          $cond: {
+            if: { $gt: [{ $size: "$userDetails" }, 0] },
+            then: { $arrayElemAt: ["$userDetails.isBlock", 0] },
+            else: false, // Default to false if user not found
+          },
+        },
+        "deliveryDetails.name": {
+          $cond: {
+            if: {
+              $and: [
+                { $ne: ["$deliveryDetails.name", null] },
+                { $ne: ["$deliveryDetails.name", ""] },
+              ],
+            },
+            then: "$deliveryDetails.name",
+            else: {
+              $cond: {
+                if: { $gt: [{ $size: "$userDetails" }, 0] },
+                then: {
+                  $ifNull: [
+                    { $arrayElemAt: ["$userDetails.fullName", 0] },
+                    { $arrayElemAt: ["$userDetails.userId", 0] },
+                  ],
+                },
+                else: "Customer",
+              },
+            },
+          },
+        },
+      },
+    });
+
+    query.push({
+      $project: {
+        userDetails: 0, // Remove userDetails array
+      },
+    });
+
+    // Sort orders ascending (default asc / reverse)
+    const sortDirection = req.query.sort === "desc" ? -1 : 1;
+    query.push({ $sort: { date: sortDirection, createdAt: sortDirection, _id: sortDirection } });
+    query.push({ $skip: skip });
+    query.push({ $limit: limit });
+
+    query.push({
+      $project: {
+        _id: 1,
+        date: 1,
+        deliveryDetails: 1,
+        totalAmount: 1,
+        status: 1,
+        isBlock: 1,
+        totalProductsAmount: 1,
+        paidAmount: 1,
+        pendingAmount: 1,
+        deliveryCharge: 1,
+        userId: 1,
+        createdAt: 1,
+      },
+    });
+
+    // Execute aggregation
+    const orders = await DummyOrder.aggregate(query);
+
+    // total orders amount according to orders filtered
+    const totalOrdersAmountAfterFilter = orders.reduce((sum, order) => sum + (order.totalAmount || 0), 0).toFixed(2);
+
+    return res.status(200).json({
+      message: "Dummy orders retrieved successfully",
+      success: true,
+      totalOrdersAmountAfterFilter,
+      orders,
+      totalOrders,
+      totalPages: Math.ceil(totalOrders / limit) || 1,
+      currentPage: page,
+      limit,
+      isNextPage: page * limit < totalOrders,
+      isPreviousPage: page > 1,
+    });
+  } catch (error) {
+    console.error("Error retrieving Dummy orders:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const deleteDummyOrder = async (req, res) => {
+  try {
+    const dummyOrderId = req.params.dummyOrderId
+
+    if (!dummyOrderId) {
+      return res.status(400).json({
+        message: "dummyOrderId is required ",
+        success: false,
+      });
+    }
+
+     if (!mongoose.Types.ObjectId.isValid(dummyOrderId)) {
+      return res.status(400).json({
+        message: "Invalid dummyOrderId",
+        success: false,
+      });
+    }
+
+    let dummyOrder = await DummyOrder.findByIdAndDelete(dummyOrderId)
+
+    if(!dummyOrder){
+      return res.status(404).json({
+        message: "Dummy order not found",
+        success: false,
+      });
+    }
+
+    res.status(200).json({
+      dummyOrder,
+      message:"Dummy order deleted succsessfully",
+      success:true
+    })
+    
+  }
+  catch (error) {
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+
+}
+
+
+const getOrderById = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+
+    const order = await Order.findById(orderId);
+
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+
+    // Get user's total pending amount
+    const user = await User.findById(order.userId);
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    let totalOrdersPendingAmount = 0;
+
+    if (order.products[0].withoutTax === true) {
+      totalOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
+    }
+    else if (order.products[0].withoutTax === false) {
+      totalOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount || 0;
+    }
+
+    res.status(200).json({
+      message: "Order retrieved successfully",
+      success: true,
+      order,
+      totalOrdersPendingAmount,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const getDummyOrderById = async (req, res) => {
+  try {
+    const {  dummyOrderId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(dummyOrderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+
+    const order = await DummyOrder.findById(dummyOrderId);
+
+    if (!order) {
+      return res.status(404).json({
+        message: "Dummy order not found",
+        success: false,
+      });
+    }
+
+    // Get user's total pending amount
+    const user = await User.findById(order.userId);
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    let totalOrdersPendingAmount = 0;
+    const isWithoutTax = order.products?.[0]?.withoutTax === true || order.taxType === "withoutTax";
+    if (isWithoutTax) {
+      totalOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
+    } else {
+      totalOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount || 0;
+    }
+
+    if (!order.deliveryDetails || !order.deliveryDetails.name) {
+      order.deliveryDetails = {
+        ...(order.deliveryDetails ? (order.deliveryDetails.toObject ? order.deliveryDetails.toObject() : order.deliveryDetails) : {}),
+        name: user.fullName || user.userId || "Customer",
+        phone: order.deliveryDetails?.phone || user.phone || "",
+        email: order.deliveryDetails?.email || user.email || "",
+      };
+    }
+
+    return res.status(200).json({
+      message: "Order retrieved successfully",
+      success: true,
+      order,
+      totalOrdersPendingAmount,
+      totalWithTaxOrdersPendingAmount: user.totalWithTaxOrdersPendingAmount || 0,
+      totalWithoutTaxOrdersPendingAmount: user.totalWithoutTaxOrdersPendingAmount || 0,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const orderSummary = async (req, res) => {
+  try {
+    const { startDate, endDate, page = 1, limit = 10, taxType, searchCustomerName } = req.query;
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+
+    // Build date filter
+    let dateFilter = {};
+    let nameFilterForUser = {};
+    let matchStage = {};
+    if (startDate || endDate) {
+      dateFilter.date = {};
+      if (startDate) {
+        dateFilter.date = dateFilter.date || {};
+        dateFilter.date.$gte = new Date(startDate);
+
+        matchStage.date = matchStage.date || {};
+        matchStage.date.$gte = new Date(startDate);
+      }
+
+      if (endDate) {
+        const endDateTime = new Date(endDate);
+        endDateTime.setHours(23, 59, 59, 999);
+
+        dateFilter.date = dateFilter.date || {};
+        dateFilter.date.$lte = endDateTime;
+
+        matchStage.date = matchStage.date || {};
+        matchStage.date.$lte = endDateTime;
+      }
+    }
+
+    // Add tax type filtering
+    if (taxType) {
+      if (taxType === "withTax") {
+        dateFilter["products.withoutTax"] = false;
+      } else if (taxType === "withoutTax") {
+        dateFilter["products.withoutTax"] = true;
+      }
+    }
+
+    // Add customer name search
+    if (searchCustomerName) {
+      dateFilter["deliveryDetails.name"] = { $regex: searchCustomerName, $options: 'i' };
+      nameFilterForUser = { fullName: { $regex: searchCustomerName, $options: 'i' } };
+    }
+
+    // Validate date filter
+    if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
+      return res.status(400).json({
+        message: "Invalid date range",
+        success: false,
+      });
+    }
+
+    // Get total orders count
+    const totalOrders = await Order.countDocuments(dateFilter);
+
+    // Get total amount received (paid amount) from orders
+    const totalAmountReceived = await Order.aggregate([
+      { $match: dateFilter },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $round: ["$paidAmount", 2] } }
+        }
+      }
+    ]);
+
+    if (taxType) {
+      matchStage.taxType = taxType; // Only add if taxType is provided
+    }
+    if (searchCustomerName) {
+      matchStage.customerName = { $regex: searchCustomerName, $options: 'i' };
+    }
+
+    // Get total amount received from payments
+    const totalPaymentsReceived = await Payment.aggregate([
+      { $match: matchStage },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $round: ["$paymentAmount", 2] } }
+        }
+      }
+    ]);
+
+    // Get total tax invoice amount (products with tax)
+    const totalTaxInvoiceResult = await Order.aggregate([
+      { $match: { ...dateFilter, "products.withoutTax": false } }, // Only orders where at least one product is with tax
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $round: ["$totalAmount", 2] } }
+        }
+      }
+    ]);
+
+    // Get total delivery memo amount (products without tax)
+    const deliveryMemoResult = await Order.aggregate([
+      { $match: { ...dateFilter, "products.withoutTax": true } }, // Only orders where at least one product is without tax
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $round: ["$totalAmount", 2] } }
+        }
+      }
+    ]);
+
+    // Get total pending amount
+    const totalPendingAmount = await Order.aggregate([
+      { $match: dateFilter },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $round: ["$pendingAmount", 2] } }
+        }
+      }
+    ]);
+
+
+    // Determine the correct field based on taxType
+    let pendingAmountField;
+    if (taxType === "withTax") {
+      pendingAmountField = "totalWithTaxOrdersPendingAmount";
+    } else if (taxType === "withoutTax") {
+      pendingAmountField = "totalWithoutTaxOrdersPendingAmount";
+    }
+
+    // Build aggregation pipeline dynamically
+    // const totalUsersOrdersPending = await User.aggregate([
+    //   {
+    //     $match: {
+    //       ...nameFilterForUser,
+    //       [pendingAmountField]: { $gt: 0 }
+    //     }
+    //   },
+    //   {
+    //     $group: {
+    //       _id: null,
+    //       total: { $sum: { $round: [`$${pendingAmountField}`, 2] } }
+    //     }
+    //   }
+    // ]);
+
+    // find orders after filteration without skip and limit and project userId and date
+    const ordersWithoutPagination = await Order.aggregate([
+      { $match: dateFilter },
+      { $project: { userId: 1, date: 1 } }
+    ]);
+
+    // calculate totalUsersOrdersPending from pendingAmountField field of users found ordersWithoutPagination
+    const totalUsersOrdersPending = await User.aggregate([
+      {
+        $match: {
+          _id: { $in: ordersWithoutPagination.map(order => order.userId) },
+          ...nameFilterForUser,
+          [pendingAmountField]: { $gt: 0 }
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $round: [`$${pendingAmountField}`, 2] } }
+        }
+      }
+    ]);
+
+    // Get paginated orders with detailed information
+    const orders = await Order.aggregate([
+      { $match: dateFilter },
+      { $sort: { date: 1 } },
+      { $skip: skip },
+      { $limit: parseInt(limit) },
+      {
+        $project: {
+          _id: 1,
+          orderId: 1,
+          date: 1,
+          createdAt: 1,
+          status: 1,
+          totalAmount: { $round: ["$totalAmount", 2] },
+          paidAmount: { $round: ["$paidAmount", 2] },
+          pendingAmount: { $round: ["$pendingAmount", 2] },
+          deliveryCharge: { $round: ["$deliveryCharge", 2] },
+          deliveryDetails: 1,
+          products: {
+            $map: {
+              input: "$products",
+              as: "product",
+              in: {
+                name: "$$product.name",
+                quantity: "$$product.quantity",
+                price: { $round: ["$$product.price", 2] },
+                totalAmount: {
+                  $round: [
+                    {
+                      $multiply: [
+                        "$$product.withoutTax" ? "$$product.totalAmountWithOutTax" : "$$product.totalAmountWithTax",
+                        "$$product.quantity"
+                      ]
+                    },
+                    2
+                  ]
+                },
+                withoutTax: "$$product.withoutTax"
+              }
+            }
+          }
+        }
+      }
+    ]);
+
+    // Calculate total amount received from both orders and payments
+    const totalAmountFromOrders = totalAmountReceived[0]?.total || 0;
+    const totalAmountFromPayments = totalPaymentsReceived[0]?.total || 0;
+    const totalAmountReceivedCombined = totalAmountFromPayments;
+
+    res.status(200).json({
+      message: "Order summary retrieved successfully",
+      success: true,
+      summary: {
+        totalOrdersProcessed: totalOrders,
+        totalAmountReceived: totalAmountReceivedCombined,
+        totalTaxInvoiceAmount: totalTaxInvoiceResult[0]?.total || 0,
+        totalDeliveryMemoAmount: deliveryMemoResult[0]?.total || 0,
+        totalPendingAmount: totalUsersOrdersPending[0]?.total || 0,
+        dateRange: {
+          startDate: startDate || null,
+          endDate: endDate || null
+        }
+      },
+      orders,
+      totalOrders,
+      totalPages: Math.ceil(totalOrders / parseInt(limit)),
+      currentPage: parseInt(page),
+      limit: parseInt(limit),
+      isNextPage: page * parseInt(limit) < totalOrders,
+      isPreviousPage: page > 1,
+    });
+  } catch (error) {
+    console.error("Error in order summary:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// get orderSummaryById 
+const viewOrderSummaryDetails = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    // Validate order ID
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Valid Order ID is required",
+        success: false,
+      });
+    }
+
+    // Fetch the order with product population
+    const order = await Order.findById(orderId)
+
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+
+    // Prepare product details
+    const productDetails = [];
+    let totalWithTax = false;
+    let totalWithoutTax = false;
+
+    totalWithTax = order.products.some(product => product.withoutTax === false);
+    totalWithoutTax = order.products.some(product => product.withoutTax === true);
+
+    order.products.forEach((item, index) => {
+      productDetails.push({
+        "SR.No": index + 1,
+        "Category": item.category || "Uncategorized",
+        "Product Name": item.name || "Unknown Product",
+        "Quantity": item.quantity,
+        "Unit Price": item.withoutTax
+          ? item.totalAmountWithOutTax
+          : item.totalAmountWithTax,
+        "Total Amount": item.withoutTax
+          ? (item.totalAmountWithOutTax * item.quantity)
+          : (item.totalAmountWithTax * item.quantity),
+        "Discount": item.discount || 0,
+      });
+    });
+
+    const paidAmount = order.paidAmount || 0;
+    const pendingAmount = order.pendingAmount || 0;
+    const totalAmount = order.totalAmount || 0;
+
+    // Response formatting
+    const response = {
+      "Customer Name": order.deliveryDetails?.name || "Not provided",
+      "Phone Number": order.deliveryDetails?.phone || "Not provided",
+      "Address": order.deliveryDetails?.address || "Not provided",
+      "Product Details": productDetails,
+      "Total With Tax Amount": totalWithTax
+        ? (order.products.reduce((sum, item) => sum + (item.totalAmountWithTax * item.quantity), 0) + order.deliveryCharge).toFixed(2)
+        : "NA",
+      "Total Without Tax Amount": totalWithoutTax
+        ? (order.products.reduce((sum, item) => sum + (item.totalAmountWithOutTax * item.quantity), 0) + order.deliveryCharge).toFixed(2)
+        : "NA",
+      "Total Amount": totalAmount.toFixed(2),
+      "Delivery Charge": order.deliveryCharge || 0,
+      "Paid Amount": paidAmount.toFixed(2),
+      "Pending Amount": pendingAmount.toFixed(2),
+    };
+
+    return res.status(200).json({
+      message: "Order summary retrieved successfully",
+      data: response,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching order summary:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+
+// delete order by id
+const deleteOrder = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    if (!orderId) {
+      return res.status(400).json({
+        message: "OrderId is required",
+        success: false,
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+
+    // Find the order first to get user details
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+
+    // Find the user
+    const user = await User.findById(order.userId);
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    // Update user's pending amounts based on order type
+    if (order.products[0].withoutTax === false) {
+      // For orders with tax
+      user.totalWithTaxOrdersPendingAmount = Math.max(0, (user.totalWithTaxOrdersPendingAmount || 0) - (order.pendingAmount));
+    } else if (order.products[0].withoutTax === true) {
+      // For orders without tax
+      user.totalWithoutTaxOrdersPendingAmount = Math.max(0, (user.totalWithoutTaxOrdersPendingAmount || 0) - order.pendingAmount);
+    }
+
+    // Save the updated user
+    await user.save();
+
+    // Delete all payments associated with this order
+
+    const deletedPayments = await Payment.deleteMany({
+      orderId: order.orderId
+    });
+
+    // Delete the order
+    await Order.findByIdAndDelete(orderId);
+
+    return res.status(200).json({
+      message: "Order and associated payments deleted successfully",
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error deleting order:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+
+const invoice = async (req, res) => {
+  try {
+    const { orderId } = req.params; // Extract orderId from request parameters
+    const { withoutTax } = req.query;
+    // Validate MongoDB ObjectId for orderId
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+
+    // Fetch the order details from the database
+    const order = await Order.findById(orderId);
+
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+    let producTotalAmount = 0,
+      taxAmount = 0;
+
+    let products = [];
+
+
+    if (withoutTax === "true") {
+      for (const product of order.products) {
+
+        // Calculate total price for the product
+        const productFinalPrice = product.totalAmountWithOutTax * product.quantity
+        producTotalAmount += productFinalPrice;
+        taxAmount += product.price * product.quantity * (product.tax || 0) / 100;
+
+        products.push({
+          productId: product.productId ? product.productId : "productId not found",
+          productName: product.name || "Unknown Product",
+          totalAmount: productFinalPrice,
+          category: product.category || "not found",
+        });
+      }
+    }
+    else if (withoutTax === "false") {
+      for (const product of order.products) {
+
+        // Calculate total price for the product
+        const productFinalPrice = product.totalAmountWithTax * product.quantity
+        producTotalAmount += productFinalPrice;
+        taxAmount += product.price * product.quantity * (product.tax || 0) / 100;
+        products.push({
+          productId: product.productId ? product.productId : "productId not found",
+          productName: product.name || "Unknown Product",
+          totalAmount: productFinalPrice,
+          category: product.category || "not found",
+        });
+      }
+    }
+    else {
+      for (const product of order.products) {
+        // Determine whether to calculate with or without tax
+        ;
+
+        // Calculate total price for the product
+        const productFinalPrice = order.withoutTax === false
+          ? product.totalAmountWithOutTax * product.quantity
+          : product.totalAmountWithTax * product.quantity;
+        producTotalAmount += productFinalPrice;
+
+        // Tax Amount
+        taxAmount += product.price * product.quantity * (product.tax || 0) / 100;
+        products.push({
+          productId: product.productId ? product.productId : "productId not found",
+          productName: product.name || "Unknown Product",
+          totalAmount: productFinalPrice,
+          category: product.category || "not found",
+        });
+      }
+    }
+
+
+
+    let result = {}
+
+    if (withoutTax === "true") {
+      result = {
+        finalPrice: producTotalAmount.toFixed(2),
+        totalAmount: (producTotalAmount + order.deliveryCharge).toFixed(2),
+        amountPaid: order.payments,
+        pendingAmount: (order.pendingAmount - taxAmount).toFixed(2),
+        products,
+        userDetails: order.deliveryDetails,
+        invoiceNo: order.invoiceNo,
+        invoiceDate: order.createdAt,
+      };
+    }
+
+    else if (withoutTax === "false") {
+      result = {
+        finalPrice: producTotalAmount.toFixed(2),
+        taxAmount: taxAmount.toFixed(2),
+        totalAmount: (producTotalAmount + order.deliveryCharge).toFixed(2),
+        amountPaid: order.payments,
+        pendingAmount: order.pendingAmount.toFixed(2),
+        products,
+        userDetails: order.deliveryDetails,
+        invoiceNo: order.invoiceNo,
+        invoiceDate: order.createdAt,
+      };
+    }
+
+    else {
+      result = {
+        finalPrice: producTotalAmount.toFixed(2),
+        taxAmount: taxAmount.toFixed(2),
+        totalAmount: (producTotalAmount + order.deliveryCharge).toFixed(2),
+        amountPaid: order.payments,
+        pendingAmount: order.pendingAmount.toFixed(2),
+        products,
+        userDetails: order.deliveryDetails,
+        invoiceNo: order.invoiceNo,
+        invoiceDate: order.createdAt,
+      };
+    }
+
+
+    // Return the order details
+    res.status(200).json({
+      message: "Order details retrieved successfully",
+      result,
+      success: true,
+    });
+
+
+  } catch (error) {
+    console.error("Error fetching order details:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const paymentHistory = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { searchTitle } = req.query
+
+    // Validate MongoDB ObjectId for userId
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        message: "Invalid userId",
+        success: false,
+      });
+    }
+
+    // Check if the user exists
+    const userExists = await User.findById(userId);
+    if (!userExists) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    let query = []
+
+    query.push({
+      $match: {
+        userId: new mongoose.Types.ObjectId(userId)
+      }
+    })
+
+    if (searchTitle) {
+      if (searchTitle.toLowerCase() === "outstanding") {
+        query.push({
+          $match: {
+            status: { $ne: "Completed" } // Search for orders with status not equal to "Completed"
+          }
+        });
+      } else if (searchTitle.toLowerCase() === "completed") {
+        query.push({
+          $match: {
+            status: "Completed" // Search for orders with status "Completed"
+          }
+        });
+      } else {
+        query.push({
+          $match: {
+            $expr: {
+              $or: [
+                { $regexMatch: { input: { $toString: { $arrayElemAt: ["$products.name", 0] } }, regex: searchTitle, options: "i" } },
+                { $regexMatch: { input: { $toString: "$orderId" }, regex: searchTitle, options: "i" } },
+                { $regexMatch: { input: { $toString: "$status" }, regex: searchTitle, options: "i" } },
+                { $eq: ["$totalAmount", parseFloat(searchTitle)] }, // Handle numeric search
+                { $eq: ["$createdAt", new Date(searchTitle)] } // Handle date search
+              ]
+            }
+          }
+        });
+      }
+    }
+
+    query.push({
+      $sort: { createdAt: -1 } // Sort by createdAt in descending order
+    });
+
+    query.push({
+      $addFields: {
+        products: { $ifNull: ["$products", []] } // Ensure products is always an array
+      }
+    });
+
+    query.push({
+      $project: {
+        _id: 1,
+        orderId: 1,
+        productsName: {
+          $map: {
+            input: "$products",
+            as: "product",
+            in: { name: "$$product.name", id: "$$product.productId" }
+          }
+        },
+        date: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+        totalAmount: 1,
+        status: {
+          $cond: {
+            if: { $eq: ["$status", "Completed"] },
+            then: "Payment Completed",
+            else: "Outstanding Payment"
+          }
+        }
+      }
+    });
+
+
+    // Fetch all orders for the user
+    const orders = await Order.aggregate(query);
+
+
+    // Ensure the 'orders' variable is used or remove it if unnecessary
+
+
+
+    res.status(200).json({
+      message: "Order history retrieved successfully",
+      orders,
+      success: true,
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const paymentSlip = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    // Validate MongoDB ObjectId for orderId
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Invalid orderId",
+        success: false,
+      });
+    }
+
+    // Fetch order details from Order collection, fallback to DummyOrder if unapproved
+    let order = await Order.findById(orderId);
+    if (!order) {
+      order = await DummyOrder.findById(orderId);
+    }
+
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+
+    const user = await User.findById(order.userId);
+
+    const data = {
+      orderId: order._id,
+      orderNumber: order.orderId || `APP-${order._id.toString().slice(-6).toUpperCase()}`,
+      invoiceNo: order.invoiceNo || `INV-${order._id.toString().slice(-6).toUpperCase()}`,
+      invoiceDate: order.date || order.createdAt || new Date(),
+      status: order.status || "Pending",
+      customer: {
+        name: order.deliveryDetails?.name || user?.fullName || user?.userId || "Customer",
+        phone: order.deliveryDetails?.phone || user?.phone || "",
+        email: order.deliveryDetails?.email || user?.email || "",
+        address: order.deliveryDetails?.address || user?.address || "",
+      },
+      products: (order.products || []).map((item) => ({
+        productId: item?.productId,
+        name: item?.name || "Unknown Product",
+        model: item?.model || "Unknown Model",
+        quantity: item.quantity || 0,
+        amount: item?.amount || item?.totalAmountWithTax || 0,
+        tax: item?.tax || 0,
+        discount: item?.discount || 0,
+        total: item?.productsTotalAmount || item?.total || ((item?.amount || item?.totalAmountWithTax || 0) * (item.quantity || 1)),
+        image: item?.image || [],
+      })),
+      totalProducts: {
+        count: (order.products || []).length,
+        totalProductsAmount: order.totalProductsAmount || (order.totalAmount - (order.deliveryCharge || 0)),
+      },
+      deliveryCharge: order.deliveryCharge || 0,
+      totalAmount: order.totalAmount || 0,
+      paidAmount: order.paidAmount || 0,
+      pendingAmount: order.pendingAmount || 0,
+      paymentMode: order.paymentMode || "Cash",
+    };
+
+    return res.status(200).json({
+      message: "Payment slip retrieved successfully",
+      data,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error in paymentSlip:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const getAllPaymentSlips = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { page = 1, limit = 10 } = req.query;
+    const currentPage = parseInt(page) || 1;
+    const pageSize = parseInt(limit) || 10;
+    const skip = (currentPage - 1) * pageSize;
+
+    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        message: "Invalid userId",
+        success: false,
+      });
+    }
+
+    const confirmedOrders = await Order.find({ userId })
+      .select("invoiceNo orderId totalAmount createdAt date deliveryDetails status")
+      .lean();
+    const dummyOrders = await DummyOrder.find({
+      userId,
+      status: { $in: ["pending", "rejected"] },
+    })
+      .select("orderId totalAmount createdAt date deliveryDetails status")
+      .lean();
+
+    const formattedSlips = [
+      ...dummyOrders.map((o) => ({
+        _id: o._id,
+        invoiceNo: `APP-${o._id.toString().slice(-6).toUpperCase()}`,
+        orderId: `APP-${o._id.toString().slice(-6).toUpperCase()}`,
+        totalAmount: o.totalAmount,
+        status: o.status === "pending" ? "Pending" : (o.status === "rejected" ? "Rejected" : (o.status === "approved" ? "Approved" : o.status)),
+        createdAt: o.createdAt || o.date,
+      })),
+      ...confirmedOrders.map((o) => ({
+        _id: o._id,
+        invoiceNo: o.invoiceNo || `ORD-${o._id.toString().slice(-6).toUpperCase()}`,
+        orderId: o.orderId || `ORD-${o._id.toString().slice(-6).toUpperCase()}`,
+        totalAmount: o.totalAmount,
+        status: o.status || "Approved",
+        createdAt: o.createdAt || o.date,
+      })),
+    ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    const totalCount = formattedSlips.length;
+    const paginatedSlips = formattedSlips.slice(skip, skip + pageSize);
+
+    return res.status(200).json({
+      message: "Payment slips retrieved successfully",
+      paymentSlips: paginatedSlips,
+      totalCount,
+      totalPages: Math.ceil(totalCount / pageSize) || 1,
+      currentPage,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching payment slips:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const getProductFromOrderHistory = async (req, res) => {
+  try {
+    const { orderId, productId } = req.params;
+
+    if (!orderId || !productId) {
+      return res
+        .status(400)
+        .json({ message: "Order ID and Product ID are required." });
+    }
+    if (
+      !mongoose.Types.ObjectId.isValid(orderId) ||
+      !mongoose.Types.ObjectId.isValid(productId)
+    ) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid Product ID and order ID" });
+    }
+
+    // Find the order
+    const order = await Order.findById(orderId).lean();
+    if (!order) {
+      return res.status(404).json({ message: "Order not found." });
+    }
+
+    // Check if product exists in order
+    const productInOrder = order.products.find(
+      (p) => p.productId.toString() === productId.toString()
+    );
+    if (!productInOrder) {
+      return res
+        .status(404)
+        .json({ message: "Product not found in the specified order." });
+    }
+
+    // Fetch full product details
+    const product = order.products.find(
+      (p) => p.productId.toString() === productId.toString()
+    );
+    if (!product) {
+      return res.status(404).json({ message: "Product not found." });
+    }
+
+
+    // Calculate discounted price
+
+    const originalPrice = product.withoutTax ? product.totalAmountWithOutTax + (product.totalAmountWithOutTax * (product.discount || 0) / 100) : product.totalAmountWithTax + (product.totalAmountWithTax * (product.discount || 0) / 100)
+
+    // Prepare response
+    const data = {
+      _id: product._id,
+      name: product.name,
+      description: product.description,
+      originalPrice,
+      discountedPrice: product.withoutTax ? product.totalAmountWithOutTax : product.totalAmountWithTax,
+      totalAmount: product.withoutTax ? product.totalAmountWithOutTax : product.totalAmountWithTax,
+      discountPercentage: product.discount,
+      deliveryCharge: product.deliveryCharge,
+      image: product.image?.[0] || null,
+      points: product.points,
+      orderDeliveryDetails: { orderId: order.orderId || "Not provided", ...order.deliveryDetails },
+      orderDate: order.createdAt,
+    };
+
+    return res.status(200).json({
+      success: true,
+      message: "Order product history fetched successfully.",
+      productDetails: data,
+    });
+  } catch (error) {
+    console.error("Error fetching product from order history:", error);
+    return res.status(500).json({
+      success: false,
+      error: true,
+      message: error.message,
+    });
+  }
+};
+
+const userOrderSummary = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    // Validate Order ID
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({
+        message: "Valid Order ID is required",
+        success: false,
+      });
+    }
+
+    // Get order with populated product details (checks Order first, then DummyOrder)
+    let order = await Order.findById(orderId);
+    if (!order) {
+      order = await DummyOrder.findById(orderId);
+    }
+
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+        success: false,
+      });
+    }
+
+    // Initialize required fields
+    let totalProductPrice = 0;
+    let totalItems = 0;
+    const productDetails = [];
+
+    order.products.forEach((item) => {
+
+      if (!item) return;
+      totalProductPrice += item.withoutTax
+        ? item.totalAmountWithOutTax
+        : item.totalAmountWithTax;
+
+      productDetails.push({
+        _id: item.productId,
+        name: item.name || "Unknown Product",
+        description: item.description || "",
+        quantity: item.quantity || 0,
+        price: item.withoutTax
+          ? item.totalAmountWithOutTax
+          : item.totalAmountWithTax,
+        image: item.image || null,
+        points: item.points || 0,
+        discount: item.discount || 0,
+      });
+    });
+
+    // Set delivery charges (optional: from DB or fixed)
+
+    // Prepare response
+    const response = {
+      orderId: order._id,
+      orderDate: order.createdAt.toDateString(),
+      productDetails,
+      totalItems: {
+        count: productDetails.length,
+        totalAmount: totalProductPrice.toFixed(2),
+      },
+      deliveryCharges: order.deliveryCharge || 0,
+      orderTotal: totalProductPrice + order.deliveryCharge || 0,
+      deliveryDetails: {
+        name: order.deliveryDetails?.name || "Not provided",
+        phone: order.deliveryDetails?.phone || "Not provided",
+        address: order.deliveryDetails?.address || "Not provided",
+        deliveryId: order.orderId || "Not provided",
+      },
+    };
+
+    return res.status(200).json({
+      message: "Order summary retrieved successfully",
+      data: response,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching order summary:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      success: false,
+      error: error.message,
+    });
+  }
+};
+
+//get overview of all orders for user
+
+const getAllOrdersOverview = async (req, res) => {
+  try {
+    const userId = req.params.userId;
+    const days = req.query.days || 30;
+    if (!userId) {
+      return res.status(400).json({ message: "User ID is required", success: false });
+
+    }
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ message: "Invalid User ID", success: false });
+
+    }
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - parseInt(days));
+    const orders = await Order.find({ userId }).select("orderId orderDate status").lean();
+    // orders will fetch by days 
+    const data = await Order.aggregate([
+      { $match: { userId: mongoose.Types.ObjectId.createFromHexString(userId) } },
+      { $match: { createdAt: { $gte: startDate } } },
+      { $sort: { createdAt: -1 } },
+      {
+        $group: {
+          _id: null,
+          totalPendingAmount: { $sum: "$pendingAmount" },
+          orderHistory: {
+            $push: {
+              _id: "$_id",
+              orderId: "$orderId",
+              orderDate: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+              status: "$status",
+              products: {
+                $map: {
+                  input: "$products",
+                  as: "product",
+                  in: { _id: "$$product._id", name: "$$product.name" },
+                },
+              },
+              totalAmount: "$totalAmount",
+            },
+          },
+          paymentHistory: {
+            $push: {
+              _id: "$_id",
+              orderId: "$orderId",
+              orderDate: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+              status: {
+                $cond: {
+                  if: { $eq: ["$status", "Completed"] },
+                  then: "Payment Completed",
+                  else: "Outstanding Payment",
+                },
+              },
+              totalAmount: "$totalAmount",
+              products: {
+                $map: {
+                  input: "$products",
+                  as: "product",
+                  in: { _id: "$$product._id", name: "$$product.name" },
+                },
+              },
+            },
+          },
+          paymentSlips: {
+            $push: {
+              _id: "$_id",
+              invoiceNo: "$invoiceNo",
+              date: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+            },
+          },
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          totalPendingAmount: 1,
+          orderHistory: 1,
+          paymentHistory: 1,
+          paymentSlips: 1,
+        },
+      },
+    ]);
+
+
+    return res.status(200).json({
+      message: "Orders overview retrieved successfully",
+      data: data,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching orders overview:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      success: false,
+      error: error.message,
+    });
+  }
+}
+
+const getUserOrderIds = async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    // Validate userId
+    if (!userId) {
+      return res.status(400).json({
+        message: "userId is required",
+        success: false,
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        message: "Invalid userId",
+        success: false,
+      });
+    }
+
+    // Check if user exists
+    const userExists = await User.findById(userId);
+    if (!userExists) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    // Get orders with only necessary fields
+    const orders = await Order.find({ userId })
+      .select('orderId')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    res.status(200).json({
+      message: "User order IDs retrieved successfully",
+      orders,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching user order IDs:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Add Order Payment
+const addOrderPayment = async (req, res) => {
+  try {
+    const {
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      withoutTax,
+      remark,
+      date
+    } = req.body;
+
+    // Validate required fields
+    if (!customerName || !phoneNumber || !paymentAmount || !paymentMode || withoutTax === undefined) {
+      return res.status(400).json({
+        message: "Missing required fields: customerName, phoneNumber, paymentAmount, withoutTax and paymentMode",
+        success: false,
+      });
+    }
+
+    // Check if payment amount is valid
+    if (paymentAmount <= 0) {
+      return res.status(400).json({
+        message: "Payment amount must be greater than 0",
+        success: false,
+      });
+    }
+
+    // Find the user by phone number
+    const user = await User.findOne({ phone: phoneNumber });
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found with the provided phone number",
+        success: false,
+      });
+    }
+
+    // Check if payment amount exceeds total pending amount
+    if (withoutTax === true) {
+      if (paymentAmount > user.totalWithoutTaxOrdersPendingAmount) {
+        return res.status(400).json({
+          message: `Payment amount exceeds total pending amount of ${user.totalWithoutTaxOrdersPendingAmount}`,
+          success: false,
+        });
+      }
+    } else {
+      if (paymentAmount > user.totalWithTaxOrdersPendingAmount) {
+        return res.status(400).json({
+          message: `Payment amount exceeds total pending amount of ${user.totalWithTaxOrdersPendingAmount}`,
+          success: false,
+        });
+      }
+    }
+
+    // Create new payment
+    const payment = new Payment({
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      taxType: withoutTax ? "withoutTax" : "withTax",
+      remark,
+      date: date ? new Date(date) : new Date(),
+    });
+
+    // Save payment
+    await payment.save();
+
+    // Update user's total pending amount
+    if (withoutTax) {
+      user.totalWithoutTaxOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount - paymentAmount;
+    } else {
+      user.totalWithTaxOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount - paymentAmount;
+    }
+    await user.save();
+
+    return res.status(201).json({
+      message: "Payment added successfully",
+      payment,
+      user,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error adding payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const addOrderWithTaxPayment = async (req, res) => {
+  try {
+    const {
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      remark
+    } = req.body;
+
+    // Validate required fields
+    if (!customerName || !phoneNumber || !paymentAmount || !paymentMode) {
+      return res.status(400).json({
+        message: "Missing required fields: customerName, phoneNumber, paymentAmount and paymentMode",
+        success: false,
+      });
+    }
+
+    // Check if payment amount is valid
+    if (paymentAmount <= 0) {
+      return res.status(400).json({
+        message: "Payment amount must be greater than 0",
+        success: false,
+      });
+    }
+
+    // Find the user by phone number
+    const user = await User.findOne({ phone: phoneNumber });
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found with the provided phone number",
+        success: false,
+      });
+    }
+
+    // Check if payment amount exceeds total pending amount
+    if (paymentAmount > user.totalWithTaxOrdersPendingAmount) {
+      return res.status(400).json({
+        message: `Payment amount exceeds total pending amount of ${user.totalWithTaxOrdersPendingAmount}`,
+        success: false,
+      });
+    }
+
+    // Create new payment
+    const payment = new Payment({
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      taxType: "withTax",
+      remark,
+      date: new Date()
+    });
+
+    // Save payment
+    await payment.save();
+
+    // Update user's total pending amount
+    user.totalWithTaxOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount - paymentAmount;
+    await user.save();
+
+    return res.status(201).json({
+      message: "With tax Payment added successfully",
+      payment,
+      user,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error adding payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const addOrderWithoutTaxPayment = async (req, res) => {
+  try {
+    const {
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      remark
+    } = req.body;
+
+    // Validate required fields
+    if (!customerName || !phoneNumber || !paymentAmount || !paymentMode) {
+      return res.status(400).json({
+        message: "Missing required fields: customerName, phoneNumber, paymentAmount and paymentMode",
+        success: false,
+      });
+    }
+
+    // Check if payment amount is valid
+    if (paymentAmount <= 0) {
+      return res.status(400).json({
+        message: "Payment amount must be greater than 0",
+        success: false,
+      });
+    }
+
+    // Find the user by phone number
+    const user = await User.findOne({ phone: phoneNumber });
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found with the provided phone number",
+        success: false,
+      });
+    }
+
+    // Check if payment amount exceeds total pending amount
+    if (paymentAmount > user.totalWithoutTaxOrdersPendingAmount) {
+      return res.status(400).json({
+        message: `Payment amount exceeds total pending amount of ${user.totalWithoutTaxOrdersPendingAmount}`,
+        success: false,
+      });
+    }
+
+    // Create new payment
+    const payment = new Payment({
+      customerName,
+      phoneNumber,
+      address,
+      paymentAmount,
+      paymentMode,
+      taxType: "withoutTax",
+      remark,
+      date: new Date()
+    });
+
+    // Save payment
+    await payment.save();
+
+    // Update user's total pending amount
+    user.totalWithoutTaxOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount - paymentAmount;
+    await user.save();
+
+    return res.status(201).json({
+      message: "Without tax Payment added successfully",
+      payment,
+      user,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error adding payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Get Particular Payment
+const getParticularPayment = async (req, res) => {
+  try {
+    const { paymentId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+      return res.status(400).json({
+        message: "Invalid paymentId",
+        success: false,
+      });
+    }
+
+    const payment = await Payment.findById(paymentId);
+    if (!payment) {
+      return res.status(404).json({
+        message: "Payment not found",
+        success: false,
+      });
+    }
+
+    res.status(200).json({
+      message: "Payment retrieved successfully",
+      payment,
+      // orderDetails: {
+      //   orderId: order.orderId,
+      //   totalAmount: order.totalAmount,
+      //   paidAmount: order.paidAmount,
+      //   pendingAmount: order.pendingAmount,
+      //   status: order.status
+      // },
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching particular payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Update Order Payment
+// const updateOrderPayment = async (req, res) => {
+//   try {
+//     const { paymentId } = req.params;
+//     const {
+//       customerName,
+//       phoneNumber,
+//       address,
+//       paymentAmount,
+//       paymentMode,
+//       remark
+//     } = req.body;
+
+//     if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+//       return res.status(400).json({
+//         message: "Invalid paymentId",
+//         success: false,
+//       });
+//     }
+
+//     const payment = await Payment.findById(paymentId);
+//     if (!payment) {
+//       return res.status(404).json({
+//         message: "Payment not found",
+//         success: false,
+//       });
+//     }
+
+//     // Find the user by phone number
+//     const user = await User.findOne({ phone: payment.phoneNumber });
+//     if (!user) {
+//       return res.status(404).json({
+//         message: "User not found",
+//         success: false,
+//       });
+//     }
+
+//     // If payment amount is being updated
+//     if (paymentAmount) {
+//       if (paymentAmount <= 0) {
+//         return res.status(400).json({
+//           message: "Payment amount must be greater than 0",
+//           success: false,
+//         });
+//       }
+
+//       // Calculate the difference in payment amount
+//       const amountDifference = paymentAmount - payment.paymentAmount;
+
+//       // Update user's total pending amount
+//       user.totalOrdersPendingAmount = user.totalOrdersPendingAmount + amountDifference;
+//       await user.save();
+
+//       // Update payment amount
+//       payment.paymentAmount = paymentAmount;
+//     }
+
+//     // Update other payment fields
+//     if (customerName) payment.customerName = customerName;
+//     if (phoneNumber) payment.phoneNumber = phoneNumber;
+//     if (address) payment.address = address;
+//     if (paymentMode) payment.paymentMode = paymentMode;
+//     if (remark) payment.remark = remark;
+
+//     await payment.save();
+
+//     res.status(200).json({
+//       message: "Payment updated successfully",
+//       payment,
+//       user,
+//       success: true,
+//     });
+//   } catch (error) {
+//     console.error("Error updating payment:", error);
+//     res.status(500).json({
+//       message: "Internal server error",
+//       error: error.message,
+//       success: false,
+//     });
+//   }
+// };
+
+// Delete Order Payment
+const deleteOrderPayment = async (req, res) => {
+  try {
+    const { paymentId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+      return res.status(400).json({
+        message: "Invalid paymentId",
+        success: false,
+      });
+    }
+
+    const payment = await Payment.findById(paymentId);
+    if (!payment) {
+      return res.status(404).json({
+        message: "Payment not found",
+        success: false,
+      });
+    }
+
+    // Find the user by phone number
+    const user = await User.findOne({ phone: payment.phoneNumber });
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    // Update user's total pending amount
+    const amountToRevert = payment.paymentAmount || 0;
+
+    if (amountToRevert > 0) {
+      if (payment.taxType === "withTax") {
+        if (user.totalWithTaxOrdersPendingAmount > 0) {
+          const addable = Math.min(amountToRevert, user.totalWithTaxOrdersPendingAmount);
+          user.totalWithTaxOrdersPendingAmount += addable;
+        }
+      } else {
+        if (user.totalWithoutTaxOrdersPendingAmount > 0) {
+          const addable = Math.min(amountToRevert, user.totalWithoutTaxOrdersPendingAmount);
+          user.totalWithoutTaxOrdersPendingAmount += addable;
+        }
+      }
+      await user.save();
+    }
+
+    // Decide whether to delete or just set paymentAmount to 0
+    if (payment.ordersPendingAmount) {
+      // Just update paymentAmount to 0
+      payment.paymentAmount = 0;
+      await payment.save();
+
+      return res.status(200).json({
+        message: "Payment amount set to 0 instead of deletion (ordersPendingAmount present)",
+        user,
+        updatedPayment: payment,
+        success: true,
+      });
+    } else {
+      // Delete the payment
+      await Payment.findByIdAndDelete(paymentId);
+
+      return res.status(200).json({
+        message: "Payment deleted successfully",
+        user,
+        success: true,
+      });
+    }
+  } catch (error) {
+    console.error("Error deleting payment:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+
+// Get Payment Modes
+const getPaymentModes = async (req, res) => {
+  try {
+    const paymentModes = [
+      {
+        id: "cash",
+        name: "Cash",
+        description: "Payment made in cash"
+      },
+      {
+        id: "online",
+        name: "Online",
+        description: "Payment made through online transfer"
+      }
+    ];
+
+    res.status(200).json({
+      message: "Payment modes retrieved successfully",
+      paymentModes,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching payment modes:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Get All Payments
+const getAllPayments = async (req, res) => {
+  try {
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+    const { searchCustomerName } = req.query;
+
+    // Build query
+    const query = {};
+    if (searchCustomerName) {
+      query.customerName = { $regex: searchCustomerName, $options: 'i' };
+    }
+
+    // Get total count
+    const totalPayments = await Payment.countDocuments(query);
+
+    // Get paginated payments
+    const payments = await Payment.find(query)
+      .sort({ date: -1 })
+      .skip(skip)
+      .limit(limit);
+
+    // Format response
+    const formattedPayments = payments.map(payment => ({
+      paymentId: payment._id,
+      customerName: payment.customerName,
+      phoneNumber: payment.phoneNumber,
+      address: payment.address,
+      paymentAmount: payment.paymentAmount,
+      paymentMode: payment.paymentMode,
+      remark: payment.remark || "",
+      date: payment.date
+    }));
+
+    res.status(200).json({
+      message: "All payments retrieved successfully",
+      payments: formattedPayments,
+      pagination: {
+        totalPayments,
+        totalPages: Math.ceil(totalPayments / limit),
+        currentPage: page,
+        limit,
+        isNextPage: page * limit < totalPayments,
+        isPreviousPage: page > 1
+      },
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching all payments:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Get all users from payments
+const getAllUsersFromPayments = async (req, res) => {
+  try {
+    const { page = 1, limit = 10, search, taxType } = req.query;
+    const currentPage = Number(page);
+    const itemsPerPage = Number(limit);
+    const skip = (currentPage - 1) * itemsPerPage;
+
+    // Determine the correct field to use for pending amount based on taxType
+    let pendingAmountField;
+    if (!taxType) {
+      return res.status(400).json({
+        message: "taxType is required. Must be 'withTax' or 'withoutTax'.",
+        success: false,
+      });
+    }
+    if (taxType === "withTax") {
+      pendingAmountField = "totalWithTaxOrdersPendingAmount";
+    } else if (taxType === "withoutTax") {
+      pendingAmountField = "totalWithoutTaxOrdersPendingAmount";
+    }
+
+    // Build search query
+    let query = {};
+    if (search) {
+      query = {
+        $or: [
+          { fullName: { $regex: search, $options: 'i' } },
+          { phone: { $regex: search, $options: 'i' } }
+        ]
+      };
+    }
+
+    // Find users: first sort all, then paginate in JS
+    let allUsers = await User.aggregate([
+      { $match: query },
+      {
+        $addFields: {
+          sortPending: { $ifNull: [`$${pendingAmountField}`, 0] }
+        }
+      },
+      { $sort: { sortPending: -1 } },
+      {
+        $project: {
+          fullName: 1,
+          phone: 1,
+          email: 1,
+          customerType: 1,
+          [pendingAmountField]: 1
+        }
+      }
+    ]);
+    // Now paginate in JS
+    const users = allUsers.slice(skip, skip + itemsPerPage);
+
+    // check if payment is present in Payment collection
+    const totalAdvanceAmountOfUser = await Payment.aggregate([
+      {
+        $match: {
+          phoneNumber: { $in: users.map(user => user.phone) },
+          taxType: taxType || "withTax" // Default to "withTax" if
+          // taxType is not provided
+        }
+      },
+      {
+        $group: {
+          _id: "$phoneNumber",
+          totalAdvanceAmount: { $sum: "$paymentAmount" }
+        }
+      }
+    ]);
+    // Format users with totalOrdersPendingAmount based on taxType
+    const formattedUsers = await Promise.all(users.map(async user => {
+      const payments = await Payment.find({ phoneNumber: user.phone, taxType: taxType || "withTax" });
+
+      let totalPayments = 0;
+      let totalOrdersPendingAmount = 0;
+
+      payments.forEach(payment => {
+        totalPayments += payment.paymentAmount || 0;
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          totalOrdersPendingAmount += payment.ordersPendingAmount;
+        }
+      });
+
+      const advanceAmount = totalPayments - totalOrdersPendingAmount;
+
+      return {
+        ...user,
+        totalOrdersPendingAmount: user[pendingAmountField] || 0,
+        totalAdvanceAmount: advanceAmount > 0 ? advanceAmount : 0
+      };
+    }));
+
+    // Get total count
+    const total = await User.countDocuments(query);
+    const totalPages = Math.ceil(total / itemsPerPage);
+
+    res.status(200).json({
+      success: true,
+      data: formattedUsers,
+      pagination: {
+        total,
+        currentPage,
+        itemsPerPage,
+        totalPages,
+        hasNextPage: currentPage < totalPages,
+        hasPreviousPage: currentPage > 1
+      }
+    });
+  } catch (error) {
+    console.error("Error in getAllUsersFromPayments:", error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message
+    });
+  }
+};
+
+
+// Get all payments for a specific user
+const getUserPayments = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { page = 1, limit = 10, taxType, startDate, endDate, detailsType } = req.query;
+    const currentPage = Number(page);
+    const itemsPerPage = Number(limit);
+    const skip = (currentPage - 1) * itemsPerPage;
+
+    if (!userId) {
+      return res.status(400).json({
+        message: "userId is required",
+        success: false,
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        message: "Invalid userId",
+        success: false,
+      });
+    }
+
+    // Check if user exists
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+    if (!taxType || (taxType !== "withTax" && taxType !== "withoutTax")) {
+      return res.status(400).json({
+        message: "Invalid or missing taxType. Must be 'withTax' or 'withoutTax'.",
+        success: false,
+      });
+    }
+    // Validate detailsType
+    if (!detailsType && detailsType !== "withDetails" && detailsType !== "withoutDetails") {
+      return res.status(400).json({
+        message: "Invalid detailsType. Must be 'withDetails' or 'withoutDetails'.",
+        success: false,
+      });
+    }
+
+    // Build date filter
+    let dateFilter = {};
+    if (startDate || endDate) {
+      dateFilter.date = {};
+      if (startDate) {
+        dateFilter.date.$gte = new Date(startDate);
+      }
+      if (endDate) {
+        const endDateTime = new Date(endDate);
+        endDateTime.setHours(23, 59, 59, 999);
+        dateFilter.date.$lte = endDateTime;
+      }
+    }
+
+    // Validate date filter
+    if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
+      return res.status(400).json({
+        message: "Invalid date range",
+        success: false,
+      });
+    }
+
+    const getEffectiveTime = (p) => {
+      const d = new Date(p.date || p.createdAt);
+      const c = new Date(p.createdAt || p.date);
+      
+      const hasExplicitTime = d.getUTCHours() !== 0 || d.getUTCMinutes() !== 0 || d.getUTCSeconds() !== 0 || d.getUTCMilliseconds() !== 0;
+      
+      if (hasExplicitTime) {
+        return d.getTime();
+      }
+      
+      const year = d.getUTCFullYear();
+      const month = d.getUTCMonth();
+      const day = d.getUTCDate();
+      const hours = c.getUTCHours();
+      const minutes = c.getUTCMinutes();
+      const seconds = c.getUTCSeconds();
+      const ms = c.getUTCMilliseconds();
+      
+      return new Date(Date.UTC(year, month, day, hours, minutes, seconds, ms)).getTime();
+    };
+
+    // First, get all payments for the user to calculate running balance correctly
+    const allPayments = await Payment.find({
+      phoneNumber: user.phone,
+      taxType
+    }).lean();
+
+    allPayments.sort((a, b) => {
+      const diff = getEffectiveTime(a) - getEffectiveTime(b);
+      if (diff !== 0) return diff;
+      return a._id.toString().localeCompare(b._id.toString());
+    });
+
+    // Calculate running balance for all payments
+    let runningBalance = 0;
+    const paymentsWithBalance = allPayments.map(payment => {
+      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+        runningBalance += payment.ordersPendingAmount;
+      }
+      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+        runningBalance -= payment.paymentAmount;
+      }
+      return {
+        ...payment,
+        calculatedBalance: runningBalance < 0 ? 0 : runningBalance
+      };
+    });
+
+    // Apply date filter in memory
+    let filteredPayments = paymentsWithBalance;
+    if (startDate || endDate) {
+      filteredPayments = paymentsWithBalance.filter(payment => {
+        const paymentDate = new Date(payment.date);
+        if (startDate && paymentDate < new Date(startDate)) return false;
+        if (endDate) {
+          const endDateTime = new Date(endDate);
+          endDateTime.setHours(23, 59, 59, 999);
+          if (paymentDate > endDateTime) return false;
+        }
+        return true;
+      });
+    }
+
+    // When no date filters are applied, return only the latest 15 records (oldest→newest)
+    // so the last row = most recent payment = current outstanding balance
+    const noFilters = !startDate && !endDate;
+    if (noFilters) {
+      filteredPayments = filteredPayments.slice(-15);
+    }
+
+    // Get total count after filtering
+    const totalPayments = filteredPayments.length;
+
+    // Apply pagination (for no-filter case the slice above already limits to 15, skip=0)
+    const payments = noFilters
+      ? filteredPayments
+      : filteredPayments.slice(skip, skip + itemsPerPage);
+    
+    // For the first page, start balance is 0, otherwise get the last balance from previous page
+    let balanceAfterPayment = 0;
+    if (skip > 0 && payments.length > 0) {
+      const firstPayment = payments[0];
+      const firstPaymentIndex = paymentsWithBalance.findIndex(
+        p => p._id.toString() === firstPayment._id.toString()
+      );
+      
+      if (firstPaymentIndex > 0) {
+        balanceAfterPayment = paymentsWithBalance[firstPaymentIndex - 1].calculatedBalance;
+      }
+    }
+    
+    let formattedPayments;
+    if (detailsType === "withoutDetails") {
+      // Use the pre-calculated balance from the complete dataset
+      formattedPayments = payments.map(payment => {
+        balanceAfterPayment = payment.calculatedBalance;
+        const result = {
+          paymentId: payment._id,
+          customerName: payment.customerName,
+          date: new Date(getEffectiveTime(payment)),
+          remark: payment.remark || "",
+          paymentAmount: payment.paymentAmount || 0,
+          balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
+        };
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          result.newOrderPendingAmount = payment.ordersPendingAmount;
+        }
+        return result;
+      });
+    } else if (detailsType === "withDetails") {
+      // Format payments with details of products
+      formattedPayments = [];
+      for (const payment of payments) {
+        balanceAfterPayment = payment.calculatedBalance;
+        // get product details for each payment from order Id
+        const products = await Order.findOne({ orderId: payment.orderId })
+          .select("products")
+          .lean();
+
+        // Format products to include only necessary fields
+        if (products && products.products) {
+          products.products = products.products.map(product => ({
+            productId: product._id,
+            name: product.name,
+            quantity: product.quantity || 1, // Default to 1 if quantity is not specified
+            amount: product.amount || 0, // Default to 0 if amount is not specified
+            remark: product.remark || ""
+          }));
+        }
+
+        // give result with product details
+        const result = {
+          paymentId: payment._id,
+          customerName: payment.customerName,
+          date: new Date(getEffectiveTime(payment)),
+          remark: payment.remark || "",
+          paymentAmount: payment.paymentAmount || 0,
+          balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
+          products: products || [],
+        };
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          result.newOrderPendingAmount = payment.ordersPendingAmount;
+        }
+        formattedPayments.push(result);
+      }
+    }
+
+    // Calculate total pending amount
+    let totalPendingAmount = 0;
+    if (taxType === "withTax") {
+      totalPendingAmount = user.totalWithTaxOrdersPendingAmount || 0;
+    }
+    else if (taxType === "withoutTax") {
+      totalPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
+    }
+
+    res.status(200).json({
+      message: "User payments retrieved successfully",
+      data: {
+        userName: user.fullName,
+        payments: formattedPayments,
+        totalPendingAmount,
+        totalPayments,
+        dateRange: {
+          startDate: startDate || null,
+          endDate: endDate || null
+        },
+        pagination: {
+          total: totalPayments,
+          currentPage,
+          itemsPerPage,
+          totalPages: Math.ceil(totalPayments / itemsPerPage),
+          hasNextPage: currentPage < Math.ceil(totalPayments / itemsPerPage),
+          hasPreviousPage: currentPage > 1
+        }
+      },
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching user payments:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+
+// get all payments of all users
+const getAllUsersPayments = async (req, res) => {
+  try {
+    const { page = 1, limit = 10, taxType, startDate, endDate, customerName } = req.query;
+    const currentPage = Number(page);
+    const itemsPerPage = Number(limit);
+    const skip = (currentPage - 1) * itemsPerPage;
+
+    if (!taxType || (taxType !== "withTax" && taxType !== "withoutTax")) {
+      return res.status(400).json({
+        message: "Invalid or missing taxType. Must be 'withTax' or 'withoutTax'.",
+        success: false,
+      });
+    }
+
+    // Build date filter
+    let dateFilter = {};
+    if (startDate || endDate) {
+      dateFilter.date = {};
+      if (startDate) {
+        dateFilter.date.$gte = new Date(startDate);
+      }
+      if (endDate) {
+        const endDateTime = new Date(endDate);
+        endDateTime.setHours(23, 59, 59, 999);
+        dateFilter.date.$lte = endDateTime;
+      }
+    }
+
+    // Validate date filter
+    if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
+      return res.status(400).json({
+        message: "Invalid date range",
+        success: false,
+      });
+    }
+
+    if (customerName) {
+      dateFilter.customerName = { $regex: customerName, $options: 'i' };
+    }
+
+    // Get total count of payments
+    const totalPayments = await Payment.countDocuments({
+      taxType,
+      ...dateFilter
+    });
+
+    // all users from User collection
+    let users;
+    if (customerName) {
+      users = await User.find({ fullName: { $regex: customerName, $options: 'i' } });
+    } else {
+      users = await User.find();
+    }
+    // Calculate total pending amount of all users based on taxType
+    let totalPendingAmount = 0;
+    if (taxType === "withTax") {
+      totalPendingAmount = users.reduce((sum, user) => sum + (user.totalWithTaxOrdersPendingAmount || 0), 0);
+    }
+    else if (taxType === "withoutTax") {
+      totalPendingAmount = users.reduce((sum, user) => sum + (user.totalWithoutTaxOrdersPendingAmount || 0), 0);
+    }
+    if (totalPendingAmount === 0) {
+      totalPendingAmount = 0;
+    }
+
+    // Sort by date and _id for stable ordering
+    const sortOrder = { date: 1, _id: 1 };
+
+    // Get paginated payments for the user
+    const payments = await Payment.find({
+      taxType,
+      ...dateFilter,
+      ...(customerName ? { customerName: { $regex: customerName, $options: 'i' } } : {})
+    })
+      .sort(sortOrder)
+      .skip(skip)
+      .limit(itemsPerPage);
+
+    // Calculate balanceAfterPayment up to the start of the current page
+    let balanceAfterPayment = 0;
+    if (skip > 0 && payments.length > 0) {
+      const firstPayment = payments[0];
+      // Get all payments before the first payment on this page
+      const previousPayments = await Payment.find({
+        taxType,
+        ...dateFilter,
+        ...(customerName ? { customerName: { $regex: customerName, $options: 'i' } } : {}),
+        $or: [
+          { date: { $lt: firstPayment.date } },
+          { date: firstPayment.date, _id: { $lt: firstPayment._id } }
+        ]
+      }).sort(sortOrder);
+
+      previousPayments.forEach(payment => {
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          balanceAfterPayment += payment.ordersPendingAmount;
+        }
+        if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+          balanceAfterPayment -= payment.paymentAmount;
+        }
+      });
+    }
+
+    // Now, as before, use balanceAfterPayment as the starting value for the current page
+    const formattedPayments = payments.map(payment => {
+      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+        balanceAfterPayment += payment.ordersPendingAmount;
+      }
+      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+        balanceAfterPayment -= payment.paymentAmount;
+      }
+      const result = {
+        paymentId: payment._id,
+        customerName: payment.customerName,
+        date: payment.date,
+        remark: payment.remark || "",
+        paymentAmount: payment.paymentAmount || 0,
+        balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
+      };
+      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+        result.newOrderPendingAmount = payment.ordersPendingAmount;
+      }
+      return result;
+    });
+
+    // If totalPendingAmount is 0, set balanceAfterPayment to 0 for all payments
+    // if (totalPendingAmount === 0) {
+    //   formattedPayments.forEach(payment => {
+    //     payment.balanceAfterPayment = 0;
+    //   });
+    // }
+
+    //get all payments without skip and limit
+    let allPaymentsWithoutSkipLimit;
+    if (customerName) {
+      allPaymentsWithoutSkipLimit = await Payment.find({
+        taxType,
+        ...dateFilter,
+        customerName: { $regex: customerName, $options: 'i' }
+      });
+    } else {
+      allPaymentsWithoutSkipLimit = await Payment.find({
+        taxType,
+        ...dateFilter
+      });
+    }
+    // get total orders amount of all users from payments
+    const totalOrdersAmount = allPaymentsWithoutSkipLimit.reduce((sum, payment) => sum + (payment.ordersPendingAmount || 0), 0);
+    // get total payments amount of all users from payments
+    const totalPaymentsAmount = allPaymentsWithoutSkipLimit.reduce((sum, payment) => sum + (payment.paymentAmount || 0), 0);
+    // get total payments count
+    const totalPaymentsCount = allPaymentsWithoutSkipLimit.length;
+
+    res.status(200).json({
+      message: "All payments retrieved successfully",
+      data: {
+        payments: formattedPayments,
+        totalPendingAmount,
+        totalOrdersAmount,
+        totalPaymentsAmount,
+        totalPayments: totalPaymentsCount,
+        dateRange: {
+          startDate: startDate || null,
+          endDate: endDate || null
+        },
+        pagination: {
+          total: totalPaymentsCount,
+          currentPage,
+          itemsPerPage,
+          totalPages: Math.ceil(totalPaymentsCount / itemsPerPage),
+          hasNextPage: currentPage < Math.ceil(totalPaymentsCount / itemsPerPage),
+          hasPreviousPage: currentPage > 1
+        }
+      },
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching payments:", error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+module.exports = {
+  createOrder,
+  orderHistory,
+  getAllPendingPayments,
+  confirmOrder,
+  addOrder,
+  editOrder,
+  getAllOrders,
+  getAllDummyOrders,
+  deleteDummyOrder,
+  getDummyOrderById,
+  orderSummary,
+  viewOrderSummaryDetails,
+  invoice,
+  paymentSlip,
+  paymentHistory,
+  getProductFromOrderHistory,
+  userOrderSummary,
+  getOrderById,
+  deleteOrder,
+  getAllPaymentSlips,
+  getAllOrdersOverview,
+  getUserOrderIds,
+
+  addOrderPayment,
+  addOrderWithTaxPayment,
+  addOrderWithoutTaxPayment,
+  // updateOrderPayment,
+  deleteOrderPayment,
+  getParticularPayment,
+  getAllPayments,
+
+  getPaymentModes,
+  getAllUsersFromPayments,
+  getUserPayments,
+  getAllUsersPayments,
+  // getAllSuppliersFromPayments,
+};
