@@ -595,8 +595,7 @@ const getAllSalesExecutives = async (req, res) => {
     const totalPages = Math.ceil(totalRecords / limitNum) || 1;
 
     // 6. Enrich Data with formatted fields for table display
-    const enrichedData = executives.map((item, index) => ({
-      srNo: skip + index + 1,
+    const enrichedData = executives.map((item) => ({
       ...item,
       dobFormatted: formatDateDDMMYYYY(item.dob),
       joiningDateFormatted: formatDateDDMMYYYY(item.joiningDate),
