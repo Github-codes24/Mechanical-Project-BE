@@ -171,4 +171,34 @@ describe('Routes Integration Tests', () => {
       assert.strictEqual(data.success, false);
     });
   });
+
+  describe('Sales Executive Routes Integration', () => {
+    it('POST /api/admin/salesExecutive/create should reach route (400 on empty body, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/salesExecutive/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.strictEqual(data.message, 'Executive Name is required');
+    });
+
+    it('GET /api/admin/salesExecutive/getAll should reach route (200, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/salesExecutive/getAll`);
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.success, true);
+      assert.ok(Array.isArray(data.data));
+    });
+
+    it('GET /api/sales/executive/getAll should reach route alias (200, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/executive/getAll`);
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.success, true);
+      assert.ok(Array.isArray(data.data));
+    });
+  });
 });

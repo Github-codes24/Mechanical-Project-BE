@@ -1,0 +1,242 @@
+{
+  "info": {
+    "_postman_id": "7f54c4e2-6284-48e1-9311-sales-exec-management",
+    "name": "Mechanical App - Sales Executive Management",
+    "description": "Complete Postman collection for testing Sales Executive Management APIs including Add, Edit, Delete, View All (with pagination, search, date filter) and View Single.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "executiveId",
+      "value": "SE-1001",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Add Sales Executive (Raw JSON)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"executiveName\": \"Leslie Alexander\",\n  \"dob\": \"01/01/1997\",\n  \"mobileNumber\": \"9876543210\",\n  \"email\": \"leslie.alexander@example.com\",\n  \"password\": \"Leslie@9876\",\n  \"address\": \"3517 W. Gray St. Utica, Pennsylvania 57867\",\n  \"joiningDate\": \"15/01/2024\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/salesExecutive/create",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "salesExecutive", "create"]
+        },
+        "description": "Creates a new Sales Executive with plain text password, 18+ to 99 age validation, 10-digit unique mobile, and unique email."
+      },
+      "response": []
+    },
+    {
+      "name": "2. Add Sales Executive (Form-Data with Avatar Image)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "executiveName",
+              "value": "Brooklyn Simmons",
+              "type": "text"
+            },
+            {
+              "key": "dob",
+              "value": "15/08/1995",
+              "type": "text"
+            },
+            {
+              "key": "mobileNumber",
+              "value": "9812345678",
+              "type": "text"
+            },
+            {
+              "key": "email",
+              "value": "brooklyn.simmons@example.com",
+              "type": "text"
+            },
+            {
+              "key": "password",
+              "value": "Brooklyn#2024",
+              "type": "text"
+            },
+            {
+              "key": "address",
+              "value": "4517 Washington Ave. Manchester, Kentucky 39495",
+              "type": "text"
+            },
+            {
+              "key": "joiningDate",
+              "value": "01/02/2024",
+              "type": "text"
+            },
+            {
+              "key": "image",
+              "type": "file",
+              "src": []
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/salesExecutive/create",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "salesExecutive", "create"]
+        },
+        "description": "Creates a new Sales Executive supporting multipart form-data for Cloudinary profile image upload."
+      },
+      "response": []
+    },
+    {
+      "name": "3. View All Sales Executives (Pagination + Search + Date Filter)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/salesExecutive/getAll?page=1&limit=10&search=&startDate=&endDate=",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "salesExecutive", "getAll"],
+          "query": [
+            {
+              "key": "page",
+              "value": "1",
+              "description": "Page number (defaults to 1)"
+            },
+            {
+              "key": "limit",
+              "value": "10",
+              "description": "Records per page (defaults to 10)"
+            },
+            {
+              "key": "search",
+              "value": "",
+              "description": "Searches across executiveId, executiveName, mobileNumber, email, address"
+            },
+            {
+              "key": "startDate",
+              "value": "",
+              "description": "Filter by joining date range (e.g. 01/01/2024)"
+            },
+            {
+              "key": "endDate",
+              "value": "",
+              "description": "Filter by joining date range (e.g. 31/12/2026)"
+            }
+          ]
+        },
+        "description": "Fetches paginated list of Sales Executives with search across all key fields and date filtering. Returns plain text password for table view as requested."
+      },
+      "response": []
+    },
+    {
+      "name": "4. View Single Sales Executive By ID",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/salesExecutive/getById/{{executiveId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "salesExecutive", "getById", "{{executiveId}}"]
+        },
+        "description": "Fetches a single sales executive details by Mongo _id or executiveId (e.g. SE-1001)."
+      },
+      "response": []
+    },
+    {
+      "name": "5. Update Sales Executive",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"executiveName\": \"Leslie Alexander Updated\",\n  \"mobileNumber\": \"9876543210\",\n  \"email\": \"leslie.updated@example.com\",\n  \"address\": \"3517 W. Gray St. Suite 400, Utica, Pennsylvania 57867\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/salesExecutive/update/{{executiveId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "salesExecutive", "update", "{{executiveId}}"]
+        },
+        "description": "Updates sales executive details with duplicate checks (excluding the current executive's existing records)."
+      },
+      "response": []
+    },
+    {
+      "name": "6. Delete Sales Executive",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/salesExecutive/delete/{{executiveId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "salesExecutive", "delete", "{{executiveId}}"]
+        },
+        "description": "Deletes a sales executive by Mongo _id or executiveId."
+      },
+      "response": []
+    },
+    {
+      "name": "7. Test Validation - Under 18 Years (Should return 400)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"executiveName\": \"Underage Candidate\",\n  \"dob\": \"01/01/2012\",\n  \"mobileNumber\": \"9899887766\",\n  \"email\": \"underage@example.com\",\n  \"password\": \"Underage@123\",\n  \"address\": \"Delhi, India\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/salesExecutive/create",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "salesExecutive", "create"]
+        },
+        "description": "Validation test: Candidate under 18 years old should be rejected with 400 status."
+      },
+      "response": []
+    },
+    {
+      "name": "8. Test Validation - Weak Password with Spaces (Should return 400)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"executiveName\": \"Invalid Password User\",\n  \"dob\": \"01/01/1996\",\n  \"mobileNumber\": \"9899887755\",\n  \"email\": \"invalidpass@example.com\",\n  \"password\": \"pass word 123\",\n  \"address\": \"Mumbai, India\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/salesExecutive/create",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "salesExecutive", "create"]
+        },
+        "description": "Validation test: Password containing spaces or missing special chars should be rejected with 400 status."
+      },
+      "response": []
+    }
+  ]
+}
