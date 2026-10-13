@@ -261,4 +261,73 @@ describe("SalesExecutive.controller exports and validation", () => {
     assert.strictEqual(jsonResponse.success, false);
     assert.ok(jsonResponse.message.includes("Invalid Date of Birth format"));
   });
+
+  it("should return 400 when getSalesExecutiveById is called with invalid ObjectId", async () => {
+    let statusCode = 0;
+    let jsonResponse = null;
+
+    const req = { params: { id: "invalid-id" } };
+    const res = {
+      status: (code) => {
+        statusCode = code;
+        return {
+          json: (data) => {
+            jsonResponse = data;
+            return data;
+          },
+        };
+      },
+    };
+
+    await salesExecutiveController.getSalesExecutiveById(req, res);
+    assert.strictEqual(statusCode, 400);
+    assert.strictEqual(jsonResponse.success, false);
+    assert.ok(jsonResponse.message.includes("Invalid Sales Executive ID format"));
+  });
+
+  it("should return 400 when updateSalesExecutive is called with invalid ObjectId", async () => {
+    let statusCode = 0;
+    let jsonResponse = null;
+
+    const req = { params: { id: "invalid-id" }, body: {} };
+    const res = {
+      status: (code) => {
+        statusCode = code;
+        return {
+          json: (data) => {
+            jsonResponse = data;
+            return data;
+          },
+        };
+      },
+    };
+
+    await salesExecutiveController.updateSalesExecutive(req, res);
+    assert.strictEqual(statusCode, 400);
+    assert.strictEqual(jsonResponse.success, false);
+    assert.ok(jsonResponse.message.includes("Invalid Sales Executive ID format"));
+  });
+
+  it("should return 400 when deleteSalesExecutive is called with invalid ObjectId", async () => {
+    let statusCode = 0;
+    let jsonResponse = null;
+
+    const req = { params: { id: "invalid-id" } };
+    const res = {
+      status: (code) => {
+        statusCode = code;
+        return {
+          json: (data) => {
+            jsonResponse = data;
+            return data;
+          },
+        };
+      },
+    };
+
+    await salesExecutiveController.deleteSalesExecutive(req, res);
+    assert.strictEqual(statusCode, 400);
+    assert.strictEqual(jsonResponse.success, false);
+    assert.ok(jsonResponse.message.includes("Invalid Sales Executive ID format"));
+  });
 });

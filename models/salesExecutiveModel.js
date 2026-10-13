@@ -2,13 +2,6 @@ const mongoose = require("mongoose");
 
 const salesExecutiveSchema = new mongoose.Schema(
   {
-    executiveId: {
-      type: String,
-      required: true,
-      unique: true,
-      trim: true,
-      index: true,
-    },
     executiveName: {
       type: String,
       required: true,
@@ -63,7 +56,6 @@ const salesExecutiveSchema = new mongoose.Schema(
 
 // Text index for fast multi-field searching
 salesExecutiveSchema.index({
-  executiveId: "text",
   executiveName: "text",
   mobileNumber: "text",
   email: "text",

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "7f54c4e2-6284-48e1-9311-sales-exec-management",
     "name": "Mechanical App - Sales Executive Management",
-    "description": "Complete Postman collection for testing Sales Executive Management APIs including Add, Edit, Delete, View All (with pagination, search, date filter) and View Single.",
+    "description": "Complete Postman collection for testing Sales Executive Management APIs including Add, Edit, Delete, View All (with pagination, search, date filter) and View Single (using MongoDB _id).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -12,8 +12,8 @@
       "type": "string"
     },
     {
-      "key": "executiveId",
-      "value": "SE-1001",
+      "key": "salesExecutiveId",
+      "value": "670c0123456789abcdef0123",
       "type": "string"
     }
   ],
@@ -37,7 +37,7 @@
           "host": ["{{baseUrl}}"],
           "path": ["api", "admin", "salesExecutive", "create"]
         },
-        "description": "Creates a new Sales Executive with plain text password, 18+ to 99 age validation, 10-digit unique mobile, and unique email."
+        "description": "Creates a new Sales Executive with plain text password, 18+ to 99 age validation, 10-digit unique mobile, and unique email. Serial number is managed on frontend."
       },
       "response": []
     },
@@ -123,7 +123,7 @@
             {
               "key": "search",
               "value": "",
-              "description": "Searches across executiveId, executiveName, mobileNumber, email, address"
+              "description": "Searches across executiveName, mobileNumber, email, address"
             },
             {
               "key": "startDate",
@@ -147,11 +147,11 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/admin/salesExecutive/getById/{{executiveId}}",
+          "raw": "{{baseUrl}}/api/admin/salesExecutive/getById/{{salesExecutiveId}}",
           "host": ["{{baseUrl}}"],
-          "path": ["api", "admin", "salesExecutive", "getById", "{{executiveId}}"]
+          "path": ["api", "admin", "salesExecutive", "getById", "{{salesExecutiveId}}"]
         },
-        "description": "Fetches a single sales executive details by Mongo _id or executiveId (e.g. SE-1001)."
+        "description": "Fetches a single sales executive details by MongoDB _id."
       },
       "response": []
     },
@@ -170,9 +170,9 @@
           "raw": "{\n  \"executiveName\": \"Leslie Alexander Updated\",\n  \"mobileNumber\": \"9876543210\",\n  \"email\": \"leslie.updated@example.com\",\n  \"address\": \"3517 W. Gray St. Suite 400, Utica, Pennsylvania 57867\"\n}"
         },
         "url": {
-          "raw": "{{baseUrl}}/api/admin/salesExecutive/update/{{executiveId}}",
+          "raw": "{{baseUrl}}/api/admin/salesExecutive/update/{{salesExecutiveId}}",
           "host": ["{{baseUrl}}"],
-          "path": ["api", "admin", "salesExecutive", "update", "{{executiveId}}"]
+          "path": ["api", "admin", "salesExecutive", "update", "{{salesExecutiveId}}"]
         },
         "description": "Updates sales executive details with duplicate checks (excluding the current executive's existing records)."
       },
@@ -184,11 +184,11 @@
         "method": "DELETE",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/admin/salesExecutive/delete/{{executiveId}}",
+          "raw": "{{baseUrl}}/api/admin/salesExecutive/delete/{{salesExecutiveId}}",
           "host": ["{{baseUrl}}"],
-          "path": ["api", "admin", "salesExecutive", "delete", "{{executiveId}}"]
+          "path": ["api", "admin", "salesExecutive", "delete", "{{salesExecutiveId}}"]
         },
-        "description": "Deletes a sales executive by Mongo _id or executiveId."
+        "description": "Deletes a sales executive by MongoDB _id."
       },
       "response": []
     },

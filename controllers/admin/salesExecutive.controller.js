@@ -1,6 +1,5 @@
 const mongoose = require("mongoose");
 const SalesExecutive = require("../../models/salesExecutiveModel");
-const generateExecutiveId = require("../../utils/generateExecutiveId");
 
 // Helper: Parse dates in DD/MM/YYYY, DD-MM-YYYY, YYYY-MM-DD or ISO format
 const parseDate = (dateStr) => {
@@ -221,23 +220,8 @@ const createSalesExecutive = async (req, res) => {
       imageUrl = req.body.image.trim();
     }
 
-    // 9. Generate Unique Executive ID (e.g. SE-1001)
-    let finalExecutiveId = req.body.executiveId ? req.body.executiveId.toString().trim() : "";
-    if (!finalExecutiveId) {
-      finalExecutiveId = await generateExecutiveId();
-    } else {
-      const existingId = await SalesExecutive.findOne({ executiveId: finalExecutiveId });
-      if (existingId) {
-        return res.status(400).json({
-          success: false,
-          message: "Executive ID already exists",
-        });
-      }
-    }
-
-    // 10. Create and save new Sales Executive
+    // 9. Create and save new Sales Executive
     const newExecutive = new SalesExecutive({
-      executiveId: finalExecutiveId,
       executiveName: cleanName,
       dob: parsedDob,
       mobileNumber: cleanMobile,
@@ -285,15 +269,11 @@ const updateSalesExecutive = async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Search by Mongo _id or executiveId
-    let query = {};
-    if (mongoose.Types.ObjectId.isValid(id)) {
-      query = { _id: id };
-    } else {
-      query = { executiveId: id };
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid Sales Executive ID format" });
     }
 
-    const executive = await SalesExecutive.findOne(query);
+    const executive = await SalesExecutive.findById(id);
     if (!executive) {
       return res.status(404).json({ success: false, message: "Sales Executive not found" });
     }
@@ -483,14 +463,11 @@ const deleteSalesExecutive = async (req, res) => {
   try {
     const { id } = req.params;
 
-    let query = {};
-    if (mongoose.Types.ObjectId.isValid(id)) {
-      query = { _id: id };
-    } else {
-      query = { executiveId: id };
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid Sales Executive ID format" });
     }
 
-    const deleted = await SalesExecutive.findOneAndDelete(query);
+    const deleted = await SalesExecutive.findByIdAndDelete(id);
     if (!deleted) {
       return res.status(404).json({ success: false, message: "Sales Executive not found" });
     }
@@ -500,7 +477,6 @@ const deleteSalesExecutive = async (req, res) => {
       message: "Sales Executive deleted successfully",
       data: {
         _id: deleted._id,
-        executiveId: deleted.executiveId,
         executiveName: deleted.executiveName,
       },
     });
@@ -537,12 +513,11 @@ const getAllSalesExecutives = async (req, res) => {
 
     const filter = {};
 
-    // 1. Search Query: Search by executiveId, executiveName, mobileNumber, email, address
+    // 1. Search Query: Search by executiveName, mobileNumber, email, address
     const searchTerm = (search || searchTitle || "").toString().trim();
     if (searchTerm) {
       const regex = new RegExp(searchTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
       filter.$or = [
-        { executiveId: regex },
         { executiveName: regex },
         { mobileNumber: regex },
         { email: regex },
@@ -629,14 +604,11 @@ const getSalesExecutiveById = async (req, res) => {
   try {
     const { id } = req.params;
 
-    let query = {};
-    if (mongoose.Types.ObjectId.isValid(id)) {
-      query = { _id: id };
-    } else {
-      query = { executiveId: id };
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid Sales Executive ID format" });
     }
 
-    const executive = await SalesExecutive.findOne(query).lean();
+    const executive = await SalesExecutive.findById(id).lean();
     if (!executive) {
       return res.status(404).json({ success: false, message: "Sales Executive not found" });
     }

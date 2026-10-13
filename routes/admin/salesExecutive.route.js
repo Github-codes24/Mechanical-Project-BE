@@ -21,7 +21,7 @@ salesExecutiveRouter.post("/", upload.fields([{ name: "image", maxCount: 1 }]), 
 salesExecutiveRouter.get("/getAll", getAllSalesExecutives);
 salesExecutiveRouter.get("/", getAllSalesExecutives);
 
-// 3. View Single Sales Executive By ID (Mongo _id or executiveId)
+// 3. View Single Sales Executive By ID (Mongo _id)
 salesExecutiveRouter.get("/getById/:id", getSalesExecutiveById);
 salesExecutiveRouter.get("/:id", getSalesExecutiveById);
 
