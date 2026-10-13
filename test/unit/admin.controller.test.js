@@ -79,6 +79,8 @@ describe('Admin Controllers - Unit Tests', () => {
     it('should export notification functions', () => {
       assert.strictEqual(typeof adminNotfnController.getAllNotifications, 'function');
       assert.strictEqual(typeof adminNotfnController.markAsReadNotification, 'function');
+      assert.strictEqual(typeof adminNotfnController.markAllAsRead, 'function');
+      assert.strictEqual(typeof adminNotfnController.deleteNotification, 'function');
     });
 
     it('should return 500/error when isRead query parameter is missing', async () => {

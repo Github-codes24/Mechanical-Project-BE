@@ -218,6 +218,33 @@ const createOrder = async (req, res) => {
     // Save the order
     const savedOrder = await dummyOrder.save();
 
+    // Create and trigger Real-Time Admin Notification for newly placed App Order
+    try {
+      const notifProducts = items.map((p) => ({
+        productId: p.productId,
+        name: p.name,
+        quantity: p.quantity,
+        price: p.amount || 0,
+      }));
+      const notifTotalQuantity = items.reduce((sum, p) => sum + (p.quantity || 0), 0);
+
+      const notification = new adminNotification({
+        orderId: savedOrder._id,
+        dummyOrderId: savedOrder.dummyOrderId || savedOrder._id.toString(),
+        customerName: userExists?.fullName || finalDeliveryDetails?.name || "Customer",
+        customerPhone: userExists?.phone || finalDeliveryDetails?.phone || "",
+        orderType: "appOrder",
+        products: notifProducts,
+        totalPrice: roundedTotalAmount,
+        totalQuantity: notifTotalQuantity,
+        isRead: false,
+      });
+      await notification.save();
+      createNotificationForAdmin(notification);
+    } catch (notifErr) {
+      console.error("Error creating real-time admin notification in createOrder:", notifErr);
+    }
+
     // Update user's cart (clear user's cart after placing order)
     await Cart.findOneAndDelete({ userId });
 

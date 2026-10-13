@@ -20,10 +20,13 @@ const socketHandler = (io) => {
  
     //admin socket Id
     socket.on("registerAdmin", (adminId) => {
-      admins.set(adminId, socket.id);
-      console.log(`Admin ${adminId} registered with socket ID ${socket.id}`);
+      if (adminId) {
+        admins.set(String(adminId), socket.id);
+      }
+      socket.join("admins");
+      console.log(`Admin ${adminId || "anonymous"} registered with socket ID ${socket.id} (joined room 'admins')`);
     });
- 
+
     //user disconnect
     socket.on("disconnect", () => {
       const userId = [...activeUsers.entries()].find(
@@ -44,39 +47,64 @@ const socketHandler = (io) => {
     });
   });
 };
- 
+
 //emitNotification
 const emitNotification = (userIds, notificationData) => {
+  if (!ioInstance) return;
   userIds.forEach((userId) => {
     const socketId = activeUsers.get(userId);
     if (socketId) {
-      io.to(socketId).emit("newNotification", notificationData);
+      ioInstance.to(socketId).emit("newNotification", notificationData);
     }
   });
 };
- 
+
 const createNotificationForAdmin = async (notification) => {
-  const data = await Admin.find({}, "_id");
-  const adminIds = data.map((admin) => admin._id.toString());
- 
-  const notificationData = {
-    productNames:notification.products.map((product)=>product.name),
-    totalQuantity:notification.totalQuantity,
-    totalPrice:notification.totalPrice,
-    date:getDateByName(notification.createdAt),
-    id:notification._id
-  }
- 
-  adminIds.forEach((adminId) => {
-    const socketId = admins.get(adminId);
-    if (socketId) {
-      ioInstance.to(socketId).emit("adminNotification", notificationData);
+  try {
+    const totalUnread = await adminNotification.countDocuments({ isRead: false });
+
+    const notificationData = {
+      productNames: (notification.products || []).map((product) => product.name),
+      totalQuantity: notification.totalQuantity,
+      totalPrice: notification.totalPrice,
+      date: getDateByName(notification.createdAt),
+      createdAt: notification.createdAt,
+      id: notification._id,
+      orderId: notification.dummyOrderId || notification.orderId,
+      mongoOrderId: notification.orderId,
+      dummyOrderId: notification.dummyOrderId,
+      customerName: notification.customerName || "Customer",
+      customerPhone: notification.customerPhone || "",
+      orderType: notification.orderType || "appOrder",
+      isRead: false,
+      totalunReadCount: totalUnread,
+    };
+
+    if (ioInstance) {
+      // 1. Broadcast to all connected admins in 'admins' room
+      ioInstance.to("admins").emit("adminNotification", notificationData);
+      ioInstance.to("admins").emit("newAppOrderReceived", {
+        orderId: notification.dummyOrderId || notification.orderId,
+        mongoOrderId: notification.orderId,
+        totalunReadCount: totalUnread,
+      });
+
+      // 2. Direct fallback for any socket in admins map that hasn't joined room 'admins'
+      for (const [adminId, socketId] of admins.entries()) {
+        const targetSocket = ioInstance.sockets?.sockets?.get?.(socketId);
+        if (targetSocket && !targetSocket.rooms?.has?.("admins")) {
+          ioInstance.to(socketId).emit("adminNotification", notificationData);
+        }
+      }
     }
-  });
+  } catch (err) {
+    console.error("Error in createNotificationForAdmin:", err);
+  }
 };
- 
+
 module.exports = {
   socketHandler,
   emitNotification,
   createNotificationForAdmin,
+  getIo: () => ioInstance,
 };

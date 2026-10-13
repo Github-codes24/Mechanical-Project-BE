@@ -40,15 +40,27 @@ const adminNotificationSchema = new mongoose.Schema(
       type:Number,
       required:true
     },
+    dummyOrderId: {
+      type: String,
+      default: "",
+    },
+    customerName: {
+      type: String,
+      default: "",
+    },
+    customerPhone: {
+      type: String,
+      default: "",
+    },
+    orderType: {
+      type: String,
+      default: "appOrder",
+    },
     isRead: {
       type: Boolean,
       required: true,
       default: false,
     },
-    // createdAt: {
-    //   type:Date,
-    //   default:Date.now()
-    // },
   },
   { timestamps: true }
 );
