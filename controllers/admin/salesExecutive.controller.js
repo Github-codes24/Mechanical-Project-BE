@@ -91,6 +91,7 @@ const createSalesExecutive = async (req, res) => {
     const {
       executiveName,
       dob,
+      gender,
       mobileNumber,
       email,
       password,
@@ -171,6 +172,19 @@ const createSalesExecutive = async (req, res) => {
       });
     }
 
+    // 7. Gender Validation (male, female, other)
+    let cleanGender = "male";
+    if (gender !== undefined && gender !== null && gender !== "") {
+      const g = gender.toString().trim().toLowerCase();
+      if (!["male", "female", "other"].includes(g)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid gender. Allowed values: male, female, other",
+        });
+      }
+      cleanGender = g;
+    }
+
     // 7. Database Uniqueness Checks (When DB is connected)
     if (mongoose.connection.readyState === 1) {
       // Check unique mobile number
@@ -224,6 +238,7 @@ const createSalesExecutive = async (req, res) => {
     const newExecutive = new SalesExecutive({
       executiveName: cleanName,
       dob: parsedDob,
+      gender: cleanGender,
       mobileNumber: cleanMobile,
       email: cleanEmail,
       password: cleanPassword, // Stored in plain text as requested by user
@@ -281,6 +296,7 @@ const updateSalesExecutive = async (req, res) => {
     const {
       executiveName,
       dob,
+      gender,
       mobileNumber,
       email,
       password,
@@ -296,6 +312,18 @@ const updateSalesExecutive = async (req, res) => {
         return res.status(400).json({ success: false, message: "Executive Name must be at least 2 characters" });
       }
       executive.executiveName = cleanName;
+    }
+
+    // 2. Validate Gender
+    if (gender !== undefined && gender !== null && gender !== "") {
+      const cleanGender = gender.toString().trim().toLowerCase();
+      if (!["male", "female", "other"].includes(cleanGender)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid gender. Allowed values: male, female, other",
+        });
+      }
+      executive.gender = cleanGender;
     }
 
     // 2. Validate Mobile Number (uniqueness check excluding current record)
@@ -503,6 +531,7 @@ const getAllSalesExecutives = async (req, res) => {
       startDate,
       endDate,
       status,
+      gender,
       sortBy = "createdAt",
       sortOrder = "desc",
     } = req.query;
@@ -528,6 +557,11 @@ const getAllSalesExecutives = async (req, res) => {
     // 2. Status Filter
     if (status && ["active", "inactive"].includes(status.toString().toLowerCase())) {
       filter.status = status.toString().toLowerCase();
+    }
+
+    // 2.1 Gender Filter
+    if (gender && ["male", "female", "other"].includes(gender.toString().toLowerCase())) {
+      filter.gender = gender.toString().toLowerCase();
     }
 
     // 3. Date Range Filter (startDate, endDate on joiningDate or createdAt)

@@ -11,6 +11,13 @@ const salesExecutiveSchema = new mongoose.Schema(
       type: Date,
       required: true,
     },
+    gender: {
+      type: String,
+      enum: ["male", "female", "other"],
+      default: "male",
+      lowercase: true,
+      trim: true,
+    },
     mobileNumber: {
       type: String,
       required: true,

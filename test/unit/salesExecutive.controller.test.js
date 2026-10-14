@@ -330,4 +330,37 @@ describe("SalesExecutive.controller exports and validation", () => {
     assert.strictEqual(jsonResponse.success, false);
     assert.ok(jsonResponse.message.includes("Invalid Sales Executive ID format"));
   });
+
+  it("should return 400 when createSalesExecutive is called with invalid gender", async () => {
+    let statusCode = 0;
+    let jsonResponse = null;
+
+    const req = {
+      body: {
+        executiveName: "John Doe",
+        dob: "01/01/1995",
+        gender: "invalid_gender",
+        mobileNumber: "9876543210",
+        email: "john@example.com",
+        password: "Password@123",
+        address: "123 Street",
+      },
+    };
+    const res = {
+      status: (code) => {
+        statusCode = code;
+        return {
+          json: (data) => {
+            jsonResponse = data;
+            return data;
+          },
+        };
+      },
+    };
+
+    await salesExecutiveController.createSalesExecutive(req, res);
+    assert.strictEqual(statusCode, 400);
+    assert.strictEqual(jsonResponse.success, false);
+    assert.ok(jsonResponse.message.includes("Invalid gender"));
+  });
 });

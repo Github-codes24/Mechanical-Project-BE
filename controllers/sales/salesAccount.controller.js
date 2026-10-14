@@ -80,7 +80,7 @@ const updateProfile = async (req, res) => {
       });
     }
 
-    const { executiveName, dob, address } = req.body;
+    const { executiveName, dob, gender, address } = req.body;
 
     // 1. Update Executive Name
     if (executiveName !== undefined && executiveName.toString().trim()) {
@@ -92,6 +92,18 @@ const updateProfile = async (req, res) => {
         });
       }
       executive.executiveName = cleanName;
+    }
+
+    // 2. Update Gender
+    if (gender !== undefined && gender !== null && gender !== "") {
+      const cleanGender = gender.toString().trim().toLowerCase();
+      if (!["male", "female", "other"].includes(cleanGender)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid gender. Allowed values: male, female, other",
+        });
+      }
+      executive.gender = cleanGender;
     }
 
     // 2. Update Date of Birth

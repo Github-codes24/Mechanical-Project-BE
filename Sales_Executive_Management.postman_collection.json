@@ -30,14 +30,14 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"executiveName\": \"Leslie Alexander\",\n  \"dob\": \"01/01/1997\",\n  \"mobileNumber\": \"9876543210\",\n  \"email\": \"leslie.alexander@example.com\",\n  \"password\": \"Leslie@9876\",\n  \"address\": \"3517 W. Gray St. Utica, Pennsylvania 57867\",\n  \"joiningDate\": \"15/01/2024\"\n}"
+          "raw": "{\n  \"executiveName\": \"Leslie Alexander\",\n  \"dob\": \"01/01/1997\",\n  \"gender\": \"female\",\n  \"mobileNumber\": \"9876543210\",\n  \"email\": \"leslie.alexander@example.com\",\n  \"password\": \"Leslie@9876\",\n  \"address\": \"3517 W. Gray St. Utica, Pennsylvania 57867\",\n  \"joiningDate\": \"15/01/2024\"\n}"
         },
         "url": {
           "raw": "{{baseUrl}}/api/admin/salesExecutive/create",
           "host": ["{{baseUrl}}"],
           "path": ["api", "admin", "salesExecutive", "create"]
         },
-        "description": "Creates a new Sales Executive with plain text password, 18+ to 99 age validation, 10-digit unique mobile, and unique email. Serial number is managed on frontend."
+        "description": "Creates a new Sales Executive with plain text password, 18+ to 99 age validation, gender (male, female, other), 10-digit unique mobile, and unique email. Serial number is managed on frontend."
       },
       "response": []
     },
@@ -57,6 +57,11 @@
             {
               "key": "dob",
               "value": "15/08/1995",
+              "type": "text"
+            },
+            {
+              "key": "gender",
+              "value": "female",
               "type": "text"
             },
             {
