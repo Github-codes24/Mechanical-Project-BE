@@ -1,6 +1,8 @@
 const express = require("express");
 const salesAuthRouter = express.Router();
 const salesAuthController = require("../../controllers/sales/salesAuth.controller");
+const salesAccountController = require("../../controllers/sales/salesAccount.controller");
+const { verifySalesExecutiveToken } = require("../../middleware/salesAuth.middleware");
 
 // 1. Sign In (Login with Email/Mobile + Plain Text Password)
 salesAuthRouter.post("/login", salesAuthController.login);
@@ -13,10 +15,16 @@ salesAuthRouter.post("/forgotPassword", salesAuthController.forgotPassword);
 salesAuthRouter.post("/verify-otp", salesAuthController.verifyOtp);
 salesAuthRouter.post("/verifyOtp", salesAuthController.verifyOtp);
 
-// 4. Reset Password
+// 4. Reset Password (Unauthenticated, requires verified OTP)
 salesAuthRouter.post("/reset-password", salesAuthController.resetPassword);
 salesAuthRouter.post("/resetPassword", salesAuthController.resetPassword);
 salesAuthRouter.put("/reset-password", salesAuthController.resetPassword);
 salesAuthRouter.put("/resetPassword", salesAuthController.resetPassword);
+
+// 5. Change Password (Authenticated, requires JWT Token)
+salesAuthRouter.put("/change-password", verifySalesExecutiveToken, salesAccountController.changePassword);
+salesAuthRouter.post("/change-password", verifySalesExecutiveToken, salesAccountController.changePassword);
+salesAuthRouter.put("/changePassword", verifySalesExecutiveToken, salesAccountController.changePassword);
+salesAuthRouter.post("/changePassword", verifySalesExecutiveToken, salesAccountController.changePassword);
 
 module.exports = salesAuthRouter;

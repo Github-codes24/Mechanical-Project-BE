@@ -36,7 +36,6 @@ Comprehensive API documentation for the **Sales Mobile Application**, covering *
 | **Auth** | `POST` | `/api/sales/auth/verify-otp` | No | **Verify OTP** |
 | **Auth** | `POST` | `/api/sales/auth/reset-password` | No | **Reset Password** |
 | **Account** | `GET` | `/api/sales/account/profile` | Bearer Token | **Account Tab / My Profile** |
-| **Account** | `PUT` | `/api/sales/account/update-profile` | Bearer Token | **Edit Profile / Upload Avatar** |
 | **Account** | `PUT` | `/api/sales/account/change-password` | Bearer Token | **Change Password** |
 | **Account** | `POST` | `/api/sales/account/logout` | Bearer Token | **Logout** |
 
@@ -312,50 +311,7 @@ Fetches the logged-in sales executive's personal profile information matching th
 
 ---
 
-### 2.2 Update Profile & Avatar Image
-Allows the sales executive to update their display name, Date of Birth, Address, and/or upload a new avatar image to Cloudinary.
-
-* **URL:** `/api/sales/account/update-profile`
-* **Method:** `PUT`
-* **Headers:**  
-  * `Authorization: Bearer <token>`  
-  * `Content-Type: multipart/form-data` *(or `application/json` if not sending file)*
-* **Auth Required:** Yes
-
-#### Form-Data / JSON Fields
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `executiveName` | `String` | No | Updated Executive Name |
-| `dob` | `String` | No | Updated Date of Birth (`DD/MM/YYYY` or `YYYY-MM-DD`, Age 18+) |
-| `address` | `String` | No | Updated residential/office address |
-| `image` | `File` / `String` | No | Profile photo file (uploaded to Cloudinary) or existing image URL |
-
-#### Success Response (200 OK)
-```json
-{
-  "success": true,
-  "message": "Profile updated successfully",
-  "data": {
-    "_id": "6ace0f24f5eb1f0888cf1add",
-    "executiveName": "Leslie Alexander",
-    "dob": "1996-12-31T18:30:00.000Z",
-    "mobileNumber": "9876543210",
-    "email": "leslie.alexander@example.com",
-    "password": "Leslie@9876",
-    "address": "2715 Ash Dr. San Jose, Mumbai, Maharashtra, 895746",
-    "joiningDate": "2024-01-14T18:30:00.000Z",
-    "image": "https://res.cloudinary.com/di2uufflb/image/upload/v12345/avatar.jpg",
-    "status": "active",
-    "dobFormatted": "01/01/1997",
-    "joiningDateFormatted": "15/01/2024",
-    "age": 29
-  }
-}
-```
-
----
-
-### 2.3 Change Password (Authenticated)
+### 2.2 Change Password (Authenticated)
 Allows the logged-in sales executive to update their password from the app's Account settings screen.
 
 * **URL:** `/api/sales/account/change-password`

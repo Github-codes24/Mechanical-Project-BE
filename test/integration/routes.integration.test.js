@@ -200,5 +200,26 @@ describe('Routes Integration Tests', () => {
       assert.strictEqual(data.success, true);
       assert.ok(Array.isArray(data.data));
     });
+
+    it('PUT /api/sales/account/change-password should require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/account/change-password`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(res.status, 401);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.ok(data.message.includes('No authentication token provided'));
+    });
+
+    it('PUT /api/sales/account/update-profile should reject unauthenticated request with 401', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/account/update-profile`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(res.status, 401);
+    });
   });
 });
