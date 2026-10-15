@@ -31,6 +31,9 @@ const salesExecutiveRouter = require('./routes/admin/salesExecutive.route');
 // Sales Routes
 const salesAuthRouter = require('./routes/sales/salesAuth.route');
 const salesAccountRouter = require('./routes/sales/salesAccount.route');
+const salesDashboardRouter = require('./routes/sales/salesDashboard.route');
+const salesCustomerRouter = require('./routes/sales/salesCustomer.route');
+const salesOrderRouter = require('./routes/sales/salesOrder.route');
 
 const http = require("http");
 const { socketHandler } = require('./utils/socketHandler');
@@ -102,6 +105,9 @@ app.use('/api/admin/salesExecutive', salesExecutiveRouter);
 app.use('/api/sales/executive', salesExecutiveRouter);
 app.use('/api/sales/auth', salesAuthRouter);
 app.use('/api/sales/account', salesAccountRouter);
+app.use('/api/sales/dashboard', salesDashboardRouter);
+app.use('/api/sales/customers', salesCustomerRouter);
+app.use('/api/sales/orders', salesOrderRouter);
 
 
 

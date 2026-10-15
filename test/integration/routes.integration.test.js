@@ -221,5 +221,73 @@ describe('Routes Integration Tests', () => {
       });
       assert.strictEqual(res.status, 401);
     });
+
+    it('GET /api/sales/dashboard should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/dashboard`);
+      assert.strictEqual(res.status, 401);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.ok(data.message.includes('No authentication token provided'));
+    });
+
+    it('GET /api/sales/dashboard/customers-outstanding should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/dashboard/customers-outstanding`);
+      assert.strictEqual(res.status, 401);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+
+    it('GET /api/sales/dashboard/customers should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/dashboard/customers`);
+      assert.strictEqual(res.status, 401);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+
+    it('GET /api/sales/dashboard/orders should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/dashboard/orders`);
+      assert.strictEqual(res.status, 401);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+
+    it('GET /api/sales/customers should reach alias route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/customers`);
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('GET /api/sales/orders should reach alias route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/orders`);
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('GET /api/sales/orders/form/customers should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/orders/form/customers`);
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('GET /api/sales/orders/form/categories should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/orders/form/categories`);
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('GET /api/sales/orders/form/products should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/orders/form/products`);
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('POST /api/sales/orders/create should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/orders/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('GET /api/sales/orders/details/ODN000000001 should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/orders/details/ODN000000001`);
+      assert.strictEqual(res.status, 401);
+    });
   });
 });

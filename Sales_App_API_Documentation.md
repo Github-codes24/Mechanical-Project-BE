@@ -38,6 +38,15 @@ Comprehensive API documentation for the **Sales Mobile Application**, covering *
 | **Account** | `GET` | `/api/sales/account/profile` | Bearer Token | **Account Tab / My Profile** |
 | **Account** | `PUT` | `/api/sales/account/change-password` | Bearer Token | **Change Password** |
 | **Account** | `POST` | `/api/sales/account/logout` | Bearer Token | **Logout** |
+| **Dashboard** | `GET` | `/api/sales/dashboard` | Bearer Token | **Home / Dashboard Tab** |
+| **Dashboard** | `GET` | `/api/sales/dashboard/customers-outstanding` | Bearer Token | **Customer's Outstanding (View All)** |
+| **Customers** | `GET` | `/api/sales/dashboard/customers` | Bearer Token | **Customers Tab (View All)** |
+| **Orders** | `GET` | `/api/sales/orders` | Bearer Token | **Orders Tab (View All)** |
+| **Orders** | `GET` | `/api/sales/orders/form/customers` | Bearer Token | **Select Customer Dropdown** |
+| **Orders** | `GET` | `/api/sales/orders/form/categories` | Bearer Token | **Product Category Dropdown** |
+| **Orders** | `GET` | `/api/sales/orders/form/products` | Bearer Token | **Search Product Dropdown** |
+| **Orders** | `POST` | `/api/sales/orders/create` | Bearer Token | **Submit Order Action** |
+| **Orders** | `GET` | `/api/sales/orders/details/:orderId` | Bearer Token | **Order Details Screen** |
 
 ---
 
@@ -384,6 +393,541 @@ Terminates the executive's session.
 {
   "success": true,
   "message": "Logout successful. You have been signed out."
+}
+```
+
+---
+
+# 3. Dashboard & Operations Endpoints
+
+---
+
+### 3.1 Get Consolidated Dashboard
+Fetches the complete initial state for the **Home / Dashboard** screen:
+- Executive profile greeting (e.g. `Good Morning,\nEleanor Pena!`)
+- Filterable Snapshot metrics (Customer Onboarded, Total Orders, Approved Orders, Rejected Orders)
+- Top 5 preview for Customer's Outstanding with pending amounts formatted as `₹ XX,XXX`
+- Top 5 preview for Recent Customers
+- Top 5 preview for Recent Orders with `#` orderId, status tags, and formatted dates
+
+* **URL:** `/api/sales/dashboard`
+* **Method:** `GET`
+* **Headers:** `Authorization: Bearer <token>`
+* **Auth Required:** Yes
+* **Query Parameters:**
+  * `timeframe` *(optional)*: `this_month` (default), `today`, `this_week`, `this_year`, `all`
+  * `startDate` *(optional)*: Custom range start (e.g. `2026-10-01`)
+  * `endDate` *(optional)*: Custom range end (e.g. `2026-10-31`)
+
+#### Example Request
+```http
+GET /api/sales/dashboard?timeframe=this_month HTTP/1.1
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Dashboard data retrieved successfully",
+  "data": {
+    "executive": {
+      "_id": "6ace0f24f5eb1f0888cf1add",
+      "executiveName": "Eleanor Pena",
+      "mobileNumber": "9876543210",
+      "email": "leslie.alexander@example.com",
+      "greeting": "Good Morning,\nEleanor Pena!",
+      "timeGreeting": "Good Morning"
+    },
+    "snapshot": {
+      "timeframe": "this_month",
+      "customerOnboarded": 75,
+      "totalOrder": 1,
+      "approvedOrder": 0,
+      "rejectedOrder": 0
+    },
+    "customersOutstanding": {
+      "totalCount": 80,
+      "totalOutstandingAmount": 1126224.68,
+      "formattedTotalOutstandingAmount": "₹ 11,26,224.68",
+      "preview": [
+        {
+          "_id": "6aae37002ee87b90fe9e75ea",
+          "userId": "swayam",
+          "fullName": "ProCare Automotive",
+          "phone": "9876543210",
+          "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+          "image": "https://res.cloudinary.com/di2uufflb/image/upload/.../profile.jpg",
+          "outstandingAmount": 12900,
+          "formattedAmount": "₹ 12,900"
+        }
+      ]
+    },
+    "customers": {
+      "totalCount": 140,
+      "preview": [
+        {
+          "_id": "686b471919676c70d8a8909e",
+          "userId": "Cllubricant",
+          "fullName": "ProCare Automotive",
+          "phone": "9876543210",
+          "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+          "image": "https://res.cloudinary.com/.../img.png",
+          "customerType": "Wholesaler",
+          "outstandingAmount": 12900,
+          "formattedAmount": "₹ 12,900",
+          "createdAt": "2025-07-07T04:03:37.931Z"
+        }
+      ]
+    },
+    "orders": {
+      "totalCount": 1,
+      "preview": [
+        {
+          "_id": "6ad08d06c4427968612ff6ea",
+          "orderId": "ODN000000001",
+          "formattedOrderId": "#ODN000000001",
+          "status": "Pending",
+          "customerName": "ProCare Automotive",
+          "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+          "phone": "9876543210",
+          "date": "2026-10-15T08:21:26.224Z",
+          "dateTimeFormatted": "15/10/2026 - 01:51 PM",
+          "totalAmount": 11610,
+          "formattedTotalAmount": "₹ 11,610",
+          "pendingAmount": 11610,
+          "itemCount": 2
+        }
+      ]
+    }
+  }
+}
+```
+
+---
+
+### 3.2 Customer's Outstanding (View All Screen)
+Serves the dedicated **Customer's Outstanding** screen containing full search across names, phone numbers, addresses, and user IDs, along with pagination and outstanding summary totals.
+
+* **URL:** `/api/sales/dashboard/customers-outstanding` *(or alias `/api/sales/customers/outstanding`)*
+* **Method:** `GET`
+* **Headers:** `Authorization: Bearer <token>`
+* **Auth Required:** Yes
+* **Query Parameters:**
+  * `search` *(optional)*: Search keyword (e.g. `ProCare`, `9876543210`, `Andheri`)
+  * `page` *(optional)*: Page number (default: `1`)
+  * `limit` *(optional)*: Records per page (default: `10`)
+
+#### Example Request
+```http
+GET /api/sales/dashboard/customers-outstanding?page=1&limit=10&search=ProCare HTTP/1.1
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Customer's outstanding list retrieved successfully",
+  "pagination": {
+    "totalRecords": 80,
+    "currentPage": 1,
+    "totalPages": 8,
+    "limit": 10,
+    "hasNextPage": true,
+    "hasPrevPage": false
+  },
+  "summary": {
+    "totalOutstandingAmount": 1126224.68,
+    "formattedTotalOutstandingAmount": "₹ 11,26,224.68",
+    "totalCustomersWithOutstanding": 80
+  },
+  "data": [
+    {
+      "_id": "68c7fab3d7529c167b2175fb",
+      "userId": "swayam",
+      "fullName": "ProCare Automotive",
+      "phone": "9876543210",
+      "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+      "image": "https://res.cloudinary.com/.../file.jpg",
+      "customerType": "Wholesaler",
+      "outstandingAmount": 12900,
+      "formattedAmount": "₹ 12,900",
+      "createdAt": "2026-09-19T07:17:20.967Z"
+    }
+  ]
+}
+```
+
+---
+
+### 3.3 All Customers List (Customers Tab / View All)
+Serves the **Customers Tab** listing all customers with search and pagination.
+
+* **URL:** `/api/sales/dashboard/customers` *(or alias `/api/sales/customers`)*
+* **Method:** `GET`
+* **Headers:** `Authorization: Bearer <token>`
+* **Auth Required:** Yes
+* **Query Parameters:**
+  * `search` *(optional)*: Keyword matching name, phone, address, or email
+  * `customerType` *(optional)*: Filter by customer category (e.g. `Wholesaler`, `Retailer`)
+  * `page` *(optional)*: Default `1`
+  * `limit` *(optional)*: Default `10`
+
+#### Example Request
+```http
+GET /api/sales/dashboard/customers?page=1&limit=10 HTTP/1.1
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Customers list retrieved successfully",
+  "pagination": {
+    "totalRecords": 140,
+    "currentPage": 1,
+    "totalPages": 14,
+    "limit": 10,
+    "hasNextPage": true,
+    "hasPrevPage": false
+  },
+  "data": [
+    {
+      "_id": "686b471919676c70d8a8909e",
+      "userId": "Cllubricant",
+      "fullName": "ProCare Automotive",
+      "phone": "9876543210",
+      "email": "customer@example.com",
+      "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+      "image": "https://res.cloudinary.com/.../img.png",
+      "customerType": "Wholesaler",
+      "outstandingAmount": 12900,
+      "formattedAmount": "₹ 12,900",
+      "createdAt": "2025-07-07T04:03:37.931Z"
+    }
+  ]
+}
+```
+
+# 4. Order Creation & Orders Management Flow
+
+---
+
+### 4.1 Form Helper: Select Customer Dropdown
+Fetches active customers for the **Select Customer** searchable dropdown on the Create Order screen.
+
+* **URL:** `/api/sales/orders/form/customers`
+* **Method:** `GET`
+* **Headers:** `Authorization: Bearer <token>`
+* **Auth Required:** Yes
+* **Query Parameters:**
+  * `search` *(optional)*: Search keyword matching customer name, phone, or address
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Customers for order dropdown fetched successfully",
+  "data": [
+    {
+      "_id": "68c7fab3d7529c167b2175fb",
+      "userId": "swayam",
+      "fullName": "ProCare Automotive",
+      "phone": "9876543210",
+      "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+      "image": null,
+      "customerType": "Wholesaler",
+      "outstandingAmount": 29300
+    }
+  ]
+}
+```
+
+---
+
+### 4.2 Form Helper: Product Categories Dropdown
+Fetches distinct product categories for the **Product Category** searchable dropdown.
+
+* **URL:** `/api/sales/orders/form/categories`
+* **Method:** `GET`
+* **Headers:** `Authorization: Bearer <token>`
+* **Auth Required:** Yes
+* **Query Parameters:**
+  * `search` *(optional)*: Filter category names (e.g. `oil`)
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Product categories fetched successfully",
+  "data": [
+    { "raw": "engine oil", "displayName": "Engine Oil" },
+    { "raw": "control cable", "displayName": "Control Cable" },
+    { "raw": "coolant", "displayName": "Coolant" },
+    { "raw": "metal parts", "displayName": "Metal Parts" }
+  ]
+}
+```
+
+---
+
+### 4.3 Form Helper: Search Product Dropdown
+Fetches products for the **Search Product** searchable dropdown. Returns live unit prices, images, stock count, and visual availability tags (`Available` / `Out of stock`).
+
+* **URL:** `/api/sales/orders/form/products`
+* **Method:** `GET`
+* **Headers:** `Authorization: Bearer <token>`
+* **Auth Required:** Yes
+* **Query Parameters:**
+  * `category` *(optional)*: Category filter (e.g. `engine oil`)
+  * `search` *(optional)*: Search product name (e.g. `Castrol`, `Honda`)
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Products for order dropdown fetched successfully",
+  "data": [
+    {
+      "_id": "692069dd3f241331a17bee4c",
+      "name": "Honda Motor",
+      "category": "motor",
+      "price": 6900,
+      "formattedPrice": "₹ 6,900",
+      "image": "https://res.cloudinary.com/.../file.jpg",
+      "stock": 45,
+      "isAvailable": true,
+      "stockStatus": "Available",
+      "tax": 0,
+      "discount": 0,
+      "description": ""
+    },
+    {
+      "_id": "692069dd3f241331a17bee4e",
+      "name": "Kawasaki Motor",
+      "category": "motor",
+      "price": 16900,
+      "formattedPrice": "₹ 16,900",
+      "image": "https://res.cloudinary.com/.../kawasaki.jpg",
+      "stock": 0,
+      "isAvailable": false,
+      "stockStatus": "Out of stock",
+      "tax": 0,
+      "discount": 0,
+      "description": ""
+    }
+  ]
+}
+```
+
+---
+
+### 4.4 Submit Order (Create Sales Order)
+Submits a newly configured order with optional discount percentage. 
+- Saved cleanly in the dedicated `SalesOrder` collection with `status: "Pending"`.
+- Triggers real-time notification to Admin panel (`orderType: "salesOrder"`).
+- Automatically updates customer's pending amount.
+
+* **URL:** `/api/sales/orders/create` *(aliases: `/api/sales/orders/createOrder`, `POST /api/sales/orders`)*
+* **Method:** `POST`
+* **Headers:** 
+  * `Authorization: Bearer <token>`
+  * `Content-Type: application/json`
+* **Auth Required:** Yes
+
+#### Request Body
+```json
+{
+  "userId": "68c7fab3d7529c167b2175fb",
+  "products": [
+    {
+      "productId": "692069dd3f241331a17bee4c",
+      "quantity": 1
+    },
+    {
+      "productId": "691593155ce1900ca4705bc9",
+      "quantity": 10
+    }
+  ],
+  "discountPercentage": 10,
+  "orderRemark": "Priority delivery requested"
+}
+```
+
+#### Success Response (201 Created)
+```json
+{
+  "success": true,
+  "message": "Order Successfully Created",
+  "data": {
+    "_id": "6ad08d06c4427968612ff6ea",
+    "orderId": "ODN000000001",
+    "formattedOrderId": "#ODN000000001",
+    "status": "Pending",
+    "date": "2026-10-15T08:21:26.224Z",
+    "dateTimeFormatted": "15/10/2026 - 01:51 PM",
+    "deliveryDetails": {
+      "name": "ProCare Automotive",
+      "phone": "9876543210",
+      "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+      "email": ""
+    },
+    "products": [
+      {
+        "productId": "692069dd3f241331a17bee4c",
+        "name": "Honda Motor",
+        "quantity": 1,
+        "amount": 8900,
+        "productsTotalAmount": 8900,
+        "image": "https://res.cloudinary.com/.../honda.jpg"
+      },
+      {
+        "productId": "691593155ce1900ca4705bc9",
+        "name": "Castrol 4T 900ml Engine Oil",
+        "quantity": 10,
+        "amount": 400,
+        "productsTotalAmount": 4000,
+        "image": "https://res.cloudinary.com/.../castrol.jpg"
+      }
+    ],
+    "amountDetails": {
+      "subTotal": 12900,
+      "formattedSubTotal": "₹ 12,900",
+      "discountPercentage": 10,
+      "discountAmount": 1290,
+      "formattedDiscountAmount": "- ₹ 1,290",
+      "totalAmount": 11610,
+      "formattedTotalAmount": "₹ 11,610",
+      "totalAmountPaid": 0,
+      "formattedTotalAmountPaid": "₹ 0"
+    },
+    "customer": {
+      "_id": "68c7fab3d7529c167b2175fb",
+      "fullName": "ProCare Automotive",
+      "phone": "9876543210",
+      "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+      "image": null
+    }
+  }
+}
+```
+
+---
+
+### 4.5 Get Order Details (Order Details Screen)
+Serves the complete **Order Details** screen shown in Screenshot 5.
+
+* **URL:** `/api/sales/orders/details/:orderId` *(or alias `/api/sales/orders/:orderId`)*
+* **Method:** `GET`
+* **Headers:** `Authorization: Bearer <token>`
+* **Auth Required:** Yes
+* **Path Parameter:** `orderId` (e.g. `ODN000000001` or `#ODN000000001`)
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Order details retrieved successfully",
+  "data": {
+    "_id": "6ad08d06c4427968612ff6ea",
+    "orderId": "ODN000000001",
+    "formattedOrderId": "#ODN000000001",
+    "status": "Pending",
+    "date": "2026-10-15T08:21:26.224Z",
+    "dateTimeFormatted": "15/10/2026 - 01:51 PM",
+    "deliveryAddress": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+    "products": [
+      {
+        "productId": "692069dd3f241331a17bee4c",
+        "name": "Honda Motor",
+        "quantity": 1,
+        "price": 8900,
+        "formattedPrice": "₹ 8,900",
+        "productsTotalAmount": 8900,
+        "formattedProductsTotalAmount": "₹ 8,900",
+        "image": "https://res.cloudinary.com/.../honda.jpg"
+      },
+      {
+        "productId": "691593155ce1900ca4705bc9",
+        "name": "Castrol 4T 900ml Engine Oil",
+        "quantity": 10,
+        "price": 400,
+        "formattedPrice": "₹ 400",
+        "productsTotalAmount": 4000,
+        "formattedProductsTotalAmount": "₹ 4,000",
+        "image": "https://res.cloudinary.com/.../castrol.jpg"
+      }
+    ],
+    "amountDetails": {
+      "subTotal": 12900,
+      "formattedSubTotal": "₹ 12,900",
+      "discountPercentage": 10,
+      "discountAmount": 1290,
+      "formattedDiscountAmount": "- ₹ 1,290",
+      "totalAmount": 11610,
+      "formattedTotalAmount": "₹ 11,610",
+      "totalAmountPaid": 0,
+      "formattedTotalAmountPaid": "₹ 0"
+    },
+    "customer": {
+      "_id": "68c7fab3d7529c167b2175fb",
+      "fullName": "ProCare Automotive",
+      "phone": "9876543210",
+      "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+      "image": null
+    }
+  }
+}
+```
+
+---
+
+### 4.6 Get Executive's Orders List (Orders Tab / View All)
+Fetches orders created exclusively by the authenticated sales executive. Serves both the dedicated **Orders Tab** and the **View All** action on the **Dashboard (Home)** screen. Supports filter tabs: `All`, `Pending`, `Approved`, `Rejected`, search by order ID / customer details, and pagination.
+
+* **URL:** `/api/sales/orders` *(or alias `/api/sales/dashboard/orders`)*
+* **Method:** `GET`
+* **Headers:** `Authorization: Bearer <token>`
+* **Auth Required:** Yes
+* **Query Parameters:**
+  * `orderId` *(optional)*: Filter by exact Order ID (e.g. `ODN000000001` or `#ODN000000001`)
+  * `status` *(optional)*: `All` (default), `Pending`, `Approved`, `Rejected`
+  * `customerId` or `userId` *(optional)*: Filter orders for a specific customer
+  * `search` *(optional)*: Search keyword matching orderId, customer name, phone, address
+  * `page` *(optional)*: Page number (default: `1`)
+  * `limit` *(optional)*: Records per page (default: `10`)
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Sales executive orders retrieved successfully",
+  "pagination": {
+    "totalRecords": 1,
+    "currentPage": 1,
+    "totalPages": 1,
+    "limit": 10,
+    "hasNextPage": false,
+    "hasPrevPage": false
+  },
+  "data": [
+    {
+      "_id": "6ad08d06c4427968612ff6ea",
+      "orderId": "ODN000000001",
+      "formattedOrderId": "#ODN000000001",
+      "status": "Pending",
+      "customerName": "ProCare Automotive",
+      "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+      "phone": "9876543210",
+      "date": "2026-10-15T08:21:26.224Z",
+      "dateTimeFormatted": "15/10/2026 - 01:51 PM",
+      "totalAmount": 11610,
+      "formattedTotalAmount": "₹ 11,610",
+      "itemCount": 2
+    }
+  ]
 }
 ```
 

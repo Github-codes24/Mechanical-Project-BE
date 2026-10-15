@@ -1,0 +1,156 @@
+const mongoose = require("mongoose");
+
+const salesOrderSchema = new mongoose.Schema(
+  {
+    orderId: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+      index: true,
+    },
+    salesExecutiveId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "SalesExecutive",
+      required: true,
+      index: true,
+    },
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
+    products: [
+      {
+        productId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Product",
+          required: true,
+        },
+        name: {
+          type: String,
+          required: true,
+          trim: true,
+        },
+        quantity: {
+          type: Number,
+          required: true,
+          min: 1,
+        },
+        amount: {
+          type: Number,
+          required: true,
+          min: 0,
+        },
+        productsTotalAmount: {
+          type: Number,
+          required: true,
+          min: 0,
+        },
+        image: {
+          type: [String],
+          default: [],
+        },
+        category: {
+          type: String,
+          default: null,
+        },
+        tax: {
+          type: Number,
+          default: 0,
+        },
+        discount: {
+          type: Number,
+          default: 0,
+        },
+        description: {
+          type: String,
+          default: "",
+        },
+      },
+    ],
+    deliveryDetails: {
+      name: {
+        type: String,
+        trim: true,
+      },
+      phone: {
+        type: String,
+        trim: true,
+      },
+      address: {
+        type: String,
+        trim: true,
+      },
+      email: {
+        type: String,
+        trim: true,
+      },
+    },
+    subTotal: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    discountPercentage: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 100,
+    },
+    discountAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    totalAmount: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    paidAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    pendingAmount: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    deliveryCharge: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    status: {
+      type: String,
+      enum: ["Pending", "Approved", "Rejected"],
+      default: "Pending",
+      index: true,
+    },
+    orderRemark: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    date: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+salesOrderSchema.index({
+  orderId: "text",
+  "deliveryDetails.name": "text",
+  "deliveryDetails.phone": "text",
+  "deliveryDetails.address": "text",
+});
+
+const SalesOrder = mongoose.model("SalesOrder", salesOrderSchema);
+module.exports = SalesOrder;

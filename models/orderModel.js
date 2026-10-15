@@ -193,9 +193,22 @@ const orderSchema = new mongoose.Schema(
   orderCreatedBy:{
     type:String,
     required:true,
-    enum: ["admin", "user"],
+    enum: ["admin", "user", "salesExecutive"],
     default: "user",
-
+  },
+  salesExecutiveId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "SalesExecutive",
+    default: null,
+    index: true,
+  },
+  discountPercentage: {
+    type: Number,
+    default: 0,
+  },
+  discountAmount: {
+    type: Number,
+    default: 0,
   },
   orderRemark:{
     type: String,
