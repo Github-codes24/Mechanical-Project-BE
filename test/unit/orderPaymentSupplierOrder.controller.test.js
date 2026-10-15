@@ -17,6 +17,54 @@ describe('Order, Payment & SupplierOrder Controllers - Unit Tests', () => {
       assert.strictEqual(typeof orderController.orderSummary, 'function');
       assert.strictEqual(typeof orderController.invoice, 'function');
       assert.strictEqual(typeof orderController.paymentSlip, 'function');
+      assert.strictEqual(typeof orderController.paymentHistory, 'function');
+      assert.strictEqual(typeof orderController.paymentSummary, 'function');
+    });
+
+    it('should return 400 when paymentHistory is called with invalid userId', async () => {
+      let statusCode = 0;
+      let jsonResponse = null;
+
+      const req = { params: { userId: 'invalid-id' }, query: {} };
+      const res = {
+        status: (code) => {
+          statusCode = code;
+          return {
+            json: (data) => {
+              jsonResponse = data;
+              return data;
+            }
+          };
+        }
+      };
+
+      await orderController.paymentHistory(req, res);
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.strictEqual(jsonResponse.message, 'Invalid userId');
+    });
+
+    it('should return 400 when paymentSummary is called with invalid userId', async () => {
+      let statusCode = 0;
+      let jsonResponse = null;
+
+      const req = { params: { userId: 'invalid-id' }, query: {} };
+      const res = {
+        status: (code) => {
+          statusCode = code;
+          return {
+            json: (data) => {
+              jsonResponse = data;
+              return data;
+            }
+          };
+        }
+      };
+
+      await orderController.paymentSummary(req, res);
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.strictEqual(jsonResponse.message, 'Valid userId is required');
     });
 
     it('should return 400 when createOrder is missing userId', async () => {

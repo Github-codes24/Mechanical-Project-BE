@@ -349,17 +349,33 @@ const updateProduct = async (req, res) => {
 const getProducts = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { category, sort, searchTitle, limit = 10, page = 1 } = req.query;
+    const {
+      category,
+      type,
+      sort,
+      searchTitle,
+      search,
+      q,
+      id,
+      productId,
+      name,
+      model,
+      minPrice,
+      maxPrice,
+      limit = 10,
+      page = 1,
+    } = req.query;
+
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
- 
+
     if (userId) {
       if (!mongoose.Types.ObjectId.isValid(userId)) {
         return res
           .status(400)
           .json({ success: false, message: "Invalid userId format" });
       }
- 
+
       const user = await User.findById(userId);
       if (!user) {
         return res
@@ -367,32 +383,77 @@ const getProducts = async (req, res) => {
           .json({ success: false, message: "User not found" });
       }
     }
- 
+
+    const matchConditions = [];
+
+    // Filter by category or type
+    const targetCategory = category !== undefined ? category : type;
+    if (targetCategory !== undefined && targetCategory !== "") {
+      if (targetCategory === "null" || targetCategory === null) {
+        matchConditions.push({ category: null });
+      } else {
+        matchConditions.push({ category: targetCategory });
+      }
+    }
+
+    // Filter by specific product ID (id or productId)
+    const targetId = id || productId;
+    if (targetId) {
+      if (mongoose.Types.ObjectId.isValid(targetId)) {
+        matchConditions.push({ _id: new mongoose.Types.ObjectId(targetId) });
+      } else {
+        matchConditions.push({ _id: null });
+      }
+    }
+
+    // Direct filter by name
+    if (name && typeof name === "string" && name.trim()) {
+      matchConditions.push({ name: { $regex: name.trim(), $options: "i" } });
+    }
+
+    // Direct filter by model
+    if (model && typeof model === "string" && model.trim()) {
+      matchConditions.push({ model: { $regex: model.trim(), $options: "i" } });
+    }
+
+    // General search across name, category, model, description, and ID
+    const searchTerm = (searchTitle || search || q || "").toString().trim();
+    if (searchTerm) {
+      const orConditions = [
+        { name: { $regex: searchTerm, $options: "i" } },
+        { category: { $regex: searchTerm, $options: "i" } },
+        { model: { $regex: searchTerm, $options: "i" } },
+        { description: { $regex: searchTerm, $options: "i" } },
+      ];
+
+      if (mongoose.Types.ObjectId.isValid(searchTerm)) {
+        orConditions.push({ _id: new mongoose.Types.ObjectId(searchTerm) });
+      }
+
+      matchConditions.push({ $or: orConditions });
+    }
+
+    // Price range filters
+    if (minPrice !== undefined && minPrice !== "" && !isNaN(minPrice)) {
+      matchConditions.push({ price: { $gte: parseFloat(minPrice) } });
+    }
+    if (maxPrice !== undefined && maxPrice !== "" && !isNaN(maxPrice)) {
+      matchConditions.push({ price: { $lte: parseFloat(maxPrice) } });
+    }
+
+    let combinedMatch = {};
+    if (matchConditions.length === 1) {
+      combinedMatch = matchConditions[0];
+    } else if (matchConditions.length > 1) {
+      combinedMatch = { $and: matchConditions };
+    }
+
     const query = [];
- 
-    // Filter by category
-    if (category!==undefined ) {
-      if(category ==="null" || category ===null){
-        query.push({$match:{ category: null }});
-      }
-      else{
-        query.push({ $match: { category } });
-      }
-     
+    if (Object.keys(combinedMatch).length > 0) {
+      query.push({ $match: combinedMatch });
     }
-    // Search by product name or category
-   if (searchTitle) {
-      query.push({
-        $match: {
-          $or: [
-            { name: { $regex: searchTitle, $options: "i" } },
-            { category: { $regex: searchTitle, $options: "i" } },
-          ],
-        },
-      });
-    }
- 
-    //Lookup to join with product reviews
+
+    // Lookup to join with product reviews
     query.push(
       {
         $lookup: {
@@ -412,11 +473,11 @@ const getProducts = async (req, res) => {
               { $multiply: ["$totalAmountWithTax", { $divide: ["$discount", 100] }] },
             ],
           },
-          discountedPrice:"$totalAmountWithTax" ,
+          discountedPrice: "$totalAmountWithTax",
         },
       }
     );
- 
+
     // Sorting logic
     const sortStage = {};
     if (sort === "lowprice") {
@@ -427,15 +488,17 @@ const getProducts = async (req, res) => {
       sortStage.averageRating = -1;
     } else if (sort === "bestoffer") {
       sortStage.discount = -1;
+    } else if (sort === "newest") {
+      sortStage.createdAt = -1;
     }
- 
+
     if (Object.keys(sortStage).length) {
       query.push({ $sort: sortStage });
     }
- 
+
     // Pagination
     query.push({ $skip: (currentPage - 1) * pageSize }, { $limit: pageSize });
- 
+
     // Select only required fields
     query.push({
       $project: {
@@ -453,18 +516,20 @@ const getProducts = async (req, res) => {
         deliveryCharge: 1,
         oldPrice: 1,
         discountedPrice: 1,
-        
+        isVisible: 1,
+        tax: 1,
+        totalAmountWithTax: 1,
+        totalAmountWithOutTax: 1,
       },
     });
- 
+
     // Fetch products using aggregation
     const products = await Product.aggregate(query);
- 
-    // Get total product count
-    const countQuery = category ? { category } : {};
-    const totalProducts = await Product.countDocuments(countQuery);
+
+    // Get total product count using the exact same match condition
+    const totalProducts = await Product.countDocuments(combinedMatch);
     const totalPages = Math.ceil(totalProducts / pageSize);
- 
+
     return res.status(200).json({
       success: true,
       data: products,
@@ -485,17 +550,33 @@ const getProducts = async (req, res) => {
 const getProductsForUser = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { category, sort, searchTitle, limit = 10, page = 1 } = req.query;
+    const {
+      category,
+      type,
+      sort,
+      searchTitle,
+      search,
+      q,
+      id,
+      productId,
+      name,
+      model,
+      minPrice,
+      maxPrice,
+      limit = 10,
+      page = 1,
+    } = req.query;
+
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
- 
+
     if (userId) {
       if (!mongoose.Types.ObjectId.isValid(userId)) {
         return res
           .status(400)
           .json({ success: false, message: "Invalid userId format" });
       }
- 
+
       const user = await User.findById(userId);
       if (!user) {
         return res
@@ -503,32 +584,73 @@ const getProductsForUser = async (req, res) => {
           .json({ success: false, message: "User not found" });
       }
     }
- 
-    const query = [];
- 
-    // Filter by category
-    if (category!==undefined ) {
-      if(category ==="null" || category ===null){
-        query.push({$match:{ category: null }});
+
+    const matchConditions = [
+      { isVisible: true },
+    ];
+
+    // Filter by category or type
+    const targetCategory = category !== undefined ? category : type;
+    if (targetCategory !== undefined && targetCategory !== "") {
+      if (targetCategory === "null" || targetCategory === null) {
+        matchConditions.push({ category: null });
+      } else {
+        matchConditions.push({ category: targetCategory });
       }
-      else{
-        query.push({ $match: { category } });
+    }
+
+    // Filter by specific product ID (id or productId)
+    const targetId = id || productId;
+    if (targetId) {
+      if (mongoose.Types.ObjectId.isValid(targetId)) {
+        matchConditions.push({ _id: new mongoose.Types.ObjectId(targetId) });
+      } else {
+        matchConditions.push({ _id: null });
       }
-     
     }
-    // Search by product name or category
-   if (searchTitle) {
-      query.push({
-        $match: {
-          $or: [
-            { name: { $regex: searchTitle, $options: "i" } },
-            { category: { $regex: searchTitle, $options: "i" } },
-          ],
-        },
-      });
+
+    // Direct filter by name
+    if (name && typeof name === "string" && name.trim()) {
+      matchConditions.push({ name: { $regex: name.trim(), $options: "i" } });
     }
- 
-    //Lookup to join with product reviews
+
+    // Direct filter by model
+    if (model && typeof model === "string" && model.trim()) {
+      matchConditions.push({ model: { $regex: model.trim(), $options: "i" } });
+    }
+
+    // General search across name, category, model, description, and ID
+    const searchTerm = (searchTitle || search || q || "").toString().trim();
+    if (searchTerm) {
+      const orConditions = [
+        { name: { $regex: searchTerm, $options: "i" } },
+        { category: { $regex: searchTerm, $options: "i" } },
+        { model: { $regex: searchTerm, $options: "i" } },
+        { description: { $regex: searchTerm, $options: "i" } },
+      ];
+
+      if (mongoose.Types.ObjectId.isValid(searchTerm)) {
+        orConditions.push({ _id: new mongoose.Types.ObjectId(searchTerm) });
+      }
+
+      matchConditions.push({ $or: orConditions });
+    }
+
+    // Price range filters
+    if (minPrice !== undefined && minPrice !== "" && !isNaN(minPrice)) {
+      matchConditions.push({ price: { $gte: parseFloat(minPrice) } });
+    }
+    if (maxPrice !== undefined && maxPrice !== "" && !isNaN(maxPrice)) {
+      matchConditions.push({ price: { $lte: parseFloat(maxPrice) } });
+    }
+
+    const combinedMatch = matchConditions.length === 1 ? matchConditions[0] : { $and: matchConditions };
+
+    const query = [
+      { $match: combinedMatch }
+    ];
+
+    // Lookup to join with product reviews
     query.push(
       {
         $lookup: {
@@ -548,11 +670,11 @@ const getProductsForUser = async (req, res) => {
               { $multiply: ["$totalAmountWithTax", { $divide: ["$discount", 100] }] },
             ],
           },
-          discountedPrice:"$totalAmountWithTax" ,
+          discountedPrice: "$totalAmountWithTax",
         },
       }
     );
- 
+
     // Sorting logic
     const sortStage = {};
     if (sort === "lowprice") {
@@ -563,18 +685,17 @@ const getProductsForUser = async (req, res) => {
       sortStage.averageRating = -1;
     } else if (sort === "bestoffer") {
       sortStage.discount = -1;
+    } else if (sort === "newest") {
+      sortStage.createdAt = -1;
     }
- 
+
     if (Object.keys(sortStage).length) {
       query.push({ $sort: sortStage });
     }
 
-    // Filter documents where isVisible is true
-    query.push({ $match: { isVisible: true } });
- 
     // Pagination
     query.push({ $skip: (currentPage - 1) * pageSize }, { $limit: pageSize });
- 
+
     // Select only required fields
     query.push({
       $project: {
@@ -592,19 +713,19 @@ const getProductsForUser = async (req, res) => {
         deliveryCharge: 1,
         oldPrice: 1,
         discountedPrice: 1,
-        
+        tax: 1,
+        totalAmountWithTax: 1,
+        totalAmountWithOutTax: 1,
       },
     });
- 
+
     // Fetch products using aggregation
     const products = await Product.aggregate(query);
- 
-    // Get total product count
-    const countQuery = category ? { category, isVisible: true } : { isVisible: true };
 
-    const totalProducts = await Product.countDocuments(countQuery);
+    // Get total product count using the exact same match condition
+    const totalProducts = await Product.countDocuments(combinedMatch);
     const totalPages = Math.ceil(totalProducts / pageSize);
- 
+
     return res.status(200).json({
       success: true,
       data: products,

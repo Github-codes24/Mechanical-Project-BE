@@ -2456,7 +2456,19 @@ const invoice = async (req, res) => {
 const paymentHistory = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { searchTitle } = req.query
+    const {
+      searchTitle,
+      search,
+      taxType,
+      startDate,
+      endDate,
+      page = 1,
+      limit = 20,
+      sort = "desc",
+    } = req.query;
+
+    const currentPage = parseInt(page) || 1;
+    const pageSize = parseInt(limit) || 20;
 
     // Validate MongoDB ObjectId for userId
     if (!mongoose.Types.ObjectId.isValid(userId)) {
@@ -2475,93 +2487,395 @@ const paymentHistory = async (req, res) => {
       });
     }
 
-    let query = []
+    const getEffectiveTime = (p) => {
+      const d = new Date(p.date || p.createdAt || Date.now());
+      const c = new Date(p.createdAt || p.date || Date.now());
+      const hasExplicitTime =
+        d.getUTCHours() !== 0 ||
+        d.getUTCMinutes() !== 0 ||
+        d.getUTCSeconds() !== 0 ||
+        d.getUTCMilliseconds() !== 0;
 
-    query.push({
-      $match: {
-        userId: new mongoose.Types.ObjectId(userId)
+      if (hasExplicitTime) return d.getTime();
+      return new Date(
+        Date.UTC(
+          d.getUTCFullYear(),
+          d.getUTCMonth(),
+          d.getUTCDate(),
+          c.getUTCHours(),
+          c.getUTCMinutes(),
+          c.getUTCSeconds(),
+          c.getUTCMilliseconds()
+        )
+      ).getTime();
+    };
+
+    // Find all payment records for this customer (matched by phone or fullName or customerId)
+    const phoneFilter = userExists.phone ? [{ phoneNumber: userExists.phone }] : [];
+    const nameFilter = userExists.fullName ? [{ customerName: userExists.fullName }] : [];
+    const idFilter = [{ customerId: userExists._id }, { userId: userExists._id }];
+
+    const allPayments = await Payment.find({
+      $or: [...phoneFilter, ...nameFilter, ...idFilter],
+    }).lean();
+
+    // Sort chronologically (oldest to newest) to calculate accurate running balance
+    allPayments.sort((a, b) => {
+      const diff = getEffectiveTime(a) - getEffectiveTime(b);
+      if (diff !== 0) return diff;
+      return a._id.toString().localeCompare(b._id.toString());
+    });
+
+    // Populate order product details for order entries
+    const orderIds = allPayments.map((p) => p.orderId).filter(Boolean);
+    const ordersList = orderIds.length > 0
+      ? await Order.find({ orderId: { $in: orderIds } }).select("orderId products status date createdAt invoiceNo deliveryDetails").lean()
+      : [];
+    const orderMap = {};
+    ordersList.forEach((o) => {
+      orderMap[o.orderId] = o;
+    });
+
+    let withTaxRunningBalance = 0;
+    let withoutTaxRunningBalance = 0;
+    let totalRunningBalance = 0;
+
+    const allTransactions = allPayments.map((p) => {
+      const orderAmt = Number(p.ordersPendingAmount || 0);
+      const payAmt = Number(p.paymentAmount || 0);
+      const netChange = orderAmt - payAmt;
+
+      if (p.taxType === "withTax") {
+        withTaxRunningBalance += netChange;
+      } else if (p.taxType === "withoutTax") {
+        withoutTaxRunningBalance += netChange;
       }
-    })
+      totalRunningBalance += netChange;
 
-    if (searchTitle) {
-      if (searchTitle.toLowerCase() === "outstanding") {
-        query.push({
-          $match: {
-            status: { $ne: "Completed" } // Search for orders with status not equal to "Completed"
-          }
-        });
-      } else if (searchTitle.toLowerCase() === "completed") {
-        query.push({
-          $match: {
-            status: "Completed" // Search for orders with status "Completed"
-          }
-        });
+      const currentTypeBalance = p.taxType === "withoutTax" ? withoutTaxRunningBalance : withTaxRunningBalance;
+      const matchedOrder = p.orderId ? orderMap[p.orderId] : null;
+
+      const isPayment = payAmt > 0 && (!p.orderId || orderAmt === 0);
+      const displayTotalAmount = isPayment ? payAmt : orderAmt;
+
+      let productsName = [];
+      if (isPayment) {
+        productsName = [{
+          name: `Payment Received${p.paymentMode ? ` (${p.paymentMode})` : ""}`,
+          id: p._id.toString(),
+        }];
+      } else if (matchedOrder && Array.isArray(matchedOrder.products) && matchedOrder.products.length > 0) {
+        productsName = matchedOrder.products.map((prod) => ({
+          name: prod.name || "Product",
+          id: prod.productId || prod._id,
+        }));
       } else {
-        query.push({
-          $match: {
-            $expr: {
-              $or: [
-                { $regexMatch: { input: { $toString: { $arrayElemAt: ["$products.name", 0] } }, regex: searchTitle, options: "i" } },
-                { $regexMatch: { input: { $toString: "$orderId" }, regex: searchTitle, options: "i" } },
-                { $regexMatch: { input: { $toString: "$status" }, regex: searchTitle, options: "i" } },
-                { $eq: ["$totalAmount", parseFloat(searchTitle)] }, // Handle numeric search
-                { $eq: ["$createdAt", new Date(searchTitle)] } // Handle date search
-              ]
-            }
-          }
+        productsName = [{
+          name: p.orderId ? `Order #${p.orderId}` : "Invoice / Order",
+          id: p.orderId || p._id.toString(),
+        }];
+      }
+
+      const txDate = p.date ? new Date(p.date) : new Date(p.createdAt || Date.now());
+
+      let status = "Outstanding Payment";
+      if (isPayment) {
+        status = "Payment Received";
+      } else if (matchedOrder && matchedOrder.status === "Completed") {
+        status = "Payment Completed";
+      } else if (orderAmt > 0 && payAmt >= orderAmt) {
+        status = "Payment Completed";
+      }
+
+      return {
+        _id: p._id,
+        paymentId: p._id,
+        orderId: p.orderId || (isPayment ? "-" : `ORD-${p._id.toString().slice(-6).toUpperCase()}`),
+        invoiceNo: matchedOrder?.invoiceNo || (p.orderId ? `INV-${p.orderId}` : "-"),
+        type: isPayment ? "payment" : "order",
+        orderTotalAmount: orderAmt,
+        paymentAmount: payAmt,
+        totalAmount: displayTotalAmount,
+        balanceRemaining: Math.max(0, Number(currentTypeBalance.toFixed(2))),
+        totalBalanceRemaining: Math.max(0, Number(totalRunningBalance.toFixed(2))),
+        paymentMode: p.paymentMode || (isPayment ? "Cash" : "-"),
+        taxType: p.taxType || "withoutTax",
+        remark: p.remark || "",
+        status,
+        productsName,
+        products: matchedOrder?.products || [],
+        effectiveTime: getEffectiveTime(p),
+        date: txDate.toLocaleDateString("en-GB", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        }),
+        createdAt: txDate,
+        dateIso: txDate.toISOString(),
+      };
+    });
+
+    // Apply taxType filter if specified
+    let filtered = allTransactions;
+    if (taxType && taxType !== "all") {
+      filtered = filtered.filter((t) => t.taxType === taxType);
+    }
+
+    // Apply date range filter
+    if (startDate || endDate) {
+      if (startDate) {
+        const start = new Date(startDate).getTime();
+        filtered = filtered.filter((t) => t.effectiveTime >= start);
+      }
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        filtered = filtered.filter((t) => t.effectiveTime <= end.getTime());
+      }
+    }
+
+    // Apply search filter
+    const searchTerm = (searchTitle || search || "").toString().trim().toLowerCase();
+    if (searchTerm) {
+      if (searchTerm === "outstanding") {
+        filtered = filtered.filter((t) => t.type === "order" && t.status !== "Payment Completed");
+      } else if (searchTerm === "completed") {
+        filtered = filtered.filter((t) => t.status === "Payment Completed" || t.type === "payment");
+      } else if (searchTerm === "payment") {
+        filtered = filtered.filter((t) => t.type === "payment");
+      } else {
+        filtered = filtered.filter((t) => {
+          const matchOrderId = t.orderId && t.orderId.toLowerCase().includes(searchTerm);
+          const matchRemark = t.remark && t.remark.toLowerCase().includes(searchTerm);
+          const matchMode = t.paymentMode && t.paymentMode.toLowerCase().includes(searchTerm);
+          const matchStatus = t.status && t.status.toLowerCase().includes(searchTerm);
+          const matchProducts = t.productsName && t.productsName.some((p) => p.name && p.name.toLowerCase().includes(searchTerm));
+          const matchAmount = !isNaN(searchTerm) && (t.totalAmount === parseFloat(searchTerm) || t.paymentAmount === parseFloat(searchTerm));
+          return matchOrderId || matchRemark || matchMode || matchStatus || matchProducts || matchAmount;
         });
       }
     }
 
-    query.push({
-      $sort: { createdAt: -1 } // Sort by createdAt in descending order
-    });
+    // Apply sort
+    if (sort === "desc") {
+      filtered.sort((a, b) => b.effectiveTime - a.effectiveTime);
+    } else {
+      filtered.sort((a, b) => a.effectiveTime - b.effectiveTime);
+    }
 
-    query.push({
-      $addFields: {
-        products: { $ifNull: ["$products", []] } // Ensure products is always an array
-      }
-    });
+    const totalCount = filtered.length;
+    const skip = (currentPage - 1) * pageSize;
+    const paginated = filtered.slice(skip, skip + pageSize);
 
-    query.push({
-      $project: {
-        _id: 1,
-        orderId: 1,
-        productsName: {
-          $map: {
-            input: "$products",
-            as: "product",
-            in: { name: "$$product.name", id: "$$product.productId" }
-          }
-        },
-        date: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
-        totalAmount: 1,
-        status: {
-          $cond: {
-            if: { $eq: ["$status", "Completed"] },
-            then: "Payment Completed",
-            else: "Outstanding Payment"
-          }
-        }
-      }
-    });
+    const summary = {
+      customerName: userExists.fullName || userExists.userId || "Customer",
+      phoneNumber: userExists.phone || "",
+      totalWithTaxOutstanding: Number((userExists.totalWithTaxOrdersPendingAmount || 0).toFixed(2)),
+      totalWithoutTaxOutstanding: Number((userExists.totalWithoutTaxOrdersPendingAmount || 0).toFixed(2)),
+      totalOutstandingBalance: Number(((userExists.totalWithTaxOrdersPendingAmount || 0) + (userExists.totalWithoutTaxOrdersPendingAmount || 0)).toFixed(2)),
+      totalPaidAmount: Number(allTransactions.reduce((sum, t) => sum + (t.paymentAmount || 0), 0).toFixed(2)),
+      totalOrderAmount: Number(allTransactions.reduce((sum, t) => sum + (t.orderTotalAmount || 0), 0).toFixed(2)),
+      filteredTaxType: taxType || "all",
+    };
 
-
-    // Fetch all orders for the user
-    const orders = await Order.aggregate(query);
-
-
-    // Ensure the 'orders' variable is used or remove it if unnecessary
-
-
-
-    res.status(200).json({
-      message: "Order history retrieved successfully",
-      orders,
+    return res.status(200).json({
+      message: "Payment history retrieved successfully",
       success: true,
+      summary,
+      payments: paginated,
+      orders: paginated, // Backwards-compatible alias for existing app UI
+      pagination: {
+        currentPage,
+        totalPages: Math.ceil(totalCount / pageSize) || 1,
+        totalCount,
+        pageSize,
+        hasNextPage: currentPage * pageSize < totalCount,
+        hasPrevPage: currentPage > 1,
+      },
     });
   } catch (error) {
-    res.status(500).json({
+    console.error("Error in paymentHistory:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+const paymentSummary = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const {
+      taxType,
+      startDate,
+      endDate,
+      page = 1,
+      limit = 50,
+      sort = "asc",
+    } = req.query;
+
+    const currentPage = parseInt(page) || 1;
+    const pageSize = parseInt(limit) || 50;
+
+    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        message: "Valid userId is required",
+        success: false,
+      });
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        success: false,
+      });
+    }
+
+    const getEffectiveTime = (p) => {
+      const d = new Date(p.date || p.createdAt || Date.now());
+      const c = new Date(p.createdAt || p.date || Date.now());
+      const hasExplicitTime =
+        d.getUTCHours() !== 0 ||
+        d.getUTCMinutes() !== 0 ||
+        d.getUTCSeconds() !== 0 ||
+        d.getUTCMilliseconds() !== 0;
+
+      if (hasExplicitTime) return d.getTime();
+      return new Date(
+        Date.UTC(
+          d.getUTCFullYear(),
+          d.getUTCMonth(),
+          d.getUTCDate(),
+          c.getUTCHours(),
+          c.getUTCMinutes(),
+          c.getUTCSeconds(),
+          c.getUTCMilliseconds()
+        )
+      ).getTime();
+    };
+
+    const phoneFilter = user.phone ? [{ phoneNumber: user.phone }] : [];
+    const nameFilter = user.fullName ? [{ customerName: user.fullName }] : [];
+    const idFilter = [{ customerId: user._id }, { userId: user._id }];
+
+    const queryFilter = {
+      $or: [...phoneFilter, ...nameFilter, ...idFilter],
+    };
+    if (taxType && taxType !== "all") {
+      queryFilter.taxType = taxType;
+    }
+
+    const allPayments = await Payment.find(queryFilter).lean();
+
+    allPayments.sort((a, b) => {
+      const diff = getEffectiveTime(a) - getEffectiveTime(b);
+      if (diff !== 0) return diff;
+      return a._id.toString().localeCompare(b._id.toString());
+    });
+
+    const orderIds = allPayments.map((p) => p.orderId).filter(Boolean);
+    const ordersList = orderIds.length > 0
+      ? await Order.find({ orderId: { $in: orderIds } }).select("orderId products status date createdAt invoiceNo").lean()
+      : [];
+    const orderMap = {};
+    ordersList.forEach((o) => {
+      orderMap[o.orderId] = o;
+    });
+
+    let runningBalance = 0;
+    const ledger = allPayments.map((p, idx) => {
+      const orderAmt = Number(p.ordersPendingAmount || 0);
+      const payAmt = Number(p.paymentAmount || 0);
+      runningBalance += orderAmt - payAmt;
+
+      const matchedOrder = p.orderId ? orderMap[p.orderId] : null;
+      const isPayment = payAmt > 0 && (!p.orderId || orderAmt === 0);
+
+      const txDate = p.date ? new Date(p.date) : new Date(p.createdAt || Date.now());
+
+      return {
+        srNo: idx + 1,
+        _id: p._id,
+        paymentId: p._id,
+        date: txDate.toLocaleDateString("en-GB", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        }),
+        dateIso: txDate.toISOString(),
+        effectiveTime: getEffectiveTime(p),
+        orderId: p.orderId || "-",
+        invoiceNo: matchedOrder?.invoiceNo || (p.orderId ? `INV-${p.orderId}` : "-"),
+        type: isPayment ? "payment" : "order",
+        orderTotalAmount: orderAmt,
+        paymentAmount: payAmt,
+        balanceRemaining: Math.max(0, Number(runningBalance.toFixed(2))),
+        paymentMode: p.paymentMode || (isPayment ? "Cash" : "-"),
+        remark: p.remark || "-",
+        taxType: p.taxType || "withoutTax",
+        products: matchedOrder?.products || [],
+        productsName: matchedOrder?.products?.map((prod) => ({
+          name: prod.name,
+          id: prod.productId || prod._id,
+        })) || (isPayment ? [{ name: `Payment Received (${p.paymentMode || "Cash"})`, id: p._id.toString() }] : []),
+      };
+    });
+
+    // Date filtering
+    let filtered = ledger;
+    if (startDate || endDate) {
+      if (startDate) {
+        const start = new Date(startDate).getTime();
+        filtered = filtered.filter((t) => t.effectiveTime >= start);
+      }
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        filtered = filtered.filter((t) => t.effectiveTime <= end.getTime());
+      }
+    }
+
+    if (sort === "desc") {
+      filtered.sort((a, b) => b.effectiveTime - a.effectiveTime);
+    } else {
+      filtered.sort((a, b) => a.effectiveTime - b.effectiveTime);
+    }
+
+    const totalTransactions = filtered.length;
+    const skip = (currentPage - 1) * pageSize;
+    const paginated = filtered.slice(skip, skip + pageSize);
+
+    const summary = {
+      customerName: user.fullName || user.userId || "Customer",
+      phoneNumber: user.phone || "",
+      totalWithTaxOutstanding: Number((user.totalWithTaxOrdersPendingAmount || 0).toFixed(2)),
+      totalWithoutTaxOutstanding: Number((user.totalWithoutTaxOrdersPendingAmount || 0).toFixed(2)),
+      totalOutstandingBalance: Number(((user.totalWithTaxOrdersPendingAmount || 0) + (user.totalWithoutTaxOrdersPendingAmount || 0)).toFixed(2)),
+      totalPaidAmount: Number(ledger.reduce((sum, t) => sum + (t.paymentAmount || 0), 0).toFixed(2)),
+      totalOrderAmount: Number(ledger.reduce((sum, t) => sum + (t.orderTotalAmount || 0), 0).toFixed(2)),
+      filteredTaxType: taxType || "all",
+    };
+
+    return res.status(200).json({
+      message: "Customer payment statement / ledger retrieved successfully",
+      success: true,
+      summary,
+      ledger: paginated,
+      transactions: paginated,
+      pagination: {
+        currentPage,
+        totalPages: Math.ceil(totalTransactions / pageSize) || 1,
+        totalTransactions,
+        pageSize,
+        hasNextPage: currentPage * pageSize < totalTransactions,
+        hasPrevPage: currentPage > 1,
+      },
+    });
+  } catch (error) {
+    console.error("Error in paymentSummary:", error);
+    return res.status(500).json({
       message: "Internal server error",
       error: error.message,
       success: false,
@@ -4150,6 +4464,7 @@ module.exports = {
   invoice,
   paymentSlip,
   paymentHistory,
+  paymentSummary,
   getProductFromOrderHistory,
   userOrderSummary,
   getOrderById,
