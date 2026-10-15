@@ -1834,20 +1834,19 @@ const getDummyOrderById = async (req, res) => {
 
     let totalOrdersPendingAmount = 0;
     const isWithoutTax = order.products?.[0]?.withoutTax === true || order.taxType === "withoutTax";
-    if (isWithoutTax) {
-      totalOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
-    } else {
-      totalOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount || 0;
-    }
-
+    const totalWithTax = Number(user.totalWithTaxOrdersPendingAmount || 0);
+    const totalWithoutTax = Number(user.totalWithoutTaxOrdersPendingAmount || 0);
     const orderPending = Number(order.pendingAmount || 0);
-    const oldOutstanding = Math.max(0, Number((totalOrdersPendingAmount - orderPending).toFixed(2)));
+
     const oldWithTaxPending = isWithoutTax
-      ? (user.totalWithTaxOrdersPendingAmount || 0)
-      : Math.max(0, Number(((user.totalWithTaxOrdersPendingAmount || 0) - orderPending).toFixed(2)));
+      ? totalWithTax
+      : Math.max(0, Number((totalWithTax - orderPending).toFixed(2)));
     const oldWithoutTaxPending = isWithoutTax
-      ? Math.max(0, Number(((user.totalWithoutTaxOrdersPendingAmount || 0) - orderPending).toFixed(2)))
-      : (user.totalWithoutTaxOrdersPendingAmount || 0);
+      ? Math.max(0, Number((totalWithoutTax - orderPending).toFixed(2)))
+      : totalWithoutTax;
+    const oldOutstanding = isWithoutTax ? oldWithoutTaxPending : oldWithTaxPending;
+    const totalOldOutstanding = Number((oldWithTaxPending + oldWithoutTaxPending).toFixed(2));
+    const combinedCurrentOutstanding = Number((totalWithTax + totalWithoutTax).toFixed(2));
 
     if (!order.deliveryDetails || !order.deliveryDetails.name) {
       order.deliveryDetails = {
@@ -1858,16 +1857,41 @@ const getDummyOrderById = async (req, res) => {
       };
     }
 
+    let recentLedger = [];
+    try {
+      recentLedger = await Payment.find({
+        $or: [
+          { userId: user._id.toString() },
+          { phoneNumber: user.phone },
+        ],
+      })
+        .sort({ date: -1 })
+        .limit(10)
+        .lean();
+    } catch (e) {
+      console.warn("Failed to fetch recent ledger:", e.message);
+    }
+
     return res.status(200).json({
       message: "Order retrieved successfully",
       success: true,
       order,
-      totalOrdersPendingAmount,
-      totalWithTaxOrdersPendingAmount: user.totalWithTaxOrdersPendingAmount || 0,
-      totalWithoutTaxOrdersPendingAmount: user.totalWithoutTaxOrdersPendingAmount || 0,
+      customer: {
+        _id: user._id,
+        fullName: user.fullName,
+        phone: user.phone,
+        email: user.email,
+        address: user.address,
+      },
+      totalOrdersPendingAmount: isWithoutTax ? totalWithoutTax : totalWithTax,
+      totalWithTaxOrdersPendingAmount: totalWithTax,
+      totalWithoutTaxOrdersPendingAmount: totalWithoutTax,
+      combinedTotalPendingAmount: combinedCurrentOutstanding,
       oldOutstanding,
       oldWithTaxPending,
       oldWithoutTaxPending,
+      totalOldOutstanding,
+      recentLedger,
     });
   } catch (error) {
     res.status(500).json({
