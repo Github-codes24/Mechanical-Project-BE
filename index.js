@@ -80,6 +80,7 @@ app.use('/api/user/referAndEarnPolicy', userReferAndEarnPolicyRouter)
 app.use('/api/user/cart',cartRouter)
 app.use('/api/user/orders',userOrderRouter)
 app.use('/api/user/referAndEarn', referralRouter)
+app.use('/api/user/payment', paymentRouter)
 app.use('/api/user/paymnet', paymentRouter)
 
 app.use('/api/admin',adminRouter);

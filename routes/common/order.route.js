@@ -2,6 +2,7 @@ const express = require("express");
 const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrders,
    addOrderPayment, addOrderWithTaxPayment, addOrderWithoutTaxPayment, getAllPayments, getParticularPayment, 
    deleteOrderPayment, getUserOrderIds, orderSummary, invoice, viewOrderSummaryDetails, paymentSlip, paymentHistory,
+   paymentSummary,
    getProductFromOrderHistory, userOrderSummary, getOrderById, getAllPendingPayments, deleteOrder, getAllPaymentSlips,
    getAllOrdersOverview, getAllUsersFromPayments, getUserPayments, getAllUsersPayments, 
    getAllDummyOrders,
@@ -23,6 +24,9 @@ adminOrderRouter.get("/invoice/:orderId",invoice);
 adminOrderRouter.get("/getOrderSummuryById/:orderId",viewOrderSummaryDetails);
 userOrderRouter.get('/paymentSlip/:orderId',paymentSlip)
 userOrderRouter.get('/paymentHistory/:userId',paymentHistory)
+userOrderRouter.get('/paymentSummary/:userId',paymentSummary)
+userOrderRouter.get('/paymentLedger/:userId',paymentSummary)
+userOrderRouter.get('/payments/user/:userId',getUserPayments)
 userOrderRouter.get("/getOrderProductDetails/:orderId/:productId", getProductFromOrderHistory);
 userOrderRouter.get('/order-summary/:orderId',userOrderSummary)
 adminOrderRouter.get('/getOrderById/:orderId',getOrderById)

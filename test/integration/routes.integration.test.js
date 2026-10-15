@@ -101,6 +101,44 @@ describe('Routes Integration Tests', () => {
       assert.strictEqual(data.message, 'userId is required');
     });
 
+    it('GET /api/user/orders/paymentHistory/:userId should reach route (400 on invalid userId, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/user/orders/paymentHistory/invalid-id`);
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.strictEqual(data.message, 'Invalid userId');
+    });
+
+    it('GET /api/user/orders/paymentSummary/:userId should reach route (400 on invalid userId, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/user/orders/paymentSummary/invalid-id`);
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.strictEqual(data.message, 'Valid userId is required');
+    });
+
+    it('GET /api/user/payment/paymentHistory/:userId should reach alias route (400 on invalid userId, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/user/payment/paymentHistory/invalid-id`);
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+
+    it('GET /api/user/payment/paymentSummary/:userId should reach alias route (400 on invalid userId, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/user/payment/paymentSummary/invalid-id`);
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+
+    it('GET /api/user/products/getProducts/invalid-id should validate userId format (400, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/user/products/getProducts/invalid-id?page=1&limit=10&search=filter`);
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.strictEqual(data.message, 'Invalid userId format');
+    });
+
     it('POST /api/admin/supplierOrder/create should reach supplier order route (400 on empty body, NOT 404)', async () => {
       const res = await fetch(`${baseUrl}/api/admin/supplierOrder/create`, {
         method: 'POST',
