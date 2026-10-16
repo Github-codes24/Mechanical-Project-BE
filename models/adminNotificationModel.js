@@ -5,7 +5,21 @@ const adminNotificationSchema = new mongoose.Schema(
     orderId: {
       type: mongoose.Schema.Types.ObjectId,
       required: true,
-      ref: "Order",
+      refPath: "orderModel",
+    },
+    orderModel: {
+      type: String,
+      default: "Order",
+      enum: ["Order", "SalesOrder"],
+    },
+    salesExecutiveId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "SalesExecutive",
+      default: null,
+    },
+    salesExecutiveName: {
+      type: String,
+      default: "",
     },
     products: {
       type: [

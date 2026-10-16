@@ -105,6 +105,36 @@ describe('Admin Controllers - Unit Tests', () => {
       assert.strictEqual(jsonResponse.success, false);
       assert.strictEqual(jsonResponse.message, 'Query required!');
     });
+
+    it('should validate AdminNotification schema with sales order fields', () => {
+      const mongoose = require('mongoose');
+      const AdminNotification = require('../../models/adminNotificationModel');
+      const testNotif = new AdminNotification({
+        orderId: new mongoose.Types.ObjectId(),
+        orderModel: 'SalesOrder',
+        salesExecutiveId: new mongoose.Types.ObjectId(),
+        salesExecutiveName: 'Rahul Sharma',
+        products: [
+          {
+            productId: new mongoose.Types.ObjectId(),
+            name: 'Brake Pad',
+            quantity: 2,
+            price: 1500,
+          },
+        ],
+        totalPrice: 3000,
+        totalQuantity: 2,
+        dummyOrderId: 'SO-1001',
+        customerName: 'Aman Verma',
+        customerPhone: '9876543210',
+        orderType: 'salesOrder',
+      });
+
+      assert.strictEqual(testNotif.orderModel, 'SalesOrder');
+      assert.strictEqual(testNotif.orderType, 'salesOrder');
+      assert.strictEqual(testNotif.salesExecutiveName, 'Rahul Sharma');
+      assert.strictEqual(testNotif.dummyOrderId, 'SO-1001');
+    });
   });
 
   describe('customerCategory.controller exports and validation', () => {

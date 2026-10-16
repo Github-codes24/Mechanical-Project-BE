@@ -76,6 +76,8 @@ const createNotificationForAdmin = async (notification) => {
       customerName: notification.customerName || "Customer",
       customerPhone: notification.customerPhone || "",
       orderType: notification.orderType || "appOrder",
+      salesExecutiveId: notification.salesExecutiveId || null,
+      salesExecutiveName: notification.salesExecutiveName || "",
       isRead: false,
       totalunReadCount: totalUnread,
     };
@@ -87,7 +89,18 @@ const createNotificationForAdmin = async (notification) => {
         orderId: notification.dummyOrderId || notification.orderId,
         mongoOrderId: notification.orderId,
         totalunReadCount: totalUnread,
+        orderType: notification.orderType || "appOrder",
+        salesExecutiveName: notification.salesExecutiveName || "",
       });
+
+      if (notification.orderType === "salesOrder") {
+        ioInstance.to("admins").emit("newSalesOrderReceived", {
+          orderId: notification.dummyOrderId || notification.orderId,
+          mongoOrderId: notification.orderId,
+          totalunReadCount: totalUnread,
+          salesExecutiveName: notification.salesExecutiveName || "",
+        });
+      }
 
       // 2. Direct fallback for any socket in admins map that hasn't joined room 'admins'
       for (const [adminId, socketId] of admins.entries()) {

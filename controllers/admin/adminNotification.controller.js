@@ -33,6 +33,8 @@ const getAllNotifications = async (req, res) => {
         customerName: notification.customerName || "Customer",
         customerPhone: notification.customerPhone || "",
         orderType: notification.orderType || "appOrder",
+        salesExecutiveId: notification.salesExecutiveId || null,
+        salesExecutiveName: notification.salesExecutiveName || "",
         isRead: notification.isRead,
       };
       return notificationData;

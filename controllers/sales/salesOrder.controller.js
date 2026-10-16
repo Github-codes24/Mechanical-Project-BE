@@ -363,17 +363,21 @@ const createSalesOrder = async (req, res) => {
 
       const notification = new adminNotification({
         orderId: savedOrder._id,
+        orderModel: "SalesOrder",
         dummyOrderId: savedOrder.orderId,
         customerName: deliveryDetails.name,
         customerPhone: deliveryDetails.phone,
         orderType: "salesOrder",
+        salesExecutiveId: executive?._id || null,
+        salesExecutiveName: executive?.executiveName || "",
         products: notifProducts,
         totalPrice: totalPayableAmount,
         totalQuantity: totalQty,
         isRead: false,
       });
       await notification.save();
-      createNotificationForAdmin(notification);
+      await createNotificationForAdmin(notification);
+      console.log(`[createSalesOrder] Real-time admin notification sent for Sales Order ${savedOrder.orderId} by ${executive?.executiveName || "Sales Executive"}`);
     } catch (notifErr) {
       console.error("Admin notification error in createSalesOrder:", notifErr);
     }
