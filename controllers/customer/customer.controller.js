@@ -45,7 +45,7 @@ exports.registerUser = async (req, res) => {
       length: 8, // Length of referral code
       count: 1,  // Generate one code
     })[0]; // Get the first code from the array
-    const newUser = new User({ userId, mpin });
+    const newUser = new User({ userId, mpin, createdBy: "self" });
     await newUser.save();
 
   
@@ -422,6 +422,8 @@ exports.adminAddUser = async (req, res) => {
       address,
       image,
       phone,
+      createdBy: "admin",
+      isKycSubmitted: true,
     });
     await newUser.save();
 
@@ -433,11 +435,12 @@ exports.adminAddUser = async (req, res) => {
 
     const newKYC = new KYC({
       userId: newUser._id,
-      aadhaarFront,
-      aadhaarBack,
-      shopPhoto,
-      aadhaarNumber,
+      aadhaarFront: aadhaarFront || null,
+      aadhaarBack: aadhaarBack || null,
+      shopPhoto: shopPhoto || null,
+      aadhaarNumber: aadhaarNumber || null,
       location: address ? address : null,
+      status: "approved",
     });
     await newKYC.save();
 
@@ -513,13 +516,12 @@ exports.getAllUsers = async (req, res) => {
       const limit = parseInt(req.query.limit) || 10; 
       const searchTitle = req.query.searchTitle || '';
       
-     
       const skip = (page - 1) * limit;
 
-      const query = [];
+      const matchStage = [];
 
       if (searchTitle) {
-        query.push({
+        matchStage.push({
           $match: {
             $or: [ 
               { userId: { $regex: searchTitle, $options: 'i' } },
@@ -532,31 +534,82 @@ exports.getAllUsers = async (req, res) => {
         });
       }
 
-      query.push({ $sort: { createdAt: 1, _id: 1 } }); // Sort by createdAt ascending (newest record at the end)
-     
- 
-     
-      const users = await User.aggregate(query)
-        .skip(skip)
-        .limit(limit) // Sort by createdAt in descending order
-    
-      const totalUsersResult = await User.aggregate([...query, { $count: "total" }]);
+      const totalUsersResult = await User.aggregate([...matchStage, { $count: "total" }]);
       const totalUsers = totalUsersResult.length > 0 ? totalUsersResult[0].total : 0;
-      const  totalPages= Math.ceil(totalUsers / limit)
+      const totalPages = Math.ceil(totalUsers / limit);
+
+      const usersPipeline = [
+        ...matchStage,
+        { $sort: { createdAt: 1, _id: 1 } },
+        { $skip: skip },
+        { $limit: limit },
+        {
+          $lookup: {
+            from: "kycs",
+            localField: "_id",
+            foreignField: "userId",
+            as: "kycData",
+          },
+        },
+        {
+          $lookup: {
+            from: "salesexecutives",
+            localField: "salesExecutiveId",
+            foreignField: "_id",
+            as: "salesExecutiveData",
+          },
+        },
+        {
+          $addFields: {
+            kycStatus: {
+              $let: {
+                vars: { kycDoc: { $arrayElemAt: ["$kycData", 0] } },
+                in: {
+                  $cond: {
+                    if: { $ne: ["$$kycDoc", null] },
+                    then: "$$kycDoc.status",
+                    else: {
+                      $cond: {
+                        if: { $eq: ["$isKycSubmitted", true] },
+                        then: "pending",
+                        else: "not_submitted",
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            salesExecutiveName: {
+              $ifNull: [{ $arrayElemAt: ["$salesExecutiveData.executiveName", 0] }, null],
+            },
+            salesExecutiveMobile: {
+              $ifNull: [{ $arrayElemAt: ["$salesExecutiveData.mobileNumber", 0] }, null],
+            },
+          },
+        },
+        {
+          $project: {
+            kycData: 0,
+            salesExecutiveData: 0,
+          },
+        },
+      ];
+
+      const users = await User.aggregate(usersPipeline);
 
      return res.status(200).json({
-          success:true,
-          message:'All users fetched successfully',
+          success: true,
+          message: 'All users fetched successfully',
           users,
-          currentPage:page,
+          currentPage: page,
           totalPages,
           totalUsers,
           hasNextPage: page < totalPages,
           hasPrevPage: page > 1,
       });
   } catch (error) {
-    console.log(error)
-      res.status(500).json({ message: 'Server error', error:error.message ,success:false});
+    console.log(error);
+    res.status(500).json({ message: 'Server error', error: error.message, success: false });
   }
 };
 
@@ -565,25 +618,27 @@ exports.getAdminUserById = async (req, res) => {
   try {
       const { userId } = req.params;
       if(!userId){
-        return res.status(400).json({ message: 'userId is required',success:false });
+        return res.status(400).json({ message: 'userId is required', success: false });
       }
 
       if(!mongoose.Types.ObjectId.isValid(userId)){
-        return res.status(400).json({ message: 'Invalid userId',success:false });
+        return res.status(400).json({ message: 'Invalid userId', success: false });
       }
 
-      const user = await User.findById( userId);
+      const user = await User.findById(userId).populate(
+        'salesExecutiveId',
+        'executiveName mobileNumber email'
+      );
       if (!user) {
-          return res.status(404).json({ message: 'User not found',success:false });
+          return res.status(404).json({ message: 'User not found', success: false });
       }
 
       const kyc = await KYC.findOne({ userId });
 
-
-      res.status(200).json({ user,kycDetails:kyc?kyc:[],success:true,message:'User data fetch successfull' });
+      res.status(200).json({ user, kycDetails: kyc ? kyc : [], success: true, message: 'User data fetch successfull' });
   } catch (error) {
-    console.log(error)
-      res.status(500).json({ message: 'Server error', error:error.message ,success:false});
+    console.log(error);
+    res.status(500).json({ message: 'Server error', error: error.message, success: false });
   }
 };
 

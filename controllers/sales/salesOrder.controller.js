@@ -37,6 +37,8 @@ const generateSalesOrderId = async () => {
 const getFormCustomers = async (req, res) => {
   try {
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const parsedLimit = parseInt(req.query.limit, 10);
+    const limit = !isNaN(parsedLimit) && parsedLimit > 0 ? parsedLimit : 500;
 
     // 1. Fetch user IDs that have approved KYC status
     const approvedUserIds = await KYC.distinct("userId", {
@@ -60,7 +62,7 @@ const getFormCustomers = async (req, res) => {
     const customers = await User.find(query)
       .select("_id userId fullName phone address image customerType totalWithTaxOrdersPendingAmount totalWithoutTaxOrdersPendingAmount")
       .sort({ fullName: 1 })
-      .limit(50)
+      .limit(limit)
       .lean();
 
     const formatted = customers.map((c) => ({

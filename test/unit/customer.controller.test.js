@@ -65,6 +65,107 @@ describe('Customer Controllers - Unit Tests', () => {
       assert.strictEqual(jsonResponse.success, false);
       assert.strictEqual(jsonResponse.message, 'userId cannot contain spaces');
     });
+
+    it('should return 400 when adminAddUser has missing required fields', async () => {
+      let statusCode = 0;
+      let jsonResponse = null;
+
+      const req = { body: {} };
+      const res = {
+        status: (code) => {
+          statusCode = code;
+          return {
+            json: (data) => {
+              jsonResponse = data;
+              return data;
+            }
+          };
+        }
+      };
+
+      await customerController.adminAddUser(req, res);
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.ok(jsonResponse.message.includes('required'));
+    });
+
+    it('should return 400 when adminAddUser has spaces in userId', async () => {
+      let statusCode = 0;
+      let jsonResponse = null;
+
+      const req = { body: { userId: 'admin user', mpin: '1234' } };
+      const res = {
+        status: (code) => {
+          statusCode = code;
+          return {
+            json: (data) => {
+              jsonResponse = data;
+              return data;
+            }
+          };
+        }
+      };
+
+      await customerController.adminAddUser(req, res);
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.strictEqual(jsonResponse.message, 'userId cannot contain spaces');
+    });
+
+    it('should return 400 when adminAddUser has invalid customerType', async () => {
+      let statusCode = 0;
+      let jsonResponse = null;
+
+      const req = {
+        body: {
+          userId: 'testuser',
+          mpin: '1234',
+          fullName: 'Test User',
+          phone: '9876543210',
+          address: 'Test Address',
+          customerType: 'Individual',
+        }
+      };
+      const res = {
+        status: (code) => {
+          statusCode = code;
+          return {
+            json: (data) => {
+              jsonResponse = data;
+              return data;
+            }
+          };
+        }
+      };
+
+      await customerController.adminAddUser(req, res);
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.ok(jsonResponse.message.includes('customerType'));
+    });
+
+    it('should return 400 when getAdminUserById is called with invalid ObjectId', async () => {
+      let statusCode = 0;
+      let jsonResponse = null;
+
+      const req = { params: { userId: 'invalid-id' } };
+      const res = {
+        status: (code) => {
+          statusCode = code;
+          return {
+            json: (data) => {
+              jsonResponse = data;
+              return data;
+            }
+          };
+        }
+      };
+
+      await customerController.getAdminUserById(req, res);
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.strictEqual(jsonResponse.message, 'Invalid userId');
+    });
   });
 
   describe('cart.controller exports and validation', () => {

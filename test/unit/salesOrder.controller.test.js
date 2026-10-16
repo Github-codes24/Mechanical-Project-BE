@@ -127,4 +127,66 @@ describe("SalesOrder Controller - Unit Tests", () => {
       assert.strictEqual(jsonResponse.success, false);
     });
   });
+
+  describe("getFormCustomers functionality", () => {
+    it("should export getFormCustomers as a function", () => {
+      assert.strictEqual(typeof salesOrderController.getFormCustomers, "function");
+    });
+
+    it("should return formatted customers and outstanding amount when database queries resolve", async () => {
+      const KYC = require("../../models/kycModel");
+      const User = require("../../models/userModel");
+
+      const origDistinct = KYC.distinct;
+      const origFind = User.find;
+
+      try {
+        KYC.distinct = async () => ["507f1f77bcf86cd799439011"];
+        User.find = () => ({
+          select: () => ({
+            sort: () => ({
+              limit: () => ({
+                lean: async () => [
+                  {
+                    _id: "507f1f77bcf86cd799439011",
+                    userId: "cust01",
+                    fullName: "Approved Customer",
+                    phone: "9876543210",
+                    isBlock: false,
+                    totalWithTaxOrdersPendingAmount: 100,
+                    totalWithoutTaxOrdersPendingAmount: 50,
+                  },
+                ],
+              }),
+            }),
+          }),
+        });
+
+        const req = { query: { search: "", limit: "50" } };
+        let statusCode = 0;
+        let jsonResponse = null;
+        const res = {
+          status: (code) => {
+            statusCode = code;
+            return {
+              json: (data) => {
+                jsonResponse = data;
+                return data;
+              },
+            };
+          },
+        };
+
+        await salesOrderController.getFormCustomers(req, res);
+        assert.strictEqual(statusCode, 200);
+        assert.strictEqual(jsonResponse.success, true);
+        assert.strictEqual(jsonResponse.data.length, 1);
+        assert.strictEqual(jsonResponse.data[0].fullName, "Approved Customer");
+        assert.strictEqual(jsonResponse.data[0].outstandingAmount, 150);
+      } finally {
+        KYC.distinct = origDistinct;
+        User.find = origFind;
+      }
+    });
+  });
 });
