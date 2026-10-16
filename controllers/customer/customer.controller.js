@@ -656,6 +656,9 @@ exports.adminUpdateUser = async (req, res) => {
         status,
         aadhaarNumber,
         phone,
+        email,
+        gender,
+        customerType,
         bio,
       } = req.body;
 
@@ -697,6 +700,26 @@ exports.adminUpdateUser = async (req, res) => {
       if (fullName !== undefined) updateFields.fullName = fullName;
       if (address !== undefined) updateFields.address = address;
       if (bio !== undefined) updateFields.bio = bio;
+
+      if (customerType !== undefined && customerType !== null && customerType !== "") {
+        const ct = customerType.toString().trim();
+        if (ct.toLowerCase() !== "retailer" && ct.toLowerCase() !== "wholesaler") {
+          return res.status(400).json({ message: "customerType must be 'Retailer' or 'Wholesaler'", success: false });
+        }
+        updateFields.customerType = ct.toLowerCase() === "wholesaler" ? "Wholesaler" : "Retailer";
+      }
+
+      if (email !== undefined) {
+        updateFields.email = email ? email.toString().trim() : null;
+      }
+
+      if (gender !== undefined) {
+        const g = gender ? gender.toString().trim().toLowerCase() : null;
+        if (g && !["male", "female", "other"].includes(g)) {
+          return res.status(400).json({ message: "gender must be 'male', 'female', or 'other'", success: false });
+        }
+        updateFields.gender = g;
+      }
 
       if (image) {
         const existingUser = await User.findById(userDocId);
@@ -818,10 +841,16 @@ exports.adminUpdateUser = async (req, res) => {
       } 
 
       if (updatedKYC) {
+        if (address !== undefined) {
+          updatedKYC.location = address;
+        }
         await updatedKYC.save();
       }
 
-      const newUser = await User.findById(userDocId);
+      const newUser = await User.findById(userDocId).populate(
+        'salesExecutiveId',
+        'executiveName mobileNumber email'
+      );
       return res.status(200).json({ 
           message: 'User updated successfully', 
           user: newUser,
