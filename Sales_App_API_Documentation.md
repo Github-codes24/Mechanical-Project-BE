@@ -47,6 +47,12 @@ Comprehensive API documentation for the **Sales Mobile Application**, covering *
 | **Orders** | `GET` | `/api/sales/orders/form/products` | Bearer Token | **Search Product Dropdown** |
 | **Orders** | `POST` | `/api/sales/orders/create` | Bearer Token | **Submit Order Action** |
 | **Orders** | `GET` | `/api/sales/orders/details/:orderId` | Bearer Token | **Order Details Screen** |
+| **Customers** | `GET` | `/api/sales/customers/customer-types` | Bearer Token | **Customer Type Dropdown** |
+| **Customers** | `POST` | `/api/sales/customers/send-otp` | Bearer Token | **Contact Number Verify (Send OTP)** |
+| **Customers** | `POST` | `/api/sales/customers/verify-otp` | Bearer Token | **Verify OTP Modal Action** |
+| **Customers** | `POST` | `/api/sales/customers/create` | Bearer Token | **Add Customer Action** |
+| **Customers** | `GET` | `/api/sales/customers/details/:customerId` | Bearer Token | **Customer Details Screen** |
+| **Customers** | `PUT` | `/api/sales/customers/update/:customerId` | Bearer Token | **Edit Customer Action** |
 
 ---
 
@@ -551,6 +557,8 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
       "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
       "image": "https://res.cloudinary.com/.../file.jpg",
       "customerType": "Wholesaler",
+      "kycStatus": "approved",
+      "isVerified": true,
       "outstandingAmount": 12900,
       "formattedAmount": "₹ 12,900",
       "createdAt": "2026-09-19T07:17:20.967Z"
@@ -603,6 +611,8 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
       "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
       "image": "https://res.cloudinary.com/.../img.png",
       "customerType": "Wholesaler",
+      "kycStatus": "pending",
+      "isVerified": false,
       "outstandingAmount": 12900,
       "formattedAmount": "₹ 12,900",
       "createdAt": "2025-07-07T04:03:37.931Z"
@@ -617,6 +627,8 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
 ### 4.1 Form Helper: Select Customer Dropdown
 Fetches active customers for the **Select Customer** searchable dropdown on the Create Order screen.
+> [!NOTE]
+> **Verified Only:** This dropdown strictly filters and returns **only customers whose KYC status is `approved`**. Unverified or pending customers will not appear in this selector.
 
 * **URL:** `/api/sales/orders/form/customers`
 * **Method:** `GET`
@@ -928,6 +940,264 @@ Fetches orders created exclusively by the authenticated sales executive. Serves 
       "itemCount": 2
     }
   ]
+}
+```
+
+---
+
+# 5. Customer Onboarding & Management Flow (Sales App)
+
+---
+
+### 5.1 Form Helper: Customer Types Dropdown
+Fetches the allowed customer categories for the **Customer Type** dropdown on the Add / Edit Customer screen.
+
+* **URL:** `/api/sales/customers/customer-types`
+* **Method:** `GET`
+* **Headers:** `Authorization: Bearer <token>`
+* **Auth Required:** Yes
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Customer types fetched successfully",
+  "data": [
+    { "type": "Retailer", "label": "Retailer" },
+    { "type": "Wholesaler", "label": "Wholesaler" }
+  ],
+  "customerTypes": ["Retailer", "Wholesaler"]
+}
+```
+
+---
+
+### 5.2 Contact Number Verify: Request OTP
+Triggered when the Sales Executive enters the customer's 10-digit mobile number and taps **Verify**.
+
+* **URL:** `/api/sales/customers/send-otp`
+* **Method:** `POST`
+* **Headers:** 
+  * `Authorization: Bearer <token>`
+  * `Content-Type: application/json`
+* **Auth Required:** Yes
+
+#### Request Body
+```json
+{
+  "phone": "9876543210"
+}
+```
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "A 4 digit OTP has been sent to customer mobile number 9876543210",
+  "data": {
+    "phone": "9876543210",
+    "otp": "9216",
+    "expiresIn": "10 minutes"
+  }
+}
+```
+
+---
+
+### 5.3 Contact Number Verify: Verify OTP (Modal Action)
+Validates the 4-digit OTP entered in the **Verify OTP** popup modal.
+
+* **URL:** `/api/sales/customers/verify-otp`
+* **Method:** `POST`
+* **Headers:** 
+  * `Authorization: Bearer <token>`
+  * `Content-Type: application/json`
+* **Auth Required:** Yes
+
+#### Request Body
+```json
+{
+  "phone": "9876543210",
+  "otp": "9216"
+}
+```
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Mobile number verified successfully",
+  "isVerified": true,
+  "phone": "9876543210"
+}
+```
+
+---
+
+### 5.4 Add Customer (Create Customer Screen)
+Submits a newly onboarded customer with their profile image, shop address, MPIN, and Aadhaar/Shop KYC documents.
+- Automatically marks `createdBy: "salesExecutive"` and links `salesExecutiveId`.
+- Creates linked `KYC` record with Aadhaar front/back and Shop image.
+- Automatically generates unique 8-character `Referral` code.
+
+* **URL:** `/api/sales/customers/create` *(alias: `/api/sales/customers/add`)*
+* **Method:** `POST`
+* **Headers:** 
+  * `Authorization: Bearer <token>`
+  * `Content-Type: multipart/form-data`
+* **Auth Required:** Yes
+
+#### Form-Data Fields
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `customerType` | `String` | Yes | `"Retailer"` or `"Wholesaler"` |
+| `fullName` | `String` | Yes | Customer's full name (e.g. `ProCare Automotive`) |
+| `phone` / `contactNumber` | `String` | Yes | 10-digit mobile number (must be OTP verified) |
+| `mpin` | `String` | Yes | 4-digit security MPIN (e.g. `1234`) |
+| `userId` | `String` | Yes | Unique ID, **no spaces allowed** (e.g. `PROCARE`) |
+| `address` / `shopAddress` | `String` | Yes | **Single string shop address** |
+| `gender` | `String` | No | Optional (`"male"`, `"female"`, `"other"`) |
+| `email` | `String` | No | Optional email address |
+| `aadhaarNumber` | `String` | No | 12-digit Aadhaar number |
+| `image` | `File` | No | Profile photo / Avatar (Cloudinary) |
+| `aadhaarFront` | `File` | No | Aadhaar card front image (Cloudinary) |
+| `aadhaarBack` | `File` | No | Aadhaar card back image (Cloudinary) |
+| `shopImage` / `shopPhoto`| `File` | No | Shop photo (Cloudinary) |
+
+#### Success Response (201 Created)
+```json
+{
+  "success": true,
+  "message": "Customer created successfully",
+  "data": {
+    "_id": "6ad11bb657152011b4260215",
+    "userId": "PROCARE",
+    "fullName": "ProCare Automotive",
+    "customerType": "Wholesaler",
+    "phone": "9876543210",
+    "email": "procare@example.com",
+    "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+    "gender": "male",
+    "image": "https://res.cloudinary.com/.../profile.jpg",
+    "isPhoneVerified": true,
+    "createdBy": "salesExecutive",
+    "salesExecutiveId": "6ace0f24f5eb1f0888cf1add",
+    "kyc": {
+      "_id": "6ad11bb657152011b4260216",
+      "aadhaarNumber": "123456789012",
+      "aadhaarFront": "https://res.cloudinary.com/.../aadhaar_front.jpg",
+      "aadhaarBack": "https://res.cloudinary.com/.../aadhaar_back.jpg",
+      "shopPhoto": "https://res.cloudinary.com/.../shop.jpg",
+      "status": "pending"
+    },
+    "referralCode": "TS9TXKA2"
+  }
+}
+```
+
+---
+
+### 5.5 Customer Details Screen
+Serves the complete **Customer Details** screen matching Screenshots 4 & 5. Returns profile, contact with verified badge, single-string shop address, KYC images, **Outstanding Balance**, and **Past Order History**.
+
+* **URL:** `/api/sales/customers/details/:customerId` *(or alias `/api/sales/customers/:customerId`)*
+* **Method:** `GET`
+* **Headers:** `Authorization: Bearer <token>`
+* **Auth Required:** Yes
+* **Path Parameter:** `customerId` (Mongo `_id` OR string `userId`)
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Customer details retrieved successfully",
+  "data": {
+    "_id": "6ad11bb657152011b4260215",
+    "userId": "PROCARE",
+    "fullName": "ProCare Automotive",
+    "customerType": "Wholesaler",
+    "phone": "9876543210",
+    "email": "procare@example.com",
+    "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+    "image": "https://res.cloudinary.com/.../avatar.jpg",
+    "isPhoneVerified": true,
+    "gender": null,
+    "createdBy": "salesExecutive",
+    "salesExecutiveId": "6ace0f24f5eb1f0888cf1add",
+    "outstandingBalance": {
+      "amount": 12450,
+      "formattedAmount": "₹ 12,450.00"
+    },
+    "kyc": {
+      "aadhaarNumber": "123456789012",
+      "aadhaarFront": "https://res.cloudinary.com/.../aadhaar_front.jpg",
+      "aadhaarBack": "https://res.cloudinary.com/.../aadhaar_back.jpg",
+      "shopImage": "https://res.cloudinary.com/.../shop.jpg",
+      "shopPhoto": "https://res.cloudinary.com/.../shop.jpg",
+      "status": "pending"
+    },
+    "pastOrderHistory": {
+      "totalOrders": 1,
+      "orders": [
+        {
+          "_id": "6ad08d06c4427968612ff6ea",
+          "orderId": "ODN000000001",
+          "formattedOrderId": "#ODN000000001",
+          "status": "Pending",
+          "customerName": "ProCare Automotive",
+          "address": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+          "phone": "9876543210",
+          "date": "2026-10-15T08:21:26.224Z",
+          "dateTimeFormatted": "15/10/2026 - 01:51 PM",
+          "totalAmount": 11610,
+          "formattedTotalAmount": "₹ 11,610",
+          "itemCount": 2
+        }
+      ]
+    }
+  }
+}
+```
+
+---
+
+### 5.6 Edit Customer Screen
+Allows the Sales Executive to update customer profile fields, shop address, or re-upload KYC/avatar images matching Screenshot 4 (Right).
+
+* **URL:** `/api/sales/customers/update/:customerId` *(or alias `PUT /api/sales/customers/:customerId`)*
+* **Method:** `PUT`
+* **Headers:** 
+  * `Authorization: Bearer <token>`
+  * `Content-Type: multipart/form-data`
+* **Auth Required:** Yes
+* **Path Parameter:** `customerId` (Mongo `_id` OR string `userId`)
+
+#### Form-Data Fields (All Optional)
+`fullName`, `customerType`, `address`, `gender`, `userId`, `email`, `aadhaarNumber`, `image`, `aadhaarFront`, `aadhaarBack`, `shopImage`
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Customer details updated successfully",
+  "data": {
+    "_id": "6ad11bb657152011b4260215",
+    "userId": "PROCARE",
+    "fullName": "ProCare Automotive",
+    "customerType": "Retailer",
+    "phone": "9876543210",
+    "email": "procare@example.com",
+    "address": "204, Shree Residency, New Mgroad, Andheri, Maharashtra, 40069",
+    "gender": "male",
+    "image": "https://res.cloudinary.com/.../new_avatar.jpg",
+    "kyc": {
+      "aadhaarNumber": "123456789012",
+      "aadhaarFront": "https://res.cloudinary.com/.../aadhaar_front.jpg",
+      "aadhaarBack": "https://res.cloudinary.com/.../aadhaar_back.jpg",
+      "shopImage": "https://res.cloudinary.com/.../shop.jpg",
+      "status": "pending"
+    }
+  }
 }
 ```
 

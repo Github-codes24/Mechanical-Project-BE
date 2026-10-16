@@ -2,6 +2,7 @@ const moment = require("moment");
 const mongoose = require("mongoose");
 const User = require("../../models/userModel");
 const SalesOrder = require("../../models/salesOrderModel");
+const KYC = require("../../models/kycModel");
 
 /**
  * Format currency in Indian Rupees format (₹ X,XX,XXX)
@@ -388,18 +389,31 @@ const getCustomersOutstanding = async (req, res) => {
     const totalOutstandingAmount = facetData.totalOutstandingSum?.[0]?.total || 0;
     const totalPages = Math.ceil(totalRecords / limit) || (totalRecords === 0 ? 0 : 1);
 
-    const customers = (facetData.records || []).map((u) => ({
-      _id: u._id,
-      userId: u.userId,
-      fullName: u.fullName || "Customer",
-      phone: u.phone || "",
-      address: u.address || "",
-      image: u.image || null,
-      customerType: u.customerType || "",
-      outstandingAmount: u.outstandingAmount,
-      formattedAmount: formatCurrency(u.outstandingAmount),
-      createdAt: u.createdAt,
-    }));
+    const records = facetData.records || [];
+    const userIds = records.map((u) => u._id);
+    const kycs = await KYC.find({ userId: { $in: userIds } }).select("userId status").lean();
+    const kycMap = new Map();
+    kycs.forEach((k) => {
+      kycMap.set(k.userId.toString(), (k.status || "pending").toLowerCase());
+    });
+
+    const customers = records.map((u) => {
+      const rawStatus = kycMap.get(u._id.toString()) || "pending";
+      return {
+        _id: u._id,
+        userId: u.userId,
+        fullName: u.fullName || "Customer",
+        phone: u.phone || "",
+        address: u.address || "",
+        image: u.image || null,
+        customerType: u.customerType || "",
+        kycStatus: rawStatus,
+        isVerified: rawStatus === "approved",
+        outstandingAmount: u.outstandingAmount,
+        formattedAmount: formatCurrency(u.outstandingAmount),
+        createdAt: u.createdAt,
+      };
+    });
 
     return res.status(200).json({
       success: true,
@@ -468,10 +482,19 @@ const getAllCustomers = async (req, res) => {
 
     const totalPages = Math.ceil(totalRecords / limit) || (totalRecords === 0 ? 0 : 1);
 
+    const userIds = users.map((u) => u._id);
+    const kycs = await KYC.find({ userId: { $in: userIds } }).select("userId status").lean();
+    const kycMap = new Map();
+    kycs.forEach((k) => {
+      kycMap.set(k.userId.toString(), (k.status || "pending").toLowerCase());
+    });
+
     const customers = users.map((u) => {
       const outstandingAmount =
         (u.totalWithTaxOrdersPendingAmount || 0) +
         (u.totalWithoutTaxOrdersPendingAmount || 0);
+
+      const rawStatus = kycMap.get(u._id.toString()) || "pending";
 
       return {
         _id: u._id,
@@ -482,6 +505,8 @@ const getAllCustomers = async (req, res) => {
         address: u.address || "",
         image: u.image || null,
         customerType: u.customerType || "",
+        kycStatus: rawStatus,
+        isVerified: rawStatus === "approved",
         outstandingAmount,
         formattedAmount: formatCurrency(outstandingAmount),
         createdAt: u.createdAt,

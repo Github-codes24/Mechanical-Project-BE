@@ -9,18 +9,20 @@ const verifySalesExecutiveToken = async (req, res, next) => {
     let token = null;
 
     // Check Authorization header (Bearer <token>)
-    if (
-      req.headers.authorization &&
-      req.headers.authorization.startsWith("Bearer ")
-    ) {
-      token = req.headers.authorization.split(" ")[1];
-    } else if (req.headers.authorization) {
-      token = req.headers.authorization;
+    if (req.headers.authorization) {
+      let authHeader = req.headers.authorization.toString().trim();
+      while (/^Bearer\s+/i.test(authHeader)) {
+        authHeader = authHeader.replace(/^Bearer\s+/i, "").trim();
+      }
+      authHeader = authHeader.replace(/^["']|["']$/g, "").trim();
+      token = authHeader;
     } else if (req.headers["x-access-token"]) {
-      token = req.headers["x-access-token"];
+      let xToken = req.headers["x-access-token"].toString().trim();
+      xToken = xToken.replace(/^["']|["']$/g, "").trim();
+      token = xToken;
     }
 
-    if (!token) {
+    if (!token || token === "undefined" || token === "null") {
       return res.status(401).json({
         success: false,
         message: "Access denied. No authentication token provided.",

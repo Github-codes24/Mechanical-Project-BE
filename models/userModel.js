@@ -6,7 +6,12 @@ const userSchema = new mongoose.Schema({
     mpin: { type: String, required: true, trim: true },
     fullName: { type: String, trim: true },
     address: { type: String, trim: true },
-    gender: { type: String, enum: ['male', 'female', 'other'], default: null }, 
+    gender: { 
+        type: String, 
+        enum: ['male', 'female', 'other', 'Male', 'Female', 'Other', null], 
+        default: null,
+        set: v => (v ? v.toString().trim().toLowerCase() : null)
+    }, 
     phone: { type: String, trim: true },
     email: { type: String, trim: true },
     bio: { type: String, default: null },
@@ -15,6 +20,20 @@ const userSchema = new mongoose.Schema({
     isKycSubmitted:{type:Boolean,default:false},
     totalWithTaxOrdersPendingAmount: { type: Number, default: 0, min: 0 },
     totalWithoutTaxOrdersPendingAmount: { type: Number, default: 0, min: 0 },
+    createdBy: {
+        type: String,
+        enum: ['self', 'admin', 'salesExecutive', null],
+        default: null
+    },
+    salesExecutiveId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'SalesExecutive',
+        default: null
+    },
+    isPhoneVerified: {
+        type: Boolean,
+        default: false
+    },
 }, { timestamps: true });
  
 const User= mongoose.model('User', userSchema);
