@@ -8,6 +8,8 @@ const User = require("../../models/userModel");
 const verifyLocation = require("../../utils/validateLocation");
 const { cloudinary } = require("../../utils/cloudinary");
 const Payment = require("../../models/paymentModel");
+const SalesOrder = require("../../models/salesOrderModel");
+const dummyOrder = require("../../models/dummyOrder");
 
  
 
@@ -867,51 +869,116 @@ exports.adminUpdateUser = async (req, res) => {
 // Delete a user by ID
 exports.deleteUser = async (req, res) => {
   try {
-      const { userId } = req.params;
+    const { userId } = req.params;
 
-      // Check if the user exists
-      const existingUser = await User.findById(userId);
-      if (!existingUser) {
-          return res.status(404).json({ success: false, message: 'User not found' });
+    // Validate ObjectId format
+    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid customer ID format",
+        error: "Invalid customer ID format"
+      });
+    }
+
+    // Check if the user exists
+    const existingUser = await User.findById(userId);
+    if (!existingUser) {
+      return res.status(404).json({
+        success: false,
+        message: "Customer not found",
+        error: "Customer not found"
+      });
+    }
+
+    // 1. Check outstanding balance
+    const withTaxOutstanding = Number(existingUser.totalWithTaxOrdersPendingAmount || 0);
+    const withoutTaxOutstanding = Number(existingUser.totalWithoutTaxOrdersPendingAmount || 0);
+    const totalOutstanding = Number((withTaxOutstanding + withoutTaxOutstanding).toFixed(2));
+
+    if (totalOutstanding > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Customer cannot be deleted because they have an outstanding balance of ₹${totalOutstanding.toFixed(2)}. Only fresh customers without pending balance or orders can be deleted.`,
+        error: `Customer has pending outstanding balance of ₹${totalOutstanding.toFixed(2)}`
+      });
+    }
+
+    // 2. Check Customer App Orders
+    const orderCount = await Order.countDocuments({ userId });
+    if (orderCount > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Customer cannot be deleted because they have ${orderCount} existing order(s). Only fresh customers with no order history can be deleted.`,
+        error: `Customer has ${orderCount} existing order(s)`
+      });
+    }
+
+    // 3. Check Sales Orders (created by sales executive)
+    const salesOrderCount = await SalesOrder.countDocuments({ userId });
+    if (salesOrderCount > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Customer cannot be deleted because they have ${salesOrderCount} sales order(s). Only fresh customers with no order history can be deleted.`,
+        error: `Customer has ${salesOrderCount} existing sales order(s)`
+      });
+    }
+
+    // 4. Check Dummy / Pending Orders
+    const dummyOrderCount = await dummyOrder.countDocuments({ userId });
+    if (dummyOrderCount > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Customer cannot be deleted because they have ${dummyOrderCount} pending/unconfirmed order(s). Only fresh customers can be deleted.`,
+        error: `Customer has ${dummyOrderCount} pending order(s)`
+      });
+    }
+
+    // 5. Check Payments
+    if (existingUser.phone) {
+      const paymentCount = await Payment.countDocuments({ phoneNumber: existingUser.phone });
+      if (paymentCount > 0) {
+        return res.status(400).json({
+          success: false,
+          message: `Customer cannot be deleted because they have ${paymentCount} payment transaction(s). Only fresh customers with no transactions can be deleted.`,
+          error: `Customer has ${paymentCount} existing payment record(s)`
+        });
       }
+    }
 
-      // Delete all reviews associated with this user
-      const deletedReviews = await productReviewModel.deleteMany({ userId });
-
-      // Delete cart associated with this user
-      const deletedCart = await Cart.deleteOne({ userId });
-
-      // Delete all orders associated with this user
-      const deletedOrders = await Order.deleteMany({ userId });
-
-      // Delete all payments associated with this user
-      const deletedPayments = await Payment.deleteMany({ 
-          phoneNumber: existingUser.phone 
+    // 6. Check Product Reviews
+    const reviewCount = await productReviewModel.countDocuments({ userId });
+    if (reviewCount > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Customer cannot be deleted because they have posted ${reviewCount} product review(s). Only fresh customers can be deleted.`,
+        error: `Customer has ${reviewCount} product review(s)`
       });
+    }
 
-      // Delete KYC associated with this user
-      const deletedKYC = await KYC.findOneAndDelete({ userId });
+    // Clean up fresh customer assets/records if any exist (e.g. initial empty cart, KYC doc, referral code)
+    const deletedCart = await Cart.deleteOne({ userId });
+    const deletedKYC = await KYC.findOneAndDelete({ userId });
+    const deletedReferral = await Referral.findOneAndDelete({ userId });
 
-      // Delete referral associated with this user
-      const deletedReferral = await Referral.findOneAndDelete({ userId });
+    // Delete user
+    await User.findByIdAndDelete(userId);
 
-      // Delete the user
-      await User.findByIdAndDelete(userId);
-
-      res.status(200).json({ 
-          success: true, 
-          message: 'User and associated data deleted successfully',
-          data: {
-              deletedReviewsCount: deletedReviews.deletedCount,
-              deletedCartCount: deletedCart.deletedCount,
-              deletedOrdersCount: deletedOrders.deletedCount,
-              deletedPaymentsCount: deletedPayments.deletedCount,
-              deletedKYCCount: deletedKYC ? 1 : 0,
-              deletedReferralCount: deletedReferral ? 1 : 0
-          }
-      });
+    return res.status(200).json({
+      success: true,
+      message: "Customer deleted successfully",
+      data: {
+        userId,
+        deletedCartCount: deletedCart ? deletedCart.deletedCount : 0,
+        deletedKYCCount: deletedKYC ? 1 : 0,
+        deletedReferralCount: deletedReferral ? 1 : 0
+      }
+    });
   } catch (error) {
-      res.status(500).json({ success: false, message: 'Error deleting user', error: error.message });
+    return res.status(500).json({
+      success: false,
+      message: "Error deleting customer",
+      error: error.message
+    });
   }
 };
 

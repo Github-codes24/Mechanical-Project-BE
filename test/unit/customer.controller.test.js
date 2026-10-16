@@ -6,6 +6,16 @@ const cartController = require('../../controllers/customer/cart.controller');
 const productReviewController = require('../../controllers/customer/productReview.controller');
 const referralController = require('../../controllers/customer/referral.controller');
 
+const User = require('../../models/userModel');
+const Order = require('../../models/orderModel');
+const SalesOrder = require('../../models/salesOrderModel');
+const dummyOrder = require('../../models/dummyOrder');
+const Payment = require('../../models/paymentModel');
+const productReviewModel = require('../../models/productReviewModel');
+const Cart = require('../../models/cartModel');
+const KYC = require('../../models/kycModel');
+const Referral = require('../../models/referralModel');
+
 describe('Customer Controllers - Unit Tests', () => {
   describe('customer.controller exports and validation', () => {
     it('should export all user/customer functions', () => {
@@ -165,6 +175,297 @@ describe('Customer Controllers - Unit Tests', () => {
       assert.strictEqual(statusCode, 400);
       assert.strictEqual(jsonResponse.success, false);
       assert.strictEqual(jsonResponse.message, 'Invalid userId');
+    });
+
+    describe('deleteUser validation and fresh customer check', () => {
+      const mockRes = () => {
+        let statusCode = 200;
+        let jsonResponse = null;
+        return {
+          status: (code) => {
+            statusCode = code;
+            return {
+              json: (data) => {
+                jsonResponse = data;
+                return data;
+              }
+            };
+          },
+          getData: () => ({ statusCode, jsonResponse })
+        };
+      };
+
+      it('should return 400 when deleteUser is called with invalid ObjectId', async () => {
+        const req = { params: { userId: 'invalid-id-123' } };
+        const res = mockRes();
+        await customerController.deleteUser(req, res);
+        const { statusCode, jsonResponse } = res.getData();
+
+        assert.strictEqual(statusCode, 400);
+        assert.strictEqual(jsonResponse.success, false);
+        assert.strictEqual(jsonResponse.message, 'Invalid customer ID format');
+      });
+
+      it('should return 404 when user does not exist', async () => {
+        const origFindById = User.findById;
+        try {
+          User.findById = async () => null;
+
+          const req = { params: { userId: '507f1f77bcf86cd799439011' } };
+          const res = mockRes();
+          await customerController.deleteUser(req, res);
+          const { statusCode, jsonResponse } = res.getData();
+
+          assert.strictEqual(statusCode, 404);
+          assert.strictEqual(jsonResponse.success, false);
+          assert.strictEqual(jsonResponse.message, 'Customer not found');
+        } finally {
+          User.findById = origFindById;
+        }
+      });
+
+      it('should return 400 when user has pending outstanding balance', async () => {
+        const origFindById = User.findById;
+        try {
+          User.findById = async () => ({
+            _id: '507f1f77bcf86cd799439011',
+            totalWithTaxOrdersPendingAmount: 250,
+            totalWithoutTaxOrdersPendingAmount: 0,
+            phone: '9876543210'
+          });
+
+          const req = { params: { userId: '507f1f77bcf86cd799439011' } };
+          const res = mockRes();
+          await customerController.deleteUser(req, res);
+          const { statusCode, jsonResponse } = res.getData();
+
+          assert.strictEqual(statusCode, 400);
+          assert.strictEqual(jsonResponse.success, false);
+          assert.ok(jsonResponse.message.includes('outstanding balance'));
+        } finally {
+          User.findById = origFindById;
+        }
+      });
+
+      it('should return 400 when user has customer app orders', async () => {
+        const origFindById = User.findById;
+        const origOrderCount = Order.countDocuments;
+        try {
+          User.findById = async () => ({
+            _id: '507f1f77bcf86cd799439011',
+            totalWithTaxOrdersPendingAmount: 0,
+            totalWithoutTaxOrdersPendingAmount: 0,
+            phone: '9876543210'
+          });
+          Order.countDocuments = async () => 2;
+
+          const req = { params: { userId: '507f1f77bcf86cd799439011' } };
+          const res = mockRes();
+          await customerController.deleteUser(req, res);
+          const { statusCode, jsonResponse } = res.getData();
+
+          assert.strictEqual(statusCode, 400);
+          assert.strictEqual(jsonResponse.success, false);
+          assert.ok(jsonResponse.message.includes('existing order(s)'));
+        } finally {
+          User.findById = origFindById;
+          Order.countDocuments = origOrderCount;
+        }
+      });
+
+      it('should return 400 when user has sales orders', async () => {
+        const origFindById = User.findById;
+        const origOrderCount = Order.countDocuments;
+        const origSalesOrderCount = SalesOrder.countDocuments;
+        try {
+          User.findById = async () => ({
+            _id: '507f1f77bcf86cd799439011',
+            totalWithTaxOrdersPendingAmount: 0,
+            totalWithoutTaxOrdersPendingAmount: 0,
+            phone: '9876543210'
+          });
+          Order.countDocuments = async () => 0;
+          SalesOrder.countDocuments = async () => 1;
+
+          const req = { params: { userId: '507f1f77bcf86cd799439011' } };
+          const res = mockRes();
+          await customerController.deleteUser(req, res);
+          const { statusCode, jsonResponse } = res.getData();
+
+          assert.strictEqual(statusCode, 400);
+          assert.strictEqual(jsonResponse.success, false);
+          assert.ok(jsonResponse.message.includes('sales order(s)'));
+        } finally {
+          User.findById = origFindById;
+          Order.countDocuments = origOrderCount;
+          SalesOrder.countDocuments = origSalesOrderCount;
+        }
+      });
+
+      it('should return 400 when user has dummy/pending orders', async () => {
+        const origFindById = User.findById;
+        const origOrderCount = Order.countDocuments;
+        const origSalesOrderCount = SalesOrder.countDocuments;
+        const origDummyOrderCount = dummyOrder.countDocuments;
+        try {
+          User.findById = async () => ({
+            _id: '507f1f77bcf86cd799439011',
+            totalWithTaxOrdersPendingAmount: 0,
+            totalWithoutTaxOrdersPendingAmount: 0,
+            phone: '9876543210'
+          });
+          Order.countDocuments = async () => 0;
+          SalesOrder.countDocuments = async () => 0;
+          dummyOrder.countDocuments = async () => 1;
+
+          const req = { params: { userId: '507f1f77bcf86cd799439011' } };
+          const res = mockRes();
+          await customerController.deleteUser(req, res);
+          const { statusCode, jsonResponse } = res.getData();
+
+          assert.strictEqual(statusCode, 400);
+          assert.strictEqual(jsonResponse.success, false);
+          assert.ok(jsonResponse.message.includes('pending/unconfirmed order(s)'));
+        } finally {
+          User.findById = origFindById;
+          Order.countDocuments = origOrderCount;
+          SalesOrder.countDocuments = origSalesOrderCount;
+          dummyOrder.countDocuments = origDummyOrderCount;
+        }
+      });
+
+      it('should return 400 when user has payment records', async () => {
+        const origFindById = User.findById;
+        const origOrderCount = Order.countDocuments;
+        const origSalesOrderCount = SalesOrder.countDocuments;
+        const origDummyOrderCount = dummyOrder.countDocuments;
+        const origPaymentCount = Payment.countDocuments;
+        try {
+          User.findById = async () => ({
+            _id: '507f1f77bcf86cd799439011',
+            totalWithTaxOrdersPendingAmount: 0,
+            totalWithoutTaxOrdersPendingAmount: 0,
+            phone: '9876543210'
+          });
+          Order.countDocuments = async () => 0;
+          SalesOrder.countDocuments = async () => 0;
+          dummyOrder.countDocuments = async () => 0;
+          Payment.countDocuments = async () => 3;
+
+          const req = { params: { userId: '507f1f77bcf86cd799439011' } };
+          const res = mockRes();
+          await customerController.deleteUser(req, res);
+          const { statusCode, jsonResponse } = res.getData();
+
+          assert.strictEqual(statusCode, 400);
+          assert.strictEqual(jsonResponse.success, false);
+          assert.ok(jsonResponse.message.includes('payment transaction(s)'));
+        } finally {
+          User.findById = origFindById;
+          Order.countDocuments = origOrderCount;
+          SalesOrder.countDocuments = origSalesOrderCount;
+          dummyOrder.countDocuments = origDummyOrderCount;
+          Payment.countDocuments = origPaymentCount;
+        }
+      });
+
+      it('should return 400 when user has product reviews', async () => {
+        const origFindById = User.findById;
+        const origOrderCount = Order.countDocuments;
+        const origSalesOrderCount = SalesOrder.countDocuments;
+        const origDummyOrderCount = dummyOrder.countDocuments;
+        const origPaymentCount = Payment.countDocuments;
+        const origReviewCount = productReviewModel.countDocuments;
+        try {
+          User.findById = async () => ({
+            _id: '507f1f77bcf86cd799439011',
+            totalWithTaxOrdersPendingAmount: 0,
+            totalWithoutTaxOrdersPendingAmount: 0,
+            phone: '9876543210'
+          });
+          Order.countDocuments = async () => 0;
+          SalesOrder.countDocuments = async () => 0;
+          dummyOrder.countDocuments = async () => 0;
+          Payment.countDocuments = async () => 0;
+          productReviewModel.countDocuments = async () => 1;
+
+          const req = { params: { userId: '507f1f77bcf86cd799439011' } };
+          const res = mockRes();
+          await customerController.deleteUser(req, res);
+          const { statusCode, jsonResponse } = res.getData();
+
+          assert.strictEqual(statusCode, 400);
+          assert.strictEqual(jsonResponse.success, false);
+          assert.ok(jsonResponse.message.includes('product review(s)'));
+        } finally {
+          User.findById = origFindById;
+          Order.countDocuments = origOrderCount;
+          SalesOrder.countDocuments = origSalesOrderCount;
+          dummyOrder.countDocuments = origDummyOrderCount;
+          Payment.countDocuments = origPaymentCount;
+          productReviewModel.countDocuments = origReviewCount;
+        }
+      });
+
+      it('should successfully delete fresh customer when all checks pass', async () => {
+        const origFindById = User.findById;
+        const origFindByIdAndDelete = User.findByIdAndDelete;
+        const origOrderCount = Order.countDocuments;
+        const origSalesOrderCount = SalesOrder.countDocuments;
+        const origDummyOrderCount = dummyOrder.countDocuments;
+        const origPaymentCount = Payment.countDocuments;
+        const origReviewCount = productReviewModel.countDocuments;
+        const origCartDelete = Cart.deleteOne;
+        const origKycDelete = KYC.findOneAndDelete;
+        const origReferralDelete = Referral.findOneAndDelete;
+
+        let userDeleted = false;
+
+        try {
+          User.findById = async () => ({
+            _id: '507f1f77bcf86cd799439011',
+            totalWithTaxOrdersPendingAmount: 0,
+            totalWithoutTaxOrdersPendingAmount: 0,
+            phone: '9876543210'
+          });
+          User.findByIdAndDelete = async () => {
+            userDeleted = true;
+            return { _id: '507f1f77bcf86cd799439011' };
+          };
+          Order.countDocuments = async () => 0;
+          SalesOrder.countDocuments = async () => 0;
+          dummyOrder.countDocuments = async () => 0;
+          Payment.countDocuments = async () => 0;
+          productReviewModel.countDocuments = async () => 0;
+          Cart.deleteOne = async () => ({ deletedCount: 1 });
+          KYC.findOneAndDelete = async () => ({ _id: 'kyc-id' });
+          Referral.findOneAndDelete = async () => null;
+
+          const req = { params: { userId: '507f1f77bcf86cd799439011' } };
+          const res = mockRes();
+          await customerController.deleteUser(req, res);
+          const { statusCode, jsonResponse } = res.getData();
+
+          assert.strictEqual(statusCode, 200);
+          assert.strictEqual(jsonResponse.success, true);
+          assert.strictEqual(jsonResponse.message, 'Customer deleted successfully');
+          assert.strictEqual(userDeleted, true);
+          assert.strictEqual(jsonResponse.data.deletedCartCount, 1);
+          assert.strictEqual(jsonResponse.data.deletedKYCCount, 1);
+          assert.strictEqual(jsonResponse.data.deletedReferralCount, 0);
+        } finally {
+          User.findById = origFindById;
+          User.findByIdAndDelete = origFindByIdAndDelete;
+          Order.countDocuments = origOrderCount;
+          SalesOrder.countDocuments = origSalesOrderCount;
+          dummyOrder.countDocuments = origDummyOrderCount;
+          Payment.countDocuments = origPaymentCount;
+          productReviewModel.countDocuments = origReviewCount;
+          Cart.deleteOne = origCartDelete;
+          KYC.findOneAndDelete = origKycDelete;
+          Referral.findOneAndDelete = origReferralDelete;
+        }
+      });
     });
   });
 
