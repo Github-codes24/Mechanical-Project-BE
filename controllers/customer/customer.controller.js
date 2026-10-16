@@ -518,8 +518,6 @@ exports.getAllUsers = async (req, res) => {
 
       const query = [];
 
-      query.push({ $sort: { createdAt: -1 } }); // Sort by createdAt in descending order
-
       if (searchTitle) {
         query.push({
           $match: {
@@ -533,6 +531,8 @@ exports.getAllUsers = async (req, res) => {
           }
         });
       }
+
+      query.push({ $sort: { createdAt: 1, _id: 1 } }); // Sort by createdAt ascending (newest record at the end)
      
  
      

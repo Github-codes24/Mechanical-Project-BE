@@ -533,7 +533,7 @@ const getAllSalesExecutives = async (req, res) => {
       status,
       gender,
       sortBy = "createdAt",
-      sortOrder = "desc",
+      sortOrder = "asc", // Default ascending (newest record at the end)
     } = req.query;
 
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
@@ -589,7 +589,8 @@ const getAllSalesExecutives = async (req, res) => {
 
     // 4. Sort Configuration
     const sortConfig = {};
-    sortConfig[sortBy] = sortOrder === "asc" ? 1 : -1;
+    sortConfig[sortBy] = sortOrder === "desc" ? -1 : 1;
+    sortConfig._id = 1;
 
     // 5. Query execution with total count
     const [executives, totalRecords] = await Promise.all([

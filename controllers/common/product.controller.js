@@ -865,7 +865,7 @@ const getAdminProducts = async (req, res) => {
     });
 
     // Sorting & Pagination
-    query.push({ $sort: { createdAt: -1 } });
+    query.push({ $sort: { createdAt: 1, _id: 1 } });
 
     if (currentPage && pageSize) {
       query.push({ $skip: (currentPage - 1) * pageSize });
@@ -1175,7 +1175,7 @@ const getAdminProductsForSupplier = async (req, res) => {
     });
  
     // Pagination
-    query.push({ $sort: { createdAt: -1 } });
+    query.push({ $sort: { createdAt: 1, _id: 1 } });
 
     if (currentPage && pageSize) {
       query.push({ $skip: (currentPage - 1) * pageSize });

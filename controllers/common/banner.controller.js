@@ -91,12 +91,12 @@ const getAllBanners = async (req, res) => {
     const currentPage = parseInt(page);
  
     const totalBanners = await Banner.find()
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: 1, _id: 1 })
       .countDocuments();
     const totalPage = Math.ceil(totalBanners / parseInt(limit));
  
     const banners = await Banner.find()
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: 1, _id: 1 })
       .skip((page - 1) * limit)
       .limit(parseInt(limit));
  

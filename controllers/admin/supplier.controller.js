@@ -67,7 +67,7 @@ const getAllSuppliers = async (req, res) => {
             });
         }
         query.push(
-            { $sort: { createdAt: -1 } }, // Sort by creation date, descending
+            { $sort: { createdAt: 1, _id: 1 } }, // Sort by creation date, ascending (newest record at the end)
             { $skip: skip },
             { $limit: parseInt(limit) }
         );

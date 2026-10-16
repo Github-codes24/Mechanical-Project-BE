@@ -41,11 +41,11 @@ const getSupplierCategories = async (req, res) => {
       limit = 5,
       search = "",
       sortBy = "createdAt",
-      sortOrder = -1, // Default to descending
+      sortOrder = 1, // Default to ascending (newest record at the end)
     } = req.query;
  
     const parsedSortOrder = parseInt(sortOrder);
-    const sortValue = parsedSortOrder === 1 ? 1 : -1; // Ensures fallback to -1
+    const sortValue = parsedSortOrder === -1 ? -1 : 1; // Default to 1 (ascending)
  
     // Search stage
     const matchStage = {
@@ -55,6 +55,7 @@ const getSupplierCategories = async (req, res) => {
     // Sort stage
     const sortStage = {
       [sortBy]: sortValue,
+      _id: 1,
     };
  
     // Aggregation pipeline
