@@ -4,6 +4,7 @@ const User = require("../../models/userModel");
 const Product = require("../../models/productModel");
 const SalesOrder = require("../../models/salesOrderModel");
 const Order = require("../../models/orderModel");
+const KYC = require("../../models/kycModel");
 const adminNotification = require("../../models/adminNotificationModel");
 const { createNotificationForAdmin } = require("../../utils/socketHandler");
 const generateOrderId = require("../../utils/generateOrderId");
@@ -36,7 +37,16 @@ const generateSalesOrderId = async () => {
 const getFormCustomers = async (req, res) => {
   try {
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
-    const query = { isBlock: false };
+
+    // 1. Fetch user IDs that have approved KYC status
+    const approvedUserIds = await KYC.distinct("userId", {
+      status: { $regex: /^approved$/i },
+    });
+
+    const query = {
+      _id: { $in: approvedUserIds },
+      isBlock: false,
+    };
 
     if (search) {
       query.$or = [
@@ -249,6 +259,15 @@ const createSalesOrder = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "This customer account is blocked and cannot place orders",
+      });
+    }
+
+    // Verify customer KYC status is approved
+    const customerKyc = await KYC.findOne({ userId: customer._id });
+    if (!customerKyc || (customerKyc.status || "").toLowerCase() !== "approved") {
+      return res.status(400).json({
+        success: false,
+        message: "Cannot place order for an unverified customer. Customer KYC must be approved first.",
       });
     }
 

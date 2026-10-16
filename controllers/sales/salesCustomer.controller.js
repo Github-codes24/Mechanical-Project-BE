@@ -1,0 +1,707 @@
+const mongoose = require("mongoose");
+const User = require("../../models/userModel");
+const KYC = require("../../models/kycModel");
+const Referral = require("../../models/referralModel");
+const SalesOrder = require("../../models/salesOrderModel");
+const OtpVerification = require("../../models/otpVerificationModel");
+const { cloudinary } = require("../../utils/cloudinary");
+const { formatCurrency, formatOrderId, formatDateTime } = require("./salesDashboard.controller");
+
+/**
+ * 1. FORM HELPER: GET CUSTOMER TYPES DROPDOWN
+ * Route: GET /api/sales/customers/customer-types
+ */
+const getCustomerTypes = async (req, res) => {
+  try {
+    const customerTypes = [
+      { type: "Retailer", label: "Retailer" },
+      { "type": "Wholesaler", label: "Wholesaler" },
+    ];
+    return res.status(200).json({
+      success: true,
+      message: "Customer types fetched successfully",
+      data: customerTypes,
+      customerTypes: ["Retailer", "Wholesaler"],
+    });
+  } catch (error) {
+    console.error("getCustomerTypes Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while fetching customer types",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * 2. SEND OTP FOR MOBILE VERIFICATION
+ * Triggered when executive taps "Verify" next to Contact Number
+ * Route: POST /api/sales/customers/send-otp
+ */
+const sendCustomerOtp = async (req, res) => {
+  try {
+    const rawPhone = req.body.phone || req.body.contactNumber;
+    if (!rawPhone) {
+      return res.status(400).json({
+        success: false,
+        message: "Contact number is required",
+      });
+    }
+
+    const cleanPhone = String(rawPhone).trim().replace(/^\+91/, "").replace(/\D/g, "");
+    const phoneRegex = /^[0-9]{10}$/;
+    if (!phoneRegex.test(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: "Contact number must be exactly 10 digits",
+      });
+    }
+
+    // Check if phone number is already registered
+    const existingUser = await User.findOne({ phone: cleanPhone });
+    if (existingUser) {
+      return res.status(400).json({
+        success: false,
+        message: "Contact number is already registered with an existing customer",
+      });
+    }
+
+    // Generate 4-digit numeric OTP
+    const otp = Math.floor(1000 + Math.random() * 9000).toString();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes expiry
+
+    await OtpVerification.findOneAndUpdate(
+      { phone: cleanPhone, purpose: "customer_registration" },
+      { otp, isVerified: false, expiresAt },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: `A 4 digit OTP has been sent to customer mobile number ${cleanPhone}`,
+      data: {
+        phone: cleanPhone,
+        otp, // included for app testing & demo
+        expiresIn: "10 minutes",
+      },
+    });
+  } catch (error) {
+    console.error("sendCustomerOtp Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while sending OTP",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * 3. VERIFY CUSTOMER OTP
+ * Triggered from the "Verify OTP" modal
+ * Route: POST /api/sales/customers/verify-otp
+ */
+const verifyCustomerOtp = async (req, res) => {
+  try {
+    const rawPhone = req.body.phone || req.body.contactNumber;
+    const rawOtp = req.body.otp;
+
+    if (!rawPhone || !rawOtp) {
+      return res.status(400).json({
+        success: false,
+        message: "Phone number and OTP are required",
+      });
+    }
+
+    const cleanPhone = String(rawPhone).trim().replace(/^\+91/, "").replace(/\D/g, "");
+    const cleanOtp = String(rawOtp).trim();
+
+    if (!/^[0-9]{4}$/.test(cleanOtp)) {
+      return res.status(400).json({
+        success: false,
+        message: "OTP must be exactly 4 digits",
+      });
+    }
+
+    const record = await OtpVerification.findOne({
+      phone: cleanPhone,
+      purpose: "customer_registration",
+    });
+
+    if (!record) {
+      return res.status(400).json({
+        success: false,
+        message: "No OTP request found for this phone number. Please request a new OTP.",
+      });
+    }
+
+    if (new Date() > new Date(record.expiresAt)) {
+      return res.status(400).json({
+        success: false,
+        message: "OTP has expired. Please request a new OTP.",
+      });
+    }
+
+    if (record.otp !== cleanOtp) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid OTP. Please check and try again.",
+      });
+    }
+
+    record.isVerified = true;
+    await record.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Mobile number verified successfully",
+      isVerified: true,
+      phone: cleanPhone,
+    });
+  } catch (error) {
+    console.error("verifyCustomerOtp Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while verifying OTP",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * 4. CREATE CUSTOMER (Add Customer Screen)
+ * Saves customer with createdBy: "salesExecutive", creates KYC & Referral
+ * Route: POST /api/sales/customers/create
+ */
+const createCustomer = async (req, res) => {
+  try {
+    const executive = req.salesExecutive;
+    let {
+      fullName,
+      customerType,
+      userId,
+      mpin,
+      address,
+      shopAddress,
+      aadhaarNumber,
+      phone,
+      contactNumber,
+      email,
+      gender,
+    } = req.body;
+
+    // Field consolidation & normalization
+    const cleanAddress = (address || shopAddress || "").toString().trim();
+    const cleanPhone = (phone || contactNumber || "").toString().trim().replace(/^\+91/, "").replace(/\D/g, "");
+    userId = typeof userId === "string" ? userId.trim() : "";
+    mpin = typeof mpin === "string" ? mpin.trim() : "";
+    fullName = typeof fullName === "string" ? fullName.trim() : "";
+    customerType = typeof customerType === "string" ? customerType.trim() : "";
+    email = typeof email === "string" ? email.trim() : "";
+    aadhaarNumber = typeof aadhaarNumber === "string" ? aadhaarNumber.trim().replace(/\s+/g, "") : "";
+
+    // Gender validation (optional, enum: male, female, other)
+    let cleanGender = null;
+    if (gender !== undefined && gender !== null && gender !== "") {
+      const g = gender.toString().trim().toLowerCase();
+      if (!["male", "female", "other"].includes(g)) {
+        return res.status(400).json({
+          success: false,
+          message: "gender must be 'male', 'female', or 'other'",
+        });
+      }
+      cleanGender = g;
+    }
+
+    // 1. Required fields validation
+    if (!userId || !mpin || !fullName || !cleanPhone || !customerType || !cleanAddress) {
+      return res.status(400).json({
+        success: false,
+        message: "userId, mpin, fullName, contact number, customerType, and shop address are required",
+      });
+    }
+
+    // 2. userId format validation (no spaces allowed)
+    if (/\s/.test(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: "userId cannot contain spaces",
+      });
+    }
+
+    // 3. MPIN validation (exactly 4 digits)
+    if (!/^[0-9]{4}$/.test(mpin)) {
+      return res.status(400).json({
+        success: false,
+        message: "mpin must be exactly 4 digits",
+      });
+    }
+
+    // 4. Contact number validation (exactly 10 digits)
+    if (!/^[0-9]{10}$/.test(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: "Contact number must be exactly 10 digits",
+      });
+    }
+
+    // 5. Customer Type validation ('Retailer' or 'Wholesaler')
+    const lowerType = customerType.toLowerCase();
+    if (lowerType !== "retailer" && lowerType !== "wholesaler") {
+      return res.status(400).json({
+        success: false,
+        message: "customerType must be 'Retailer' or 'Wholesaler'",
+      });
+    }
+    const normalizedCustomerType = lowerType === "wholesaler" ? "Wholesaler" : "Retailer";
+
+    // 6. Aadhaar number format validation (synchronous)
+    if (aadhaarNumber && !/^[0-9]{12}$/.test(aadhaarNumber)) {
+      return res.status(400).json({
+        success: false,
+        message: "Aadhaar number must be exactly 12 digits",
+      });
+    }
+
+    // 7. Check unique userId
+    const existingUserId = await User.findOne({ userId });
+    if (existingUserId) {
+      return res.status(400).json({
+        success: false,
+        message: "UserId already exists",
+      });
+    }
+
+    // 8. Check unique phone
+    const existingPhone = await User.findOne({ phone: cleanPhone });
+    if (existingPhone) {
+      return res.status(400).json({
+        success: false,
+        message: "Contact number already exists",
+      });
+    }
+
+    // 9. Verify OTP status (required unless skipped in test mock mode)
+    if (process.env.NODE_ENV !== "test") {
+      const otpCheck = await OtpVerification.findOne({
+        phone: cleanPhone,
+        purpose: "customer_registration",
+        isVerified: true,
+      });
+      if (!otpCheck) {
+        return res.status(400).json({
+          success: false,
+          message: "Please verify customer contact number via OTP before submitting",
+        });
+      }
+    }
+
+    // 10. Check unique Aadhaar in KYC (database lookup)
+    if (aadhaarNumber) {
+      const existingAadhaar = await KYC.findOne({ aadhaarNumber });
+      if (existingAadhaar) {
+        return res.status(400).json({
+          success: false,
+          message: "Aadhaar number already exists",
+        });
+      }
+    }
+
+    // 10. Extract uploaded image URLs from multer
+    const image = req.files?.image?.[0]?.path || null;
+    const aadhaarFront = req.files?.aadhaarFront?.[0]?.path || null;
+    const aadhaarBack = req.files?.aadhaarBack?.[0]?.path || null;
+    const shopPhoto =
+      req.files?.shopImage?.[0]?.path ||
+      req.files?.shopPhoto?.[0]?.path ||
+      null;
+
+    // Capitalize Full Name
+    const formattedFullName = fullName
+      .split(" ")
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .join(" ");
+
+    // 11. Create new User with tracking fields
+    const newUser = new User({
+      userId,
+      mpin,
+      fullName: formattedFullName,
+      customerType: normalizedCustomerType,
+      address: cleanAddress,
+      phone: cleanPhone,
+      email: email || null,
+      gender: cleanGender || null,
+      image,
+      isBlock: false,
+      isKycSubmitted: true,
+      createdBy: "salesExecutive",
+      salesExecutiveId: executive ? executive._id : null,
+      isPhoneVerified: true,
+    });
+    await newUser.save();
+
+    // 12. Create KYC record
+    const newKYC = new KYC({
+      userId: newUser._id,
+      aadhaarNumber: aadhaarNumber || null,
+      aadhaarFront,
+      aadhaarBack,
+      shopPhoto,
+      location: cleanAddress || null,
+      status: "pending",
+    });
+    await newKYC.save();
+
+    // 13. Generate Referral Code
+    let referralCode = "";
+    try {
+      const referralCodes = await import("referral-codes");
+      referralCode = referralCodes.generate({ length: 8, count: 1 })[0];
+    } catch (err) {
+      referralCode = Math.random().toString(36).substring(2, 10).toUpperCase();
+    }
+    const newReferral = new Referral({ userId: newUser._id, referralCode });
+    await newReferral.save();
+
+    // Clean up OTP verification record
+    await OtpVerification.deleteOne({ phone: cleanPhone, purpose: "customer_registration" });
+
+    return res.status(201).json({
+      success: true,
+      message: "Customer created successfully",
+      data: {
+        _id: newUser._id,
+        userId: newUser.userId,
+        fullName: newUser.fullName,
+        customerType: newUser.customerType,
+        phone: newUser.phone,
+        email: newUser.email,
+        address: newUser.address,
+        gender: newUser.gender || null,
+        image: newUser.image,
+        isPhoneVerified: newUser.isPhoneVerified,
+        createdBy: newUser.createdBy,
+        salesExecutiveId: newUser.salesExecutiveId,
+        kyc: {
+          _id: newKYC._id,
+          aadhaarNumber: newKYC.aadhaarNumber,
+          aadhaarFront: newKYC.aadhaarFront,
+          aadhaarBack: newKYC.aadhaarBack,
+          shopPhoto: newKYC.shopPhoto,
+          status: newKYC.status,
+        },
+        referralCode,
+      },
+    });
+  } catch (error) {
+    console.error("createCustomer Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while creating customer",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * 5. GET CUSTOMER DETAILS (Customer Details Screen)
+ * Serves the screen showing Customer info, KYC photos, Outstanding Balance & Past Orders
+ * Route: GET /api/sales/customers/details/:customerId
+ */
+const getCustomerDetails = async (req, res) => {
+  try {
+    const { customerId } = req.params;
+
+    if (!customerId) {
+      return res.status(400).json({
+        success: false,
+        message: "customerId is required",
+      });
+    }
+
+    const cleanId = customerId.toString().trim();
+
+    // Query user by ObjectId or by userId string
+    let user = null;
+    if (mongoose.Types.ObjectId.isValid(cleanId)) {
+      user = await User.findById(cleanId).lean();
+    }
+    if (!user) {
+      user = await User.findOne({ userId: cleanId }).lean();
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "Customer not found",
+      });
+    }
+
+    // 1. Fetch KYC details
+    const kyc = await KYC.findOne({ userId: user._id }).lean();
+
+    // 2. Compute Outstanding Balance
+    const outstandingAmount =
+      (user.totalWithTaxOrdersPendingAmount || 0) +
+      (user.totalWithoutTaxOrdersPendingAmount || 0);
+
+    // 3. Fetch Past Order History Preview (Orders for this customer)
+    const recentOrders = await SalesOrder.find({ userId: user._id })
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .lean();
+
+    const formattedOrders = recentOrders.map((o) => ({
+      _id: o._id,
+      orderId: o.orderId,
+      formattedOrderId: formatOrderId(o.orderId),
+      status: o.status || "Pending",
+      customerName: user.fullName || "Customer",
+      address: o.deliveryDetails?.address || user.address || "",
+      phone: o.deliveryDetails?.phone || user.phone || "",
+      date: o.date || o.createdAt,
+      dateTimeFormatted: formatDateTime(o.date || o.createdAt),
+      totalAmount: o.totalAmount || 0,
+      formattedTotalAmount: formatCurrency(o.totalAmount || 0),
+      itemCount: Array.isArray(o.products) ? o.products.length : 0,
+    }));
+
+    return res.status(200).json({
+      success: true,
+      message: "Customer details retrieved successfully",
+      data: {
+        _id: user._id,
+        userId: user.userId,
+        fullName: user.fullName || "Customer",
+        customerType: user.customerType || "",
+        phone: user.phone || "",
+        email: user.email || "",
+        address: user.address || "",
+        image: user.image || null,
+        isPhoneVerified: user.isPhoneVerified !== false,
+        gender: user.gender || null,
+        createdBy: user.createdBy || "self",
+        salesExecutiveId: user.salesExecutiveId || null,
+        outstandingBalance: {
+          amount: outstandingAmount,
+          formattedAmount: formatCurrency(outstandingAmount),
+        },
+        kyc: {
+          aadhaarNumber: kyc?.aadhaarNumber || "",
+          aadhaarFront: kyc?.aadhaarFront || null,
+          aadhaarBack: kyc?.aadhaarBack || null,
+          shopImage: kyc?.shopPhoto || null,
+          shopPhoto: kyc?.shopPhoto || null,
+          status: kyc?.status || "pending",
+        },
+        pastOrderHistory: {
+          totalOrders: formattedOrders.length,
+          orders: formattedOrders,
+        },
+      },
+    });
+  } catch (error) {
+    console.error("getCustomerDetails Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while fetching customer details",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * 6. UPDATE CUSTOMER (Edit Customer Screen)
+ * Route: PUT /api/sales/customers/update/:customerId
+ */
+const updateCustomer = async (req, res) => {
+  try {
+    const { customerId } = req.params;
+
+    if (!customerId) {
+      return res.status(400).json({
+        success: false,
+        message: "customerId is required",
+      });
+    }
+
+    const cleanId = customerId.toString().trim();
+
+    let user = null;
+    if (mongoose.Types.ObjectId.isValid(cleanId)) {
+      user = await User.findById(cleanId);
+    }
+    if (!user) {
+      user = await User.findOne({ userId: cleanId });
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "Customer not found",
+      });
+    }
+
+    const {
+      fullName,
+      customerType,
+      address,
+      shopAddress,
+      userId: newUserId,
+      email,
+      gender,
+      aadhaarNumber,
+    } = req.body;
+
+    // Validate new userId if provided
+    if (newUserId && newUserId.trim() !== user.userId) {
+      const cleanUserId = newUserId.trim();
+      if (/\s/.test(cleanUserId)) {
+        return res.status(400).json({
+          success: false,
+          message: "userId cannot contain spaces",
+        });
+      }
+      const existing = await User.findOne({ userId: cleanUserId });
+      if (existing) {
+        return res.status(400).json({
+          success: false,
+          message: "userId already exists",
+        });
+      }
+      user.userId = cleanUserId;
+    }
+
+    // Validate customerType if provided
+    if (customerType) {
+      const lowerType = customerType.trim().toLowerCase();
+      if (lowerType !== "retailer" && lowerType !== "wholesaler") {
+        return res.status(400).json({
+          success: false,
+          message: "customerType must be 'Retailer' or 'Wholesaler'",
+        });
+      }
+      user.customerType = lowerType === "wholesaler" ? "Wholesaler" : "Retailer";
+    }
+
+    if (gender !== undefined && gender !== null && gender !== "") {
+      const g = gender.toString().trim().toLowerCase();
+      if (!["male", "female", "other"].includes(g)) {
+        return res.status(400).json({
+          success: false,
+          message: "gender must be 'male', 'female', or 'other'",
+        });
+      }
+      user.gender = g;
+    }
+
+    if (fullName) {
+      user.fullName = fullName
+        .trim()
+        .split(" ")
+        .filter(Boolean)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+        .join(" ");
+    }
+
+    if (address || shopAddress) {
+      user.address = (address || shopAddress).trim();
+    }
+
+    if (email !== undefined) {
+      user.email = email ? email.trim() : null;
+    }
+
+    // Update avatar image
+    if (req.files?.image?.[0]?.path) {
+      user.image = req.files.image[0].path;
+    }
+
+    await user.save();
+
+    // Update KYC details
+    let kyc = await KYC.findOne({ userId: user._id });
+    if (!kyc) {
+      kyc = new KYC({ userId: user._id });
+    }
+
+    if (aadhaarNumber) {
+      const cleanAadhaar = aadhaarNumber.trim().replace(/\s+/g, "");
+      if (!/^[0-9]{12}$/.test(cleanAadhaar)) {
+        return res.status(400).json({
+          success: false,
+          message: "Aadhaar number must be exactly 12 digits",
+        });
+      }
+      const existingAadhaar = await KYC.findOne({ aadhaarNumber: cleanAadhaar });
+      if (existingAadhaar && existingAadhaar.userId.toString() !== user._id.toString()) {
+        return res.status(400).json({
+          success: false,
+          message: "Aadhaar number already exists",
+        });
+      }
+      kyc.aadhaarNumber = cleanAadhaar;
+    }
+
+    if (req.files?.aadhaarFront?.[0]?.path) {
+      kyc.aadhaarFront = req.files.aadhaarFront[0].path;
+    }
+
+    if (req.files?.aadhaarBack?.[0]?.path) {
+      kyc.aadhaarBack = req.files.aadhaarBack[0].path;
+    }
+
+    const shopPhotoPath =
+      req.files?.shopImage?.[0]?.path ||
+      req.files?.shopPhoto?.[0]?.path;
+    if (shopPhotoPath) {
+      kyc.shopPhoto = shopPhotoPath;
+    }
+
+    if (user.address) {
+      kyc.location = user.address;
+    }
+
+    await kyc.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Customer details updated successfully",
+      data: {
+        _id: user._id,
+        userId: user.userId,
+        fullName: user.fullName,
+        customerType: user.customerType,
+        phone: user.phone,
+        email: user.email,
+        address: user.address,
+        gender: user.gender || null,
+        image: user.image,
+        kyc: {
+          aadhaarNumber: kyc.aadhaarNumber,
+          aadhaarFront: kyc.aadhaarFront,
+          aadhaarBack: kyc.aadhaarBack,
+          shopImage: kyc.shopPhoto,
+          status: kyc.status,
+        },
+      },
+    });
+  } catch (error) {
+    console.error("updateCustomer Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while updating customer",
+      error: error.message,
+    });
+  }
+};
+
+module.exports = {
+  getCustomerTypes,
+  sendCustomerOtp,
+  verifyCustomerOtp,
+  createCustomer,
+  getCustomerDetails,
+  updateCustomer,
+};

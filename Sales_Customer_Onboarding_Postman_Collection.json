@@ -1,0 +1,417 @@
+{
+  "info": {
+    "_postman_id": "c7a8e234-90b1-4f12-8e31-customer-flow-sales",
+    "name": "Sales App - Customer Onboarding & Management Flow",
+    "description": "Postman Collection for testing the complete Customer Onboarding, Mobile OTP Verification, Add Customer, Customer Details, and Edit Customer APIs in the Sales Mobile App.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "salesToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "testPhone",
+      "value": "9812345678",
+      "type": "string"
+    },
+    {
+      "key": "testOtp",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "createdCustomerId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Sales Executive Login (Auto-captures Token)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const response = pm.response.json();",
+              "if (response.token) {",
+              "    pm.collectionVariables.set('salesToken', response.token);",
+              "    console.log('salesToken saved successfully!');",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifier\": \"9876543210\",\n  \"password\": \"Lassi@123\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/auth/login",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "auth", "login"]
+        },
+        "description": "Authenticates Sales Executive and automatically stores the JWT token into the collection variable {{salesToken}}."
+      },
+      "response": []
+    },
+    {
+      "name": "1. Get Customer Types Dropdown",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{salesToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/customers/customer-types",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "customers", "customer-types"]
+        },
+        "description": "Fetches allowed customer categories for the Customer Type dropdown (Retailer, Wholesaler)."
+      },
+      "response": []
+    },
+    {
+      "name": "2. Send Mobile OTP (Contact Number Verify Button)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const response = pm.response.json();",
+              "if (response.data && response.data.otp) {",
+              "    pm.collectionVariables.set('testOtp', response.data.otp);",
+              "    console.log('testOtp saved:', response.data.otp);",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{salesToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"phone\": \"{{testPhone}}\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/customers/send-otp",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "customers", "send-otp"]
+        },
+        "description": "Generates 4-digit OTP, sends to mobile number, and automatically captures the OTP into {{testOtp}}."
+      },
+      "response": []
+    },
+    {
+      "name": "3. Verify Mobile OTP (Modal Verify Action)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{salesToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"phone\": \"{{testPhone}}\",\n  \"otp\": \"{{testOtp}}\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/customers/verify-otp",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "customers", "verify-otp"]
+        },
+        "description": "Verifies the 4-digit OTP submitted from the Verify OTP popup modal."
+      },
+      "response": []
+    },
+    {
+      "name": "4. Add Customer (Create Customer Screen)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const response = pm.response.json();",
+              "if (response.data && response.data._id) {",
+              "    pm.collectionVariables.set('createdCustomerId', response.data._id);",
+              "    console.log('createdCustomerId saved:', response.data._id);",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{salesToken}}"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "userId",
+              "value": "PROCARE_AUTO",
+              "type": "text"
+            },
+            {
+              "key": "mpin",
+              "value": "1234",
+              "type": "text"
+            },
+            {
+              "key": "fullName",
+              "value": "ProCare Automotive",
+              "type": "text"
+            },
+            {
+              "key": "phone",
+              "value": "{{testPhone}}",
+              "type": "text"
+            },
+            {
+              "key": "customerType",
+              "value": "Wholesaler",
+              "type": "text"
+            },
+            {
+              "key": "address",
+              "value": "203, Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+              "type": "text"
+            },
+            {
+              "key": "email",
+              "value": "procare@example.com",
+              "type": "text"
+            },
+            {
+              "key": "gender",
+              "value": "male",
+              "type": "text"
+            },
+            {
+              "key": "aadhaarNumber",
+              "value": "123456789012",
+              "type": "text"
+            },
+            {
+              "key": "image",
+              "type": "file",
+              "src": []
+            },
+            {
+              "key": "aadhaarFront",
+              "type": "file",
+              "src": []
+            },
+            {
+              "key": "aadhaarBack",
+              "type": "file",
+              "src": []
+            },
+            {
+              "key": "shopImage",
+              "type": "file",
+              "src": []
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/customers/create",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "customers", "create"]
+        },
+        "description": "Creates customer with profile, 4-digit MPIN, single string shop address, automatic KYC, referral code, and createdBy: 'salesExecutive'."
+      },
+      "response": []
+    },
+    {
+      "name": "5. Get Customer Details (Screen 4 & 5)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{salesToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/customers/details/{{createdCustomerId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "customers", "details", "{{createdCustomerId}}"]
+        },
+        "description": "Fetches complete customer details: verified profile, single-string shop address, KYC image URLs, Outstanding Balance, and Past Order History."
+      },
+      "response": []
+    },
+    {
+      "name": "6. Edit Customer (Screen 4 Right)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{salesToken}}"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "fullName",
+              "value": "ProCare Automotive Updated",
+              "type": "text"
+            },
+            {
+              "key": "customerType",
+              "value": "Retailer",
+              "type": "text"
+            },
+            {
+              "key": "address",
+              "value": "204, Shree Residency, New Mgroad, Andheri, Maharashtra, 40069",
+              "type": "text"
+            },
+            {
+              "key": "email",
+              "value": "procare_updated@example.com",
+              "type": "text"
+            },
+            {
+              "key": "gender",
+              "value": "male",
+              "type": "text"
+            },
+            {
+              "key": "image",
+              "type": "file",
+              "src": []
+            },
+            {
+              "key": "aadhaarFront",
+              "type": "file",
+              "src": []
+            },
+            {
+              "key": "aadhaarBack",
+              "type": "file",
+              "src": []
+            },
+            {
+              "key": "shopImage",
+              "type": "file",
+              "src": []
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/customers/update/{{createdCustomerId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "customers", "update", "{{createdCustomerId}}"]
+        },
+        "description": "Allows updating customer name, customerType, shop address, email, and re-uploading KYC/avatar files."
+      },
+      "response": []
+    },
+    {
+      "name": "7. Customers Directory List (Customers Tab)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{salesToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/customers?page=1&limit=10&search=ProCare",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "customers"],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "limit",
+              "value": "10"
+            },
+            {
+              "key": "search",
+              "value": "ProCare"
+            }
+          ]
+        },
+        "description": "Fetches paginated customers directory with search by name, phone, address, or userId."
+      },
+      "response": []
+    },
+    {
+      "name": "8. Customer's Outstanding List (View All)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{salesToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/customers/outstanding?page=1&limit=10",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "customers", "outstanding"],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "limit",
+              "value": "10"
+            }
+          ]
+        },
+        "description": "Fetches customers with pending balance along with total outstanding summary."
+      },
+      "response": []
+    }
+  ]
+}

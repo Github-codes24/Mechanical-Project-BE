@@ -327,5 +327,51 @@ describe('Routes Integration Tests', () => {
       const res = await fetch(`${baseUrl}/api/sales/orders/details/ODN000000001`);
       assert.strictEqual(res.status, 401);
     });
+
+    it('GET /api/sales/customers/customer-types should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/customers/customer-types`);
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('POST /api/sales/customers/send-otp should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/customers/send-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('POST /api/sales/customers/verify-otp should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/customers/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('POST /api/sales/customers/create should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/customers/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('GET /api/sales/customers/details/test-id should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/customers/details/test-id`);
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('PUT /api/sales/customers/update/test-id should reach route and require token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/customers/update/test-id`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(res.status, 401);
+    });
   });
 });
