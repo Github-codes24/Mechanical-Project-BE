@@ -21,6 +21,11 @@ const paymentSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    transactionId: {
+      type: String,
+      sparse: true,
+      index: true,
+    },
     paymentAmount: {
       type: Number,
       min: [0, "Payment amount cannot be negative"]
@@ -39,7 +44,75 @@ const paymentSchema = new mongoose.Schema(
     },
     paymentMode: {
       type: String,
-      enum: ["Cash", "Online"],
+      enum: ["Cash", "Online", "Cheque", "UPI/NEFT", "UPI", "NEFT"],
+      default: "Cash",
+    },
+    deliveryMemo: {
+      type: Boolean,
+      default: false,
+    },
+    // Mode-specific proof & reference fields
+    cashVoucherImage: {
+      type: String,
+      default: null,
+    },
+    chequeReferenceNumber: {
+      type: String,
+      default: "",
+    },
+    chequeDate: {
+      type: Date,
+      default: null,
+    },
+    chequeImage: {
+      type: String,
+      default: null,
+    },
+    transactionReferenceNumber: {
+      type: String,
+      default: "",
+    },
+    upiScreenImage: {
+      type: String,
+      default: null,
+    },
+    // Workflow tracking: Admin entries default to "Approved", Sales entries to "Pending"
+    status: {
+      type: String,
+      enum: ["Pending", "Approved", "Rejected"],
+      default: "Approved",
+      index: true,
+    },
+    createdBy: {
+      type: String,
+      enum: ["admin", "salesExecutive"],
+      default: "admin",
+    },
+    salesExecutiveId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "SalesExecutive",
+      default: null,
+      index: true,
+    },
+    salesExecutiveName: {
+      type: String,
+      default: "",
+    },
+    approvedDate: {
+      type: Date,
+      default: null,
+    },
+    rejectedDate: {
+      type: Date,
+      default: null,
+    },
+    rejectionReason: {
+      type: String,
+      default: "",
+    },
+    statusActionBy: {
+      adminId: { type: mongoose.Schema.Types.ObjectId, ref: "Admin", default: null },
+      adminName: { type: String, default: "" },
     },
     remark: {
       type: String,

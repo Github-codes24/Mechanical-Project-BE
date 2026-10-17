@@ -1,0 +1,45 @@
+const express = require("express");
+const multer = require("multer");
+const { storage } = require("../../utils/cloudinary");
+const { verifySalesExecutiveToken } = require("../../middleware/salesAuth.middleware");
+const {
+  getCustomerPaymentSummary,
+  createSalesPayment,
+  getSalesExecutivePayments,
+  getSalesPaymentDetails,
+} = require("../../controllers/sales/salesPayment.controller");
+
+const salesPaymentRouter = express.Router();
+const upload = multer({ storage });
+
+const paymentUpload = upload.fields([
+  { name: "cashVoucherImage", maxCount: 1 },
+  { name: "voucherImage", maxCount: 1 },
+  { name: "chequeImage", maxCount: 1 },
+  { name: "chequeLeaf", maxCount: 1 },
+  { name: "upiScreenImage", maxCount: 1 },
+  { name: "upiScreen", maxCount: 1 },
+  { name: "transactionImage", maxCount: 1 },
+  { name: "image", maxCount: 1 },
+]);
+
+// All payment endpoints require Sales Executive JWT token
+salesPaymentRouter.use(verifySalesExecutiveToken);
+
+// 1. Customer Payment Summary (Shows Gross, Under Review & Net Outstanding for Create Screen)
+salesPaymentRouter.get("/customer-summary/:customerId", getCustomerPaymentSummary);
+salesPaymentRouter.get("/form/customer-outstanding/:customerId", getCustomerPaymentSummary);
+
+// 2. Submit Payment (Multipart upload support)
+salesPaymentRouter.post("/create", paymentUpload, createSalesPayment);
+salesPaymentRouter.post("/add", paymentUpload, createSalesPayment);
+salesPaymentRouter.post("/", paymentUpload, createSalesPayment);
+
+// 3. Payment List Screen (Tabs: All, Pending, Approved, Rejected - strictly filtered for this executive)
+salesPaymentRouter.get("/", getSalesExecutivePayments);
+
+// 4. Payment Details Screen
+salesPaymentRouter.get("/details/:paymentId", getSalesPaymentDetails);
+salesPaymentRouter.get("/:paymentId", getSalesPaymentDetails);
+
+module.exports = salesPaymentRouter;

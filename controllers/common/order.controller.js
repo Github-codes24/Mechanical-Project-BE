@@ -4106,13 +4106,19 @@ const getUserPayments = async (req, res) => {
     });
 
     // Calculate running balance for all payments
+    // Rules:
+    // 1. Rejected payments are excluded from calculations (line-cut in UI).
+    // 2. Pending payments (under review) do NOT deduct from running balance until Approved.
     let runningBalance = 0;
     const paymentsWithBalance = allPayments.map(payment => {
-      if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
-        runningBalance += payment.ordersPendingAmount;
-      }
-      if (payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
-        runningBalance -= payment.paymentAmount;
+      const isApprovedOrLegacy = !payment.status || payment.status === "Approved";
+      if (payment.status !== "Rejected") {
+        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+          runningBalance += payment.ordersPendingAmount;
+        }
+        if (isApprovedOrLegacy && payment.paymentAmount !== undefined && payment.paymentAmount !== null) {
+          runningBalance -= payment.paymentAmount;
+        }
       }
       return {
         ...payment,
@@ -4170,11 +4176,28 @@ const getUserPayments = async (req, res) => {
         balanceAfterPayment = payment.calculatedBalance;
         const result = {
           paymentId: payment._id,
+          transactionId: payment.transactionId || null,
           customerName: payment.customerName,
           date: new Date(getEffectiveTime(payment)),
           remark: payment.remark || "",
           paymentAmount: payment.paymentAmount || 0,
           balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
+          status: payment.status || "Approved",
+          createdBy: payment.createdBy || "admin",
+          salesExecutiveId: payment.salesExecutiveId || null,
+          salesExecutiveName: payment.salesExecutiveName || "",
+          paymentMode: payment.paymentMode || "Cash",
+          deliveryMemo: Boolean(payment.deliveryMemo),
+          chequeReferenceNumber: payment.chequeReferenceNumber || "",
+          chequeDate: payment.chequeDate || null,
+          chequeImage: payment.chequeImage || null,
+          transactionReferenceNumber: payment.transactionReferenceNumber || "",
+          upiScreenImage: payment.upiScreenImage || null,
+          cashVoucherImage: payment.cashVoucherImage || null,
+          proofImage: payment.cashVoucherImage || payment.chequeImage || payment.upiScreenImage || null,
+          approvedDate: payment.approvedDate || null,
+          rejectedDate: payment.rejectedDate || null,
+          rejectionReason: payment.rejectionReason || "",
         };
         if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
           result.newOrderPendingAmount = payment.ordersPendingAmount;
@@ -4205,12 +4228,29 @@ const getUserPayments = async (req, res) => {
         // give result with product details
         const result = {
           paymentId: payment._id,
+          transactionId: payment.transactionId || null,
           customerName: payment.customerName,
           date: new Date(getEffectiveTime(payment)),
           remark: payment.remark || "",
           paymentAmount: payment.paymentAmount || 0,
           balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
           products: products || [],
+          status: payment.status || "Approved",
+          createdBy: payment.createdBy || "admin",
+          salesExecutiveId: payment.salesExecutiveId || null,
+          salesExecutiveName: payment.salesExecutiveName || "",
+          paymentMode: payment.paymentMode || "Cash",
+          deliveryMemo: Boolean(payment.deliveryMemo),
+          chequeReferenceNumber: payment.chequeReferenceNumber || "",
+          chequeDate: payment.chequeDate || null,
+          chequeImage: payment.chequeImage || null,
+          transactionReferenceNumber: payment.transactionReferenceNumber || "",
+          upiScreenImage: payment.upiScreenImage || null,
+          cashVoucherImage: payment.cashVoucherImage || null,
+          proofImage: payment.cashVoucherImage || payment.chequeImage || payment.upiScreenImage || null,
+          approvedDate: payment.approvedDate || null,
+          rejectedDate: payment.rejectedDate || null,
+          rejectionReason: payment.rejectionReason || "",
         };
         if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
           result.newOrderPendingAmount = payment.ordersPendingAmount;
@@ -4228,12 +4268,18 @@ const getUserPayments = async (req, res) => {
       totalPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
     }
 
+    // Calculate total payment under review (pending approvals)
+    const totalPendingUnderReview = allPayments
+      .filter(p => p.status === "Pending")
+      .reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
+
     res.status(200).json({
       message: "User payments retrieved successfully",
       data: {
         userName: user.fullName,
         payments: formattedPayments,
         totalPendingAmount,
+        totalPendingUnderReview: Number(totalPendingUnderReview.toFixed(2)),
         totalPayments,
         dateRange: {
           startDate: startDate || null,
@@ -4448,6 +4494,154 @@ const getAllUsersPayments = async (req, res) => {
   }
 };
 
+// Approve Customer Payment (Admin action)
+const approveCustomerPayment = async (req, res) => {
+  try {
+    const { paymentId } = req.params;
+
+    if (!paymentId || !mongoose.Types.ObjectId.isValid(paymentId)) {
+      return res.status(400).json({
+        message: "Invalid or missing paymentId",
+        success: false,
+      });
+    }
+
+    const payment = await Payment.findById(paymentId);
+    if (!payment) {
+      return res.status(404).json({
+        message: "Payment record not found",
+        success: false,
+      });
+    }
+
+    if (payment.status === "Approved") {
+      return res.status(400).json({
+        message: "Payment is already approved",
+        success: false,
+      });
+    }
+
+    if (payment.status === "Rejected") {
+      return res.status(400).json({
+        message: "Rejected payment cannot be approved. This action is irreversible.",
+        success: false,
+      });
+    }
+
+    // Find the user by phone number
+    const user = await User.findOne({ phone: payment.phoneNumber });
+    if (!user) {
+      return res.status(404).json({
+        message: "Customer account not found for this payment",
+        success: false,
+      });
+    }
+
+    // Deduct paymentAmount from customer's pending amount
+    const amountToDeduct = Number(payment.paymentAmount || 0);
+    if (payment.taxType === "withoutTax") {
+      user.totalWithoutTaxOrdersPendingAmount = Math.max(
+        0,
+        Number(((user.totalWithoutTaxOrdersPendingAmount || 0) - amountToDeduct).toFixed(2))
+      );
+    } else {
+      user.totalWithTaxOrdersPendingAmount = Math.max(
+        0,
+        Number(((user.totalWithTaxOrdersPendingAmount || 0) - amountToDeduct).toFixed(2))
+      );
+    }
+    await user.save();
+
+    // Update payment status
+    payment.status = "Approved";
+    payment.approvedDate = new Date();
+    payment.statusActionBy = {
+      adminId: req.user?._id || req.admin?._id || null,
+      adminName: req.user?.fullName || req.admin?.name || "Admin",
+    };
+    await payment.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `Payment #${payment.transactionId || payment._id} approved successfully!`,
+      data: {
+        payment,
+        remainingWithTaxPendingAmount: user.totalWithTaxOrdersPendingAmount,
+        remainingWithoutTaxPendingAmount: user.totalWithoutTaxOrdersPendingAmount,
+      },
+    });
+  } catch (error) {
+    console.error("Error approving customer payment:", error);
+    return res.status(500).json({
+      message: "Internal server error while approving payment",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
+// Reject Customer Payment (Admin action)
+const rejectCustomerPayment = async (req, res) => {
+  try {
+    const { paymentId } = req.params;
+    const { rejectionReason = "" } = req.body || {};
+
+    if (!paymentId || !mongoose.Types.ObjectId.isValid(paymentId)) {
+      return res.status(400).json({
+        message: "Invalid or missing paymentId",
+        success: false,
+      });
+    }
+
+    const payment = await Payment.findById(paymentId);
+    if (!payment) {
+      return res.status(404).json({
+        message: "Payment record not found",
+        success: false,
+      });
+    }
+
+    if (payment.status === "Approved") {
+      return res.status(400).json({
+        message: "Approved payment cannot be rejected. This action is irreversible.",
+        success: false,
+      });
+    }
+
+    if (payment.status === "Rejected") {
+      return res.status(400).json({
+        message: "Payment is already rejected",
+        success: false,
+      });
+    }
+
+    // Update payment status to Rejected (Customer balance is untouched)
+    payment.status = "Rejected";
+    payment.rejectedDate = new Date();
+    payment.rejectionReason = rejectionReason ? rejectionReason.toString().trim() : "Rejected by administrator";
+    payment.statusActionBy = {
+      adminId: req.user?._id || req.admin?._id || null,
+      adminName: req.user?.fullName || req.admin?.name || "Admin",
+    };
+    await payment.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `Payment #${payment.transactionId || payment._id} has been rejected. It will be excluded from ledger calculations.`,
+      data: {
+        payment,
+      },
+    });
+  } catch (error) {
+    console.error("Error rejecting customer payment:", error);
+    return res.status(500).json({
+      message: "Internal server error while rejecting payment",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
 module.exports = {
   createOrder,
   orderHistory,
@@ -4476,6 +4670,8 @@ module.exports = {
   addOrderPayment,
   addOrderWithTaxPayment,
   addOrderWithoutTaxPayment,
+  approveCustomerPayment,
+  rejectCustomerPayment,
   // updateOrderPayment,
   deleteOrderPayment,
   getParticularPayment,

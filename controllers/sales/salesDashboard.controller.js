@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const User = require("../../models/userModel");
 const SalesOrder = require("../../models/salesOrderModel");
 const KYC = require("../../models/kycModel");
+const Payment = require("../../models/paymentModel");
 
 /**
  * Format currency in Indian Rupees format (₹ X,XX,XXX)
@@ -391,14 +392,34 @@ const getCustomersOutstanding = async (req, res) => {
 
     const records = facetData.records || [];
     const userIds = records.map((u) => u._id);
-    const kycs = await KYC.find({ userId: { $in: userIds } }).select("userId status").lean();
+    const phones = records.map((u) => u.phone).filter(Boolean);
+
+    const [kycs, pendingPayments] = await Promise.all([
+      KYC.find({ userId: { $in: userIds } }).select("userId status").lean(),
+      Payment.find({ phoneNumber: { $in: phones }, status: "Pending" }).select("phoneNumber paymentAmount").lean(),
+    ]);
+
     const kycMap = new Map();
     kycs.forEach((k) => {
       kycMap.set(k.userId.toString(), (k.status || "pending").toLowerCase());
     });
 
+    const pendingMap = new Map();
+    pendingPayments.forEach((p) => {
+      const current = pendingMap.get(p.phoneNumber) || 0;
+      pendingMap.set(p.phoneNumber, current + (Number(p.paymentAmount) || 0));
+    });
+
+    let totalUnderReviewAmount = 0;
+
     const customers = records.map((u) => {
       const rawStatus = kycMap.get(u._id.toString()) || "pending";
+      const underReview = Number((pendingMap.get(u.phone) || 0).toFixed(2));
+      totalUnderReviewAmount += underReview;
+
+      const grossOutstanding = Number(u.outstandingAmount || 0);
+      const netToCollect = Math.max(0, Number((grossOutstanding - underReview).toFixed(2)));
+
       return {
         _id: u._id,
         userId: u.userId,
@@ -409,11 +430,17 @@ const getCustomersOutstanding = async (req, res) => {
         customerType: u.customerType || "",
         kycStatus: rawStatus,
         isVerified: rawStatus === "approved",
-        outstandingAmount: u.outstandingAmount,
-        formattedAmount: formatCurrency(u.outstandingAmount),
+        grossOutstandingAmount: grossOutstanding,
+        formattedGrossOutstandingAmount: formatCurrency(grossOutstanding),
+        paymentUnderReview: underReview,
+        formattedPaymentUnderReview: formatCurrency(underReview),
+        outstandingAmount: netToCollect,
+        formattedAmount: formatCurrency(netToCollect),
         createdAt: u.createdAt,
       };
     });
+
+    const netTotalOutstanding = Math.max(0, Number((totalOutstandingAmount - totalUnderReviewAmount).toFixed(2)));
 
     return res.status(200).json({
       success: true,
@@ -427,8 +454,12 @@ const getCustomersOutstanding = async (req, res) => {
         hasPrevPage: page > 1,
       },
       summary: {
-        totalOutstandingAmount,
-        formattedTotalOutstandingAmount: formatCurrency(totalOutstandingAmount),
+        grossTotalOutstandingAmount: totalOutstandingAmount,
+        formattedGrossTotalOutstandingAmount: formatCurrency(totalOutstandingAmount),
+        totalPaymentUnderReview: Number(totalUnderReviewAmount.toFixed(2)),
+        formattedTotalPaymentUnderReview: formatCurrency(totalUnderReviewAmount),
+        totalOutstandingAmount: netTotalOutstanding,
+        formattedTotalOutstandingAmount: formatCurrency(netTotalOutstanding),
         totalCustomersWithOutstanding: totalRecords,
       },
       data: customers,

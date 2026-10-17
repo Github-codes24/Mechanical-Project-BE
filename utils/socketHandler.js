@@ -102,6 +102,16 @@ const createNotificationForAdmin = async (notification) => {
         });
       }
 
+      if (notification.orderType === "salesPayment") {
+        ioInstance.to("admins").emit("newPaymentReceived", {
+          transactionId: notification.dummyOrderId || notification.orderId,
+          customerName: notification.customerName,
+          paymentAmount: notification.totalPrice,
+          salesExecutiveName: notification.salesExecutiveName || "",
+          totalunReadCount: totalUnread,
+        });
+      }
+
       // 2. Direct fallback for any socket in admins map that hasn't joined room 'admins'
       for (const [adminId, socketId] of admins.entries()) {
         const targetSocket = ioInstance.sockets?.sockets?.get?.(socketId);

@@ -1,6 +1,7 @@
 const express = require("express"); 
 const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrders,
    addOrderPayment, addOrderWithTaxPayment, addOrderWithoutTaxPayment, getAllPayments, getParticularPayment, 
+   approveCustomerPayment, rejectCustomerPayment,
    deleteOrderPayment, getUserOrderIds, orderSummary, invoice, viewOrderSummaryDetails, paymentSlip, paymentHistory,
    paymentSummary,
    getProductFromOrderHistory, userOrderSummary, getOrderById, getAllPendingPayments, deleteOrder, getAllPaymentSlips,
@@ -45,6 +46,8 @@ adminOrderRouter.post("/addOrderWithoutTaxPayment", addOrderWithoutTaxPayment);
 adminOrderRouter.get("/getAllPayments", getAllPayments);
 adminOrderRouter.get("/getParticularPayment/:paymentId", getParticularPayment);
 // adminOrderRouter.put("/updateOrderPayment/:paymentId", updateOrderPayment);
+adminOrderRouter.put("/payments/approve/:paymentId", approveCustomerPayment);
+adminOrderRouter.put("/payments/reject/:paymentId", rejectCustomerPayment);
 adminOrderRouter.delete("/deleteOrderPayment/:paymentId", deleteOrderPayment);
 
 // Payment routes
