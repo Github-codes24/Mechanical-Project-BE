@@ -1,0 +1,531 @@
+{
+  "info": {
+    "_postman_id": "a92e1041-8c4d-45df-bb72-f3801e0a8112",
+    "name": "Mechanical - Sales Executive Payment APIs & Approval Lifecycle",
+    "description": "Comprehensive Postman collection for Sales Executive customer payment collection, status tracking, and Admin approval/rejection lifecycle.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "salesExecutiveToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "customerId",
+      "value": "68486ce20cfe118e178186c1",
+      "type": "string"
+    },
+    {
+      "key": "paymentId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Authentication",
+      "item": [
+        {
+          "name": "Sales Executive Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.token) {",
+                  "    pm.collectionVariables.set('salesExecutiveToken', res.token);",
+                  "    console.log('salesExecutiveToken set successfully');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mobileNumber\": \"9876543210\",\n  \"password\": \"Admin@123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "auth", "login"]
+            },
+            "description": "Log in as a sales executive to obtain JWT token for authorization."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Sales Executive Payment Flow",
+      "item": [
+        {
+          "name": "Step 1: Get Customer Payment Summary (Screen 2)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/payments/customer-summary/{{customerId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "payments", "customer-summary", "{{customerId}}"]
+            },
+            "description": "Fetches gross outstanding, payment under review, and net outstanding to render cards on Create Payment screen."
+          }
+        },
+        {
+          "name": "Step 2a: Create Payment - Cash Mode",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.data && res.data.paymentId) {",
+                  "    pm.collectionVariables.set('paymentId', res.data.paymentId);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "customerId",
+                  "value": "{{customerId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "paymentAmount",
+                  "value": "12450",
+                  "type": "text"
+                },
+                {
+                  "key": "date",
+                  "value": "2026-10-17",
+                  "type": "text"
+                },
+                {
+                  "key": "paymentMode",
+                  "value": "Cash",
+                  "type": "text"
+                },
+                {
+                  "key": "deliveryMemo",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "remarks",
+                  "value": "Cash collected at store against pending invoice",
+                  "type": "text"
+                },
+                {
+                  "key": "cashVoucherImage",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/payments/create",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "payments", "create"]
+            },
+            "description": "Submit a cash payment collection with voucher proof image."
+          }
+        },
+        {
+          "name": "Step 2b: Create Payment - Cheque Mode",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.data && res.data.paymentId) {",
+                  "    pm.collectionVariables.set('paymentId', res.data.paymentId);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "customerId",
+                  "value": "{{customerId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "paymentAmount",
+                  "value": "12450",
+                  "type": "text"
+                },
+                {
+                  "key": "date",
+                  "value": "2026-10-17",
+                  "type": "text"
+                },
+                {
+                  "key": "paymentMode",
+                  "value": "Cheque",
+                  "type": "text"
+                },
+                {
+                  "key": "chequeReferenceNumber",
+                  "value": "CHQ-981244",
+                  "type": "text"
+                },
+                {
+                  "key": "chequeDate",
+                  "value": "2026-10-16",
+                  "type": "text"
+                },
+                {
+                  "key": "deliveryMemo",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "remarks",
+                  "value": "HDFC Bank cheque collected",
+                  "type": "text"
+                },
+                {
+                  "key": "chequeImage",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/payments/create",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "payments", "create"]
+            },
+            "description": "Submit a Cheque payment collection with cheque leaf photo and reference."
+          }
+        },
+        {
+          "name": "Step 2c: Create Payment - UPI / NEFT Mode",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.data && res.data.paymentId) {",
+                  "    pm.collectionVariables.set('paymentId', res.data.paymentId);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "customerId",
+                  "value": "{{customerId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "paymentAmount",
+                  "value": "12450",
+                  "type": "text"
+                },
+                {
+                  "key": "date",
+                  "value": "2026-10-17",
+                  "type": "text"
+                },
+                {
+                  "key": "paymentMode",
+                  "value": "UPI/NEFT",
+                  "type": "text"
+                },
+                {
+                  "key": "transactionReferenceNumber",
+                  "value": "UPI42891902819",
+                  "type": "text"
+                },
+                {
+                  "key": "deliveryMemo",
+                  "value": "false",
+                  "type": "text"
+                },
+                {
+                  "key": "remarks",
+                  "value": "GPay payment transfer verified on phone",
+                  "type": "text"
+                },
+                {
+                  "key": "upiScreenImage",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/payments/create",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "payments", "create"]
+            },
+            "description": "Submit a UPI/NEFT payment collection with UTR transaction reference number and screenshot."
+          }
+        },
+        {
+          "name": "Step 3: Get My Payments List - All (Screen 1)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/payments?status=all&page=1&limit=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "payments"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "all"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Returns payments created by the logged-in sales executive only."
+          }
+        },
+        {
+          "name": "Step 4: Get My Payments List - Pending Tab",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/payments?status=pending",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "payments"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "pending"
+                }
+              ]
+            },
+            "description": "Filter payments under review (pending admin approval)."
+          }
+        },
+        {
+          "name": "Step 5: Get My Payments List - Approved Tab",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/payments?status=approved",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "payments"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "approved"
+                }
+              ]
+            },
+            "description": "Filter approved payments."
+          }
+        },
+        {
+          "name": "Step 6: Get My Payments List - Rejected Tab",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/payments?status=rejected",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "payments"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "rejected"
+                }
+              ]
+            },
+            "description": "Filter rejected payments."
+          }
+        },
+        {
+          "name": "Step 7: Get Single Payment Details (Screen 4)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/payments/details/{{paymentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "payments", "details", "{{paymentId}}"]
+            },
+            "description": "Returns full details of a specific payment matching Screen 4."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Admin Approval & Ledger",
+      "item": [
+        {
+          "name": "Admin View Customer Ledger",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/orders/payments/user/{{customerId}}?taxType=withTax",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "orders", "payments", "user", "{{customerId}}"],
+              "query": [
+                {
+                  "key": "taxType",
+                  "value": "withTax"
+                }
+              ]
+            },
+            "description": "Admin retrieves customer payment ledger, including Pending under review and Rejected entries."
+          }
+        },
+        {
+          "name": "Admin Approve Payment",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/orders/payments/approve/{{paymentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "orders", "payments", "approve", "{{paymentId}}"]
+            },
+            "description": "Approve pending payment. Deducts amount from customer pending balance and marks Approved."
+          }
+        },
+        {
+          "name": "Admin Reject Payment",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rejectionReason\": \"Invalid cheque leaf photo / signature mismatch\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/orders/payments/reject/{{paymentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "orders", "payments", "reject", "{{paymentId}}"]
+            },
+            "description": "Reject payment. Marks as Rejected (line-cut in UI) and excludes from ledger calculations without touching customer balance."
+          }
+        },
+        {
+          "name": "Admin Delete Payment",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/orders/deleteOrderPayment/{{paymentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "orders", "deleteOrderPayment", "{{paymentId}}"]
+            },
+            "description": "Deletes the payment record. Reverts balance only if payment was already Approved."
+          }
+        }
+      ]
+    }
+  ]
+}
