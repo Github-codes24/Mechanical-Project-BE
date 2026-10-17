@@ -151,7 +151,9 @@
                 {
                   "key": "cashVoucherImage",
                   "type": "file",
-                  "src": []
+                  "src": [],
+                  "disabled": true,
+                  "description": "Optional: Check this box and click 'Select Files' in Postman to choose an actual image file"
                 }
               ]
             },
@@ -233,7 +235,9 @@
                 {
                   "key": "chequeImage",
                   "type": "file",
-                  "src": []
+                  "src": [],
+                  "disabled": true,
+                  "description": "Optional: Check this box and click 'Select Files' in Postman to choose an actual image file"
                 }
               ]
             },
@@ -310,7 +314,9 @@
                 {
                   "key": "upiScreenImage",
                   "type": "file",
-                  "src": []
+                  "src": [],
+                  "disabled": true,
+                  "description": "Optional: Check this box and click 'Select Files' in Postman to choose an actual image file"
                 }
               ]
             },
