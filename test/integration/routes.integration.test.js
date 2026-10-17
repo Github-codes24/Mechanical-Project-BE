@@ -374,4 +374,58 @@ describe('Routes Integration Tests', () => {
       assert.strictEqual(res.status, 401);
     });
   });
+
+  describe('Sales Payment & Admin Approval Routes Integration', () => {
+    it('GET /api/sales/payments should reach route and require executive token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/payments`);
+      assert.strictEqual(res.status, 401);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.ok(data.message.includes('No authentication token provided'));
+    });
+
+    it('GET /api/sales/payments/customer-summary/68486ce20cfe118e178186c1 should reach route and require executive token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/payments/customer-summary/68486ce20cfe118e178186c1`);
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('POST /api/sales/payments/create should reach route and require executive token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/payments/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('GET /api/sales/payments/details/test-id should reach route and require executive token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/payments/details/test-id`);
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('PUT /api/admin/orders/payments/approve/invalid_id should reach admin route and return 400 (NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/orders/payments/approve/invalid_id`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.ok(data.message.toLowerCase().includes('paymentid'));
+    });
+
+    it('PUT /api/admin/orders/payments/reject/invalid_id should reach admin route and return 400 (NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/orders/payments/reject/invalid_id`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rejectionReason: 'Test reason' }),
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.ok(data.message.toLowerCase().includes('paymentid'));
+    });
+  });
 });
+

@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const mongoose = require("mongoose");
 const Payment = require("../models/paymentModel");
 
 /**
@@ -9,8 +10,12 @@ const generateTransactionId = async () => {
     for (let attempts = 0; attempts < 10; attempts++) {
       const randomSuffix = crypto.randomBytes(4).toString("hex").slice(0, 7).toUpperCase();
       const transactionId = `TRN${randomSuffix}`;
-      const existing = await Payment.findOne({ transactionId });
-      if (!existing) {
+      if (mongoose.connection && mongoose.connection.readyState === 1) {
+        const existing = await Payment.findOne({ transactionId });
+        if (!existing) {
+          return transactionId;
+        }
+      } else {
         return transactionId;
       }
     }

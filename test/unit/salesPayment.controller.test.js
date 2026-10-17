@@ -122,6 +122,47 @@ describe("SalesPayment & Admin Approval Controller - Unit Tests", () => {
       assert.ok(jsonResponse.message.includes("Cheque Reference Number"));
     });
 
+    it("should return 400 when mode is Cheque and chequeDate is missing", async () => {
+      const req = {
+        salesExecutive: { _id: "6ace0f24f5eb1f0888cf1add", name: "Ravi Kumar" },
+        body: {
+          userId: "68486ce20cfe118e178186c1",
+          paymentAmount: 500,
+          paymentDate: "2026-10-17",
+          paymentMode: "Cheque",
+          chequeReferenceNumber: "CHQ-123456",
+        },
+        files: {},
+      };
+      const res = mockRes();
+      await salesPaymentController.createSalesPayment(req, res);
+      const { statusCode, jsonResponse } = res.getData();
+
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.ok(jsonResponse.message.includes("Cheque Date is required"));
+    });
+
+    it("should return 400 when paymentAmount is non-numeric", async () => {
+      const req = {
+        salesExecutive: { _id: "6ace0f24f5eb1f0888cf1add", name: "Ravi Kumar" },
+        body: {
+          userId: "68486ce20cfe118e178186c1",
+          paymentAmount: "not_a_number",
+          paymentDate: "2026-10-17",
+          paymentMode: "Cash",
+        },
+        files: {},
+      };
+      const res = mockRes();
+      await salesPaymentController.createSalesPayment(req, res);
+      const { statusCode, jsonResponse } = res.getData();
+
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.ok(jsonResponse.message.includes("greater than 0"));
+    });
+
     it("should return 400 when mode is UPI/NEFT and transactionReferenceNumber is missing", async () => {
       const req = {
         salesExecutive: { _id: "6ace0f24f5eb1f0888cf1add", name: "Ravi Kumar" },
@@ -135,6 +176,22 @@ describe("SalesPayment & Admin Approval Controller - Unit Tests", () => {
       assert.strictEqual(statusCode, 400);
       assert.strictEqual(jsonResponse.success, false);
       assert.ok(jsonResponse.message.includes("Transaction Reference Number"));
+    });
+  });
+
+  describe("generateTransactionId helper", () => {
+    const generateTransactionId = require("../../utils/generateTransactionId");
+
+    it("should generate a transaction id starting with TRN", async () => {
+      const id = await generateTransactionId();
+      assert.ok(id.startsWith("TRN"));
+      assert.strictEqual(id.length, 10);
+    });
+
+    it("should generate unique transaction IDs on multiple calls", async () => {
+      const id1 = await generateTransactionId();
+      const id2 = await generateTransactionId();
+      assert.notStrictEqual(id1, id2);
     });
   });
 
