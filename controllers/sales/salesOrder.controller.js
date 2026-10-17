@@ -310,6 +310,9 @@ const createSalesOrder = async (req, res) => {
         tax: productDoc.tax || 0,
         discount: productDoc.discount || 0,
         description: productDoc.description || "",
+        totalAmountWithTax: Number(productDoc.totalAmountWithTax !== undefined && productDoc.totalAmountWithTax !== null ? productDoc.totalAmountWithTax : unitPrice),
+        totalAmountWithOutTax: Number(productDoc.totalAmountWithOutTax !== undefined && productDoc.totalAmountWithOutTax !== null ? productDoc.totalAmountWithOutTax : unitPrice),
+        withoutTax: false,
       });
     }
 

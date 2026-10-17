@@ -68,6 +68,22 @@ const salesOrderSchema = new mongoose.Schema(
           type: String,
           default: "",
         },
+        totalAmountWithTax: {
+          type: Number,
+          default: 0,
+        },
+        totalAmountWithOutTax: {
+          type: Number,
+          default: 0,
+        },
+        withoutTax: {
+          type: Boolean,
+          default: false,
+        },
+        remark: {
+          type: String,
+          default: "",
+        },
       },
     ],
     deliveryDetails: {
@@ -129,6 +145,25 @@ const salesOrderSchema = new mongoose.Schema(
       enum: ["Pending", "Approved", "Rejected"],
       default: "Pending",
       index: true,
+    },
+    taxType: {
+      type: String,
+      enum: ["withTax", "withoutTax"],
+      default: "withTax",
+    },
+    paymentMode: {
+      type: String,
+      default: "Cash",
+    },
+    rejectionReason: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    confirmedOrderId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Order",
+      default: null,
     },
     orderRemark: {
       type: String,
