@@ -14,6 +14,7 @@ This guide details all API updates, business logic rules, permission flags, uniq
 | **Customer Edit Permission** | **Strictly Conditional** | **`canEdit = (isAddedByYou === true && kycStatus === 'rejected')`** | If condition fails, UI must hide/disable edit & backend returns `403` |
 | **User ID Modification** | **Admin Only** | **Sales Executive CANNOT edit customer User ID** | Backend rejects change with `400 Bad Request` |
 | **Uniqueness (Email, Mobile, UserId)** | **Global & Strict** | Add and Edit must check uniqueness across all users | Backend rejects collision with `400 Bad Request` |
+| **Add Customer Form Unlock** | **Two-Phase OTP Flow** | Mobile input active first, all else disabled. Once OTP verified $\rightarrow$ Mobile locks, all other fields unlock! | UI state `isOtpVerified` toggles `editable` |
 | **Admin Notifications** | **Real-time Socket & DB** | Customer Add, Customer Edit (KYC resubmit), Order Create, Payment Create | Dispatched to `admins` room and saved in `adminNotification` collection |
 | **Create Order Dropdown** | **Approved Customers Only** | `isBlock: false` AND KYC status is `approved` | Searchable list of order-ready customers |
 | **Create Payment Dropdown** | **Approved Customers Only** | `isBlock: false` AND KYC status is `approved` | Searchable list of payment-ready customers |
@@ -486,6 +487,9 @@ export const CustomerCard = ({ customer, onEdit, onView }) => {
   - Use `/api/sales/orders/form/customers` for Create Order.
   - Use `/api/sales/payments/form/customers` for Create Payment.
   - Both return only approved, active customers.
+- [ ] **Two-Phase Add Customer Onboarding**:
+  - Initial state: Only Mobile Number is enabled (`editable={!isOtpVerified}`). All other form inputs (`fullName`, `userId`, `mpin`, `customerType`, `address`, `aadhaarNumber`, document uploads) are disabled (`editable={isOtpVerified}`, `opacity: 0.5`).
+  - Upon OTP Verification: Mobile Number is locked (`editable={false}`, with `✓ Verified` badge); all remaining fields unlock (`editable={true}`, `opacity: 1.0`).
 - [ ] **Skeleton & Fallback Handling in Expo**:
   - Implement shimmer skeleton while loading data.
   - Implement empty state views per tab with descriptive messages and action buttons.
@@ -1078,6 +1082,799 @@ export default function DirectoryScreen() {
   );
 }
 ```
+
+---
+
+## 10. Add Customer Screen: Two-Phase OTP Verification & Field Unlock Flow (React Native Expo UI)
+
+To protect data integrity and avoid accidental or incomplete entries, the **Add Customer Screen** must implement a strict **Two-Phase Form Unlock**:
+
+---
+
+### 10.1. UX Flow & State Transition Rules
+
+```
+                      [ Initial State ]
+           Mobile Number: ENABLED (editable={true})
+        All Other Fields: DISABLED (editable={false}, opacity: 0.5)
+           Submit Button: DISABLED
+                              │
+                              ▼ Sales executive enters 10 digits & taps "Send OTP"
+              [ OTP Verification Modal ]
+              Calls POST /api/sales/customers/send-otp
+              Customer enters 4-digit OTP received
+              Calls POST /api/sales/customers/verify-otp
+                              │
+                              ▼ OTP Verification Success!
+                   [ Form Unlocked State ]
+           Mobile Number: LOCKED (editable={false}) + [✓ Verified] Badge
+        All Other Fields: UNLOCKED (editable={true}, opacity: 1.0)
+           Submit Button: ENABLED (active upon filling required fields)
+```
+
+| Phase / State | Phone Input | "Send OTP" Button | Form Fields (`fullName`, `userId`, `mpin`, `address`, KYC, etc.) | Submit Button |
+| :--- | :--- | :--- | :--- | :--- |
+| **Phase 1: Pre-Verification** (`isOtpVerified: false`) | **`editable={true}`** (Active) | Enabled when 10 digits entered | **`editable={false}`** (Greyed out, `opacity: 0.5`, lock icon displayed) | Disabled (`opacity: 0.5`) |
+| **Phase 2: Post-Verification** (`isOtpVerified: true`) | **`editable={false}`** (Locked with `✓ Verified` badge + `[Change]` link) | Hidden | **`editable={true}`** (Full opacity 1.0, active for user entry) | Enabled |
+
+---
+
+### 10.2. React Native `editable` Prop Matrix (Add Customer vs Edit Customer)
+
+For the React Native Expo UI developer, use the exact `editable` and `disabled` props as mapped below:
+
+#### A. Add Customer Screen (`AddCustomerScreen.jsx`)
+State variable: `const [isOtpVerified, setIsOtpVerified] = useState(false);`
+
+| Form Field / Input | React Native Prop | Pre-OTP (`!isOtpVerified`) | Post-OTP (`isOtpVerified`) | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **Phone Number** | `<TextInput editable={!isOtpVerified} />` | **`editable={true}`** (Active) | **`editable={false}`** (Disabled/Locked) | Shows `+91` prefix, Send OTP button, locks once verified |
+| **Customer Name** | `<TextInput editable={isOtpVerified} />` | `editable={false}` (Disabled) | **`editable={true}`** (Enabled) | Unlocks after OTP |
+| **Customer User ID** | `<TextInput editable={isOtpVerified} />` | `editable={false}` (Disabled) | **`editable={true}`** (Enabled) | Must be unique, no spaces |
+| **MPIN (4 digits)** | `<TextInput editable={isOtpVerified} />` | `editable={false}` (Disabled) | **`editable={true}`** (Enabled) | Unlocks after OTP |
+| **Customer Type** | `<TouchableOpacity disabled={!isOtpVerified} />` | `disabled={true}` | `disabled={false}` | Retailer / Wholesaler selector |
+| **Address** | `<TextInput editable={isOtpVerified} />` | `editable={false}` (Disabled) | **`editable={true}`** (Enabled) | Unlocks after OTP |
+| **Email (Optional)** | `<TextInput editable={isOtpVerified} />` | `editable={false}` (Disabled) | **`editable={true}`** (Enabled) | Unlocks after OTP |
+| **Aadhaar / Documents** | `<TextInput editable={isOtpVerified} />` | `editable={false}` (Disabled) | **`editable={true}`** (Enabled) | Unlocks after OTP |
+| **Submit Button** | `<TouchableOpacity disabled={!isOtpVerified} />` | `disabled={true}` | `disabled={false}` | Calls `/api/sales/customers/create` |
+
+#### B. Edit Customer Screen (`EditCustomerScreen.jsx`)
+Permission condition: `const canEdit = customer.isAddedByYou && customer.kycStatus === 'rejected';`
+
+| Form Field / Input | React Native Prop | Behavior in Edit Screen | Reason / Backend Rule |
+| :--- | :--- | :--- | :--- |
+| **Customer User ID** | `<TextInput editable={false} />` | **ALWAYS LOCKED (`editable={false}`)** | **Admin Only**: Sales Executive CANNOT change customer User ID (`400 Bad Request`) |
+| **Phone Number** | `<TextInput editable={canEdit} />` | Editable if `canEdit === true` | Backend checks uniqueness against all other users (`_id != currentUserId`) |
+| **Customer Name** | `<TextInput editable={canEdit} />` | Editable if `canEdit === true` | Allows correcting rejected name |
+| **Address & KYC Docs** | `<TextInput editable={canEdit} />` | Editable if `canEdit === true` | Allows re-uploading rejected documents |
+| **Submit / Resubmit** | `<TouchableOpacity disabled={!canEdit} />` | Active if `canEdit === true` | Calls `PUT /api/sales/customers/update/:id`, resets KYC status to `"pending"` |
+
+---
+
+### 10.3. Visual Styling for `editable={false}` vs `editable={true}`
+
+In React Native StyleSheet:
+```javascript
+const styles = StyleSheet.create({
+  // Active editable input
+  input: {
+    height: 48,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    fontSize: 15,
+    color: '#0F172A',
+    backgroundColor: '#FFFFFF',
+  },
+  // Disabled / non-editable input (pre-OTP or locked User ID)
+  disabledInput: {
+    backgroundColor: '#F1F5F9', // Light muted grey
+    borderColor: '#E2E8F0',
+    color: '#94A3B8',           // Muted text color
+  },
+});
+```
+
+Usage in JSX:
+```jsx
+{/* Phone Number: Enabled pre-OTP, Disabled post-OTP */}
+<TextInput
+  style={[styles.phoneInput, isOtpVerified && styles.disabledInput]}
+  value={phone}
+  onChangeText={setPhone}
+  editable={!isOtpVerified}
+  keyboardType="phone-pad"
+/>
+
+{/* Full Name: Disabled pre-OTP, Enabled post-OTP */}
+<TextInput
+  style={[styles.input, !isOtpVerified && styles.disabledInput]}
+  value={fullName}
+  onChangeText={setFullName}
+  editable={isOtpVerified}
+  placeholder="Customer Full Name"
+/>
+```
+
+---
+
+### 10.4. Changing Mobile Number After Verification
+
+If the sales executive realizes they entered the wrong phone number after verification:
+- Next to the locked phone input, show a small **`[Change Number]`** button.
+- When tapped, prompt a confirmation alert: *"Changing the mobile number will reset verification and lock the form until the new number is verified. Proceed?"*
+- Upon confirmation:
+  - Reset `isOtpVerified = false`
+  - Re-enable Phone Input (`editable={true}`)
+  - Re-lock all other form fields (`editable={false}`, `opacity: 0.5`)
+
+---
+
+### 10.5. React Native Expo Screen Component Example (`AddCustomerScreen.jsx`)
+
+Here is the complete drop-in screen implementation for your Expo application:
+
+```jsx
+// screens/AddCustomerScreen.jsx
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  StyleSheet,
+  ActivityIndicator,
+  Alert,
+  Modal,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import api from '../utils/api'; // Your configured Axios/Fetch instance
+
+export default function AddCustomerScreen({ navigation }) {
+  // Verification states
+  const [phone, setPhone] = useState('');
+  const [isOtpVerified, setIsOtpVerified] = useState(false);
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [showOtpModal, setShowOtpModal] = useState(false);
+  const [otp, setOtp] = useState('');
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+
+  // Form states
+  const [fullName, setFullName] = useState('');
+  const [userId, setUserId] = useState('');
+  const [mpin, setMpin] = useState('');
+  const [customerType, setCustomerType] = useState('Retailer');
+  const [address, setAddress] = useState('');
+  const [email, setEmail] = useState('');
+  const [aadhaarNumber, setAadhaarNumber] = useState('');
+  const [gender, setGender] = useState('male');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // 1. Send OTP Handler
+  const handleSendOtp = async () => {
+    const cleanPhone = phone.trim().replace(/\D/g, '');
+    if (cleanPhone.length !== 10) {
+      Alert.alert('Invalid Number', 'Please enter a valid 10-digit mobile number.');
+      return;
+    }
+
+    try {
+      setIsSendingOtp(true);
+      const res = await api.post('/api/sales/customers/send-otp', { phone: cleanPhone });
+      if (res.data.success) {
+        setShowOtpModal(true);
+        Alert.alert('OTP Sent', res.data.message || 'OTP sent successfully to customer mobile.');
+      }
+    } catch (err) {
+      const msg = err.response?.data?.message || 'Failed to send OTP. Please try again.';
+      Alert.alert('Error', msg);
+    } finally {
+      setIsSendingOtp(false);
+    }
+  };
+
+  // 2. Verify OTP Handler
+  const handleVerifyOtp = async () => {
+    if (otp.trim().length !== 4) {
+      Alert.alert('Invalid OTP', 'Please enter the 4-digit verification code.');
+      return;
+    }
+
+    try {
+      setIsVerifyingOtp(true);
+      const res = await api.post('/api/sales/customers/verify-otp', {
+        phone: phone.trim().replace(/\D/g, ''),
+        otp: otp.trim(),
+      });
+
+      if (res.data.success) {
+        setIsOtpVerified(true);
+        setShowOtpModal(false);
+        setOtp('');
+        Alert.alert('Verified! 🎉', 'Mobile number verified. You can now complete customer details.');
+      }
+    } catch (err) {
+      const msg = err.response?.data?.message || 'Invalid or expired OTP.';
+      Alert.alert('Verification Failed', msg);
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  };
+
+  // 3. Reset / Change Number Handler
+  const handleChangeNumber = () => {
+    Alert.alert(
+      'Change Mobile Number?',
+      'Changing the mobile number will require re-verifying with a new OTP. The rest of the form will be locked.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Change',
+          style: 'destructive',
+          onPress: () => {
+            setIsOtpVerified(false);
+            setPhone('');
+            setOtp('');
+          },
+        },
+      ]
+    );
+  };
+
+  // 4. Submit New Customer
+  const handleSubmitCustomer = async () => {
+    if (!isOtpVerified) {
+      Alert.alert('Mobile Not Verified', 'Please verify customer mobile number before submitting.');
+      return;
+    }
+
+    if (!fullName || !userId || !mpin || !address) {
+      Alert.alert('Missing Fields', 'Please fill in all required customer details.');
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      const payload = {
+        fullName: fullName.trim(),
+        userId: userId.trim(),
+        mpin: mpin.trim(),
+        phone: phone.trim().replace(/\D/g, ''),
+        customerType,
+        address: address.trim(),
+        email: email ? email.trim().toLowerCase() : null,
+        aadhaarNumber: aadhaarNumber ? aadhaarNumber.trim() : null,
+        gender,
+      };
+
+      const res = await api.post('/api/sales/customers/create', payload);
+      if (res.data.success) {
+        Alert.alert('Success! 🎉', 'Customer onboarded successfully and submitted for admin approval.', [
+          { text: 'OK', onPress: () => navigation.goBack() },
+        ]);
+      }
+    } catch (err) {
+      const msg = err.response?.data?.message || 'Failed to onboard customer.';
+      Alert.alert('Error', msg);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {/* ─── STEP 1: MOBILE NUMBER (INITIAL ACTIVE INPUT) ─── */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <Text style={styles.sectionTitle}>1. Customer Mobile Verification</Text>
+          {isOtpVerified && (
+            <View style={styles.verifiedBadge}>
+              <Ionicons name="checkmark-circle" size={16} color="#16A34A" />
+              <Text style={styles.verifiedText}>Verified</Text>
+            </View>
+          )}
+        </View>
+
+        <Text style={styles.label}>Mobile Number *</Text>
+        <View style={styles.phoneInputRow}>
+          <View style={[styles.inputPrefix, isOtpVerified && styles.disabledInput]}>
+            <Text style={styles.prefixText}>+91</Text>
+          </View>
+          <TextInput
+            style={[styles.phoneInput, isOtpVerified && styles.disabledInput]}
+            placeholder="10-digit mobile number"
+            keyboardType="phone-pad"
+            maxLength={10}
+            value={phone}
+            onChangeText={setPhone}
+            editable={!isOtpVerified} // 🔒 LOCKED AFTER VERIFICATION
+          />
+          {!isOtpVerified ? (
+            <TouchableOpacity
+              style={[styles.otpBtn, phone.length !== 10 && styles.disabledBtn]}
+              onPress={handleSendOtp}
+              disabled={phone.length !== 10 || isSendingOtp}
+            >
+              {isSendingOtp ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.otpBtnText}>Send OTP</Text>
+              )}
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={styles.changeBtn} onPress={handleChangeNumber}>
+              <Text style={styles.changeBtnText}>Change</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {!isOtpVerified && (
+          <View style={styles.infoBanner}>
+            <Ionicons name="information-circle-outline" size={16} color="#2563EB" />
+            <Text style={styles.infoText}>
+              Verify customer contact number via OTP first to unlock customer profile and KYC fields.
+            </Text>
+          </View>
+        )}
+      </View>
+
+      {/* ─── STEP 2: CUSTOMER PROFILE (LOCKED UNTIL VERIFIED) ─── */}
+      <View style={[styles.card, !isOtpVerified && styles.lockedCard]}>
+        <View style={styles.cardHeader}>
+          <Text style={[styles.sectionTitle, !isOtpVerified && styles.lockedText]}>
+            2. Customer Details & KYC
+          </Text>
+          {!isOtpVerified && (
+            <View style={styles.lockedBadge}>
+              <Ionicons name="lock-closed" size={14} color="#64748B" />
+              <Text style={styles.lockedBadgeText}>Locked</Text>
+            </View>
+          )}
+        </View>
+
+        {/* Full Name */}
+        <Text style={[styles.label, !isOtpVerified && styles.lockedText]}>Full Name *</Text>
+        <TextInput
+          style={[styles.input, !isOtpVerified && styles.disabledInput]}
+          placeholder="e.g. Ramesh Enterprises"
+          value={fullName}
+          onChangeText={setFullName}
+          editable={isOtpVerified} // 🔓 UNLOCKED AFTER OTP
+        />
+
+        {/* User ID */}
+        <Text style={[styles.label, !isOtpVerified && styles.lockedText]}>Customer User ID *</Text>
+        <TextInput
+          style={[styles.input, !isOtpVerified && styles.disabledInput]}
+          placeholder="e.g. ramesh_spares (no spaces)"
+          value={userId}
+          onChangeText={setUserId}
+          autoCapitalize="none"
+          editable={isOtpVerified} // 🔓 UNLOCKED AFTER OTP
+        />
+
+        {/* 4-digit MPIN */}
+        <Text style={[styles.label, !isOtpVerified && styles.lockedText]}>Customer MPIN (4 Digits) *</Text>
+        <TextInput
+          style={[styles.input, !isOtpVerified && styles.disabledInput]}
+          placeholder="4-digit PIN for customer app login"
+          keyboardType="numeric"
+          maxLength={4}
+          secureTextEntry
+          value={mpin}
+          onChangeText={setMpin}
+          editable={isOtpVerified} // 🔓 UNLOCKED AFTER OTP
+        />
+
+        {/* Customer Type Selector */}
+        <Text style={[styles.label, !isOtpVerified && styles.lockedText]}>Customer Type *</Text>
+        <View style={styles.typeRow}>
+          {['Retailer', 'Wholesaler'].map((type) => (
+            <TouchableOpacity
+              key={type}
+              disabled={!isOtpVerified}
+              onPress={() => setCustomerType(type)}
+              style={[
+                styles.typeOption,
+                customerType === type && styles.activeTypeOption,
+                !isOtpVerified && styles.disabledInput,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.typeOptionText,
+                  customerType === type && styles.activeTypeOptionText,
+                  !isOtpVerified && styles.lockedText,
+                ]}
+              >
+                {type}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {/* Shop Address */}
+        <Text style={[styles.label, !isOtpVerified && styles.lockedText]}>Shop / Delivery Address *</Text>
+        <TextInput
+          style={[styles.input, styles.multilineInput, !isOtpVerified && styles.disabledInput]}
+          placeholder="Shop No, Market, Landmark, City, Pincode"
+          value={address}
+          onChangeText={setAddress}
+          multiline
+          numberOfLines={3}
+          editable={isOtpVerified} // 🔓 UNLOCKED AFTER OTP
+        />
+
+        {/* Email (Optional) */}
+        <Text style={[styles.label, !isOtpVerified && styles.lockedText]}>Email Address (Optional)</Text>
+        <TextInput
+          style={[styles.input, !isOtpVerified && styles.disabledInput]}
+          placeholder="customer@example.com"
+          keyboardType="email-address"
+          autoCapitalize="none"
+          value={email}
+          onChangeText={setEmail}
+          editable={isOtpVerified} // 🔓 UNLOCKED AFTER OTP
+        />
+
+        {/* Aadhaar Number (Optional) */}
+        <Text style={[styles.label, !isOtpVerified && styles.lockedText]}>Aadhaar Number (Optional, 12 Digits)</Text>
+        <TextInput
+          style={[styles.input, !isOtpVerified && styles.disabledInput]}
+          placeholder="12-digit Aadhaar number"
+          keyboardType="numeric"
+          maxLength={12}
+          value={aadhaarNumber}
+          onChangeText={setAadhaarNumber}
+          editable={isOtpVerified} // 🔓 UNLOCKED AFTER OTP
+        />
+      </View>
+
+      {/* ─── SUBMIT BUTTON ─── */}
+      <TouchableOpacity
+        style={[
+          styles.submitBtn,
+          (!isOtpVerified || isSubmitting) && styles.disabledSubmitBtn,
+        ]}
+        onPress={handleSubmitCustomer}
+        disabled={!isOtpVerified || isSubmitting}
+      >
+        {isSubmitting ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <Text style={styles.submitBtnText}>Onboard Customer</Text>
+        )}
+      </TouchableOpacity>
+
+      {/* ─── OTP VERIFICATION MODAL ─── */}
+      <Modal visible={showOtpModal} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Enter 4-Digit OTP</Text>
+            <Text style={styles.modalSubtitle}>
+              Sent to <Text style={{ fontWeight: '700' }}>+91 {phone}</Text>
+            </Text>
+
+            <TextInput
+              style={styles.otpInput}
+              placeholder="••••"
+              keyboardType="numeric"
+              maxLength={4}
+              textAlign="center"
+              value={otp}
+              onChangeText={setOtp}
+              autoFocus
+            />
+
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setShowOtpModal(false)}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.modalVerifyBtn, otp.length !== 4 && styles.disabledBtn]}
+                onPress={handleVerifyOtp}
+                disabled={otp.length !== 4 || isVerifyingOtp}
+              >
+                {isVerifyingOtp ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.modalVerifyText}>Verify OTP</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F8FAFC' },
+  content: { padding: 16, paddingBottom: 40 },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 16,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  lockedCard: {
+    opacity: 0.65,
+    backgroundColor: '#FAFAFA',
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  lockedText: {
+    color: '#94A3B8',
+  },
+  verifiedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    gap: 4,
+  },
+  verifiedText: {
+    color: '#15803D',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  lockedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    gap: 4,
+  },
+  lockedBadgeText: {
+    color: '#64748B',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  label: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
+    marginBottom: 6,
+    marginTop: 10,
+  },
+  phoneInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  inputPrefix: {
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRightWidth: 0,
+    borderTopLeftRadius: 8,
+    borderBottomLeftRadius: 8,
+    paddingHorizontal: 12,
+    height: 48,
+    justifyContent: 'center',
+  },
+  prefixText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  phoneInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    height: 48,
+    paddingHorizontal: 12,
+    fontSize: 15,
+    color: '#0F172A',
+    backgroundColor: '#FFFFFF',
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    height: 48,
+    paddingHorizontal: 12,
+    fontSize: 15,
+    color: '#0F172A',
+    backgroundColor: '#FFFFFF',
+  },
+  multilineInput: {
+    height: 80,
+    textAlignVertical: 'top',
+    paddingTop: 10,
+  },
+  disabledInput: {
+    backgroundColor: '#F1F5F9',
+    color: '#94A3B8',
+    borderColor: '#E2E8F0',
+  },
+  otpBtn: {
+    backgroundColor: '#2563EB',
+    height: 48,
+    paddingHorizontal: 16,
+    borderTopRightRadius: 8,
+    borderBottomRightRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  otpBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  changeBtn: {
+    backgroundColor: '#F1F5F9',
+    height: 48,
+    paddingHorizontal: 14,
+    borderTopRightRadius: 8,
+    borderBottomRightRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderLeftWidth: 0,
+  },
+  changeBtnText: {
+    color: '#DC2626',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  disabledBtn: {
+    backgroundColor: '#94A3B8',
+    opacity: 0.7,
+  },
+  infoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EFF6FF',
+    padding: 10,
+    borderRadius: 8,
+    marginTop: 12,
+    gap: 8,
+  },
+  infoText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#1E40AF',
+    lineHeight: 16,
+  },
+  typeRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  typeOption: {
+    flex: 1,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  activeTypeOption: {
+    borderColor: '#2563EB',
+    backgroundColor: '#EFF6FF',
+  },
+  typeOptionText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  activeTypeOptionText: {
+    color: '#2563EB',
+    fontWeight: '700',
+  },
+  submitBtn: {
+    backgroundColor: '#16A34A',
+    borderRadius: 10,
+    height: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+  },
+  disabledSubmitBtn: {
+    backgroundColor: '#94A3B8',
+    opacity: 0.6,
+  },
+  submitBtnText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  // Modal styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  modalCard: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 24,
+    alignItems: 'center',
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginBottom: 6,
+  },
+  modalSubtitle: {
+    fontSize: 14,
+    color: '#64748B',
+    marginBottom: 20,
+  },
+  otpInput: {
+    borderWidth: 2,
+    borderColor: '#2563EB',
+    borderRadius: 10,
+    width: 160,
+    height: 56,
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#0F172A',
+    letterSpacing: 10,
+    marginBottom: 24,
+  },
+  modalBtnRow: {
+    flexDirection: 'row',
+    gap: 12,
+    width: '100%',
+  },
+  modalCancelBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F1F5F9',
+  },
+  modalCancelText: {
+    color: '#475569',
+    fontWeight: '600',
+  },
+  modalVerifyBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#2563EB',
+  },
+  modalVerifyText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+});
+```
+
 
 
 
