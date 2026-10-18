@@ -8,7 +8,7 @@ const KYC = require("../../models/kycModel");
 const adminNotification = require("../../models/adminNotificationModel");
 const { createNotificationForAdmin } = require("../../utils/socketHandler");
 const generateOrderId = require("../../utils/generateOrderId");
-const { formatCurrency, formatOrderId, formatDateTime } = require("./salesDashboard.controller");
+const { formatCurrency, formatOrderId, formatDateTime, getDateRange } = require("./salesDashboard.controller");
 
 /**
  * Generate a clean Sales Order ID (e.g. ODN000000123)
@@ -604,6 +604,21 @@ const getSalesExecutiveOrders = async (req, res) => {
         { "deliveryDetails.phone": { $regex: search, $options: "i" } },
         { "deliveryDetails.address": { $regex: search, $options: "i" } },
       ];
+    }
+
+    // Filter by Date Range: timeframe ('today', 'this_week', 'this_month', 'this_year', 'all') or custom startDate & endDate
+    const timeframe = req.query.timeframe;
+    const startDate = req.query.startDate;
+    const endDate = req.query.endDate;
+
+    if (timeframe || (startDate && endDate)) {
+      const dateRange = getDateRange(timeframe, startDate, endDate);
+      if (dateRange) {
+        query.createdAt = {
+          $gte: dateRange.startDate,
+          $lte: dateRange.endDate,
+        };
+      }
     }
 
     const [totalRecords, orders] = await Promise.all([

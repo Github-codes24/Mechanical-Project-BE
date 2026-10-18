@@ -5,7 +5,7 @@ const Payment = require("../../models/paymentModel");
 const adminNotification = require("../../models/adminNotificationModel");
 const generateTransactionId = require("../../utils/generateTransactionId");
 const { createNotificationForAdmin } = require("../../utils/socketHandler");
-const { formatCurrency, formatOrderId, formatDateTime } = require("./salesDashboard.controller");
+const { formatCurrency, formatOrderId, formatDateTime, getDateRange } = require("./salesDashboard.controller");
 
 /**
  * 1. GET CUSTOMER PAYMENT SUMMARY FOR CREATE PAYMENT SCREEN
@@ -379,6 +379,21 @@ const getSalesExecutivePayments = async (req, res) => {
         { chequeReferenceNumber: { $regex: search, $options: "i" } },
         { transactionReferenceNumber: { $regex: search, $options: "i" } },
       ];
+    }
+
+    // Filter by Date Range: timeframe ('today', 'this_week', 'this_month', 'this_year', 'all') or custom startDate & endDate
+    const timeframe = req.query.timeframe;
+    const startDate = req.query.startDate;
+    const endDate = req.query.endDate;
+
+    if (timeframe || (startDate && endDate)) {
+      const dateRange = getDateRange(timeframe, startDate, endDate);
+      if (dateRange) {
+        query.createdAt = {
+          $gte: dateRange.startDate,
+          $lte: dateRange.endDate,
+        };
+      }
     }
 
     // Counts for tabs summary

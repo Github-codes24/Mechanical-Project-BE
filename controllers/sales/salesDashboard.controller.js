@@ -604,6 +604,21 @@ const getAllCustomers = async (req, res) => {
       ];
     }
 
+    // 3. Date Range Filter: timeframe ('today', 'this_week', 'this_month', 'this_year', 'all') or custom startDate & endDate
+    const timeframe = req.query.timeframe;
+    const startDate = req.query.startDate;
+    const endDate = req.query.endDate;
+
+    if (timeframe || (startDate && endDate)) {
+      const dateRange = getDateRange(timeframe, startDate, endDate);
+      if (dateRange) {
+        query.createdAt = {
+          $gte: dateRange.startDate,
+          $lte: dateRange.endDate,
+        };
+      }
+    }
+
     // Parallel queries: paginated records + category counts for UI tabs
     const [
       totalRecords,

@@ -874,4 +874,210 @@ const renderEmptyState = () => {
 };
 ```
 
+---
+
+## 9. Date Filters Integration Guide (Across Dashboard, Customers, Orders & Payments)
+
+Date filters are supported across all primary sales executive screens, allowing executives to analyze their activity over specific time horizons or custom date windows.
+
+---
+
+### 9.1. Supported Date Filter Query Parameters
+
+| Query Parameter | Allowed Values | Description | Example |
+| :--- | :--- | :--- | :--- |
+| **`timeframe`** | `today` | Start of today (00:00:00) to end of today (23:59:59) | `?timeframe=today` |
+| | `this_week` / `week` | Monday 00:00:00 to Sunday 23:59:59 of current week | `?timeframe=this_week` |
+| | `this_month` / `month` | 1st day of current month to last day of current month | `?timeframe=this_month` |
+| | `this_year` / `year` | Jan 1st to Dec 31st of current year | `?timeframe=this_year` |
+| | `all` / `all_time` | All-time data (no date boundaries applied) | `?timeframe=all` |
+| | `custom` | Custom user-selected start & end date | `?timeframe=custom&startDate=2026-10-01&endDate=2026-10-18` |
+| **`startDate`** | `YYYY-MM-DD` | Start date boundary (midnight 00:00:00) | `?startDate=2026-10-01` |
+| **`endDate`** | `YYYY-MM-DD` | End date boundary (end of day 23:59:59) | `?endDate=2026-10-18` |
+
+---
+
+### 9.2. Where Date Filters Are Active
+
+1. **Dashboard Screen**:
+   - `GET /api/sales/dashboard?timeframe=this_month`
+   - Filters the **Snapshot Totals** (`customerOnboarded`, `totalOrder`, `approvedOrder`, `rejectedOrder`, `pendingOrder`).
+2. **Customers Directory Screen**:
+   - `GET /api/sales/dashboard/customers?filter=all&timeframe=this_month`
+   - `GET /api/sales/dashboard/customers?filter=added_by_you&startDate=2026-10-01&endDate=2026-10-18`
+   - Filters customers onboarded within the selected date window.
+3. **Orders Screen**:
+   - `GET /api/sales/orders?status=all&timeframe=this_month`
+   - `GET /api/sales/orders?status=pending&startDate=2026-10-01&endDate=2026-10-18`
+   - Filters orders placed by this sales executive in that timeframe.
+4. **Payments Screen**:
+   - `GET /api/sales/payments?status=all&timeframe=this_month`
+   - `GET /api/sales/payments?status=approved&startDate=2026-10-01&endDate=2026-10-18`
+   - Filters payments collected by this sales executive in that timeframe.
+
+---
+
+### 9.3. React Native Expo Component: `DateFilterChips.jsx`
+
+A reusable horizontal chip selector for React Native Expo:
+
+```jsx
+// components/DateFilterChips.jsx
+import React from 'react';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+
+const TIMEFRAME_OPTIONS = [
+  { id: 'today', label: 'Today' },
+  { id: 'this_week', label: 'This Week' },
+  { id: 'this_month', label: 'This Month' },
+  { id: 'this_year', label: 'This Year' },
+  { id: 'all', label: 'All Time' },
+  { id: 'custom', label: 'Custom Range', icon: 'calendar-outline' },
+];
+
+export default function DateFilterChips({
+  selectedTimeframe = 'this_month',
+  onSelectTimeframe,
+  onOpenCustomDatePicker,
+  customRangeLabel, // e.g. "01 Oct - 18 Oct"
+}) {
+  return (
+    <View style={styles.container}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {TIMEFRAME_OPTIONS.map((option) => {
+          const isSelected = selectedTimeframe === option.id;
+          const displayLabel =
+            option.id === 'custom' && customRangeLabel ? customRangeLabel : option.label;
+
+          return (
+            <TouchableOpacity
+              key={option.id}
+              activeOpacity={0.8}
+              onPress={() => {
+                if (option.id === 'custom') {
+                  onOpenCustomDatePicker?.();
+                } else {
+                  onSelectTimeframe(option.id);
+                }
+              }}
+              style={[styles.chip, isSelected && styles.activeChip]}
+            >
+              {option.icon ? (
+                <Ionicons
+                  name={option.icon}
+                  size={15}
+                  color={isSelected ? '#FFFFFF' : '#475569'}
+                  style={{ marginRight: 5 }}
+                />
+              ) : null}
+              <Text style={[styles.chipText, isSelected && styles.activeChipText]}>
+                {displayLabel}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    paddingVertical: 8,
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    gap: 8,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: '#F1F5F9', // Slate 100
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  activeChip: {
+    backgroundColor: '#2563EB', // Blue 600
+    borderColor: '#2563EB',
+  },
+  chipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  activeChipText: {
+    color: '#FFFFFF',
+  },
+});
+```
+
+---
+
+### 9.4. How to Integrate Date Filters in React Native Screens
+
+Example of combining Search, Tab Filter, and Date Range Filter in a screen (e.g. `CustomersScreen.jsx`, `OrdersScreen.jsx`, or `PaymentsScreen.jsx`):
+
+```jsx
+import React, { useState, useCallback } from 'react';
+import { View, FlatList } from 'react-native';
+import DateFilterChips from '../components/DateFilterChips';
+
+export default function DirectoryScreen() {
+  const [search, setSearch] = useState('');
+  const [activeTab, setActiveTab] = useState('all'); // all, pending, approved, rejected, added_by_you
+  const [timeframe, setTimeframe] = useState('this_month');
+  const [customDates, setCustomDates] = useState({ startDate: null, endDate: null });
+  const [isLoading, setIsLoading] = useState(false);
+  const [items, setItems] = useState([]);
+
+  const fetchData = useCallback(async () => {
+    try {
+      setIsLoading(true);
+      const params = new URLSearchParams({
+        filter: activeTab,
+        search: search.trim(),
+        timeframe: timeframe,
+      });
+
+      if (timeframe === 'custom' && customDates.startDate && customDates.endDate) {
+        params.append('startDate', customDates.startDate);
+        params.append('endDate', customDates.endDate);
+      }
+
+      const res = await api.get(`/api/sales/dashboard/customers?${params.toString()}`);
+      if (res.data.success) {
+        setItems(res.data.data.customers);
+      }
+    } catch (err) {
+      console.error('Fetch error:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [activeTab, search, timeframe, customDates]);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
+      {/* 1. Quick Date Filter Chips */}
+      <DateFilterChips
+        selectedTimeframe={timeframe}
+        onSelectTimeframe={(newTf) => setTimeframe(newTf)}
+        onOpenCustomDatePicker={() => openDatePickerModal()}
+      />
+
+      {/* 2. Customer List with Skeleton & Empty States */}
+      {/* ... */}
+    </View>
+  );
+}
+```
+
+
 
