@@ -363,295 +363,515 @@ In Flutter/React Native applications using state management (Provider, Riverpod,
    Bottom Navigation bars in Flutter (`IndexedStack` or `PageView`) and React Native (`BottomTabNavigator`) keep tabs mounted. When navigating back from a child route to the root or switching bottom tabs, `initState` or `useEffect` does NOT re-run unless triggered by focus listeners or route pop callbacks.
    Because the state was contaminated with that single customer, the customer list continues showing only that single customer.
 
-### How to Fix in Mobile App:
+### How to Fix in React Native Expo App:
 
 #### Fix 1: Separate List State from Selected/Detail State
-Ensure the state model has separate fields:
-```dart
-// ✅ CORRECT State Architecture
-class CustomerState {
-  final List<Customer> customerList; // List of all customers
-  final Customer? selectedCustomer;   // Only for view/edit screen
-  final Map<String, int> tabCounts;   // {all: 10, pending: 2, etc.}
-  final String activeFilter;          // 'all', 'pending', etc.
-  
-  CustomerState({
-    this.customerList = const [],
-    this.selectedCustomer,
-    this.tabCounts = const {},
-    this.activeFilter = 'all',
-  });
-}
-```
+Ensure your state management (Zustand, Redux Toolkit, or Context API) keeps the customer directory array completely separate from single customer details:
 
-#### Fix 2: Refresh List on Tab Focus or Route Pop
-In Flutter, if you navigate to Edit screen, refresh the customer list when popped:
-```dart
-// When clicking Edit or View:
-final result = await Navigator.pushNamed(
-  context, 
-  '/customer-edit', 
-  arguments: customerId
-);
-
-// If user updated or came back, refresh list
-if (context.mounted) {
-  context.read<CustomerBloc>().add(FetchAllCustomersEvent(filter: currentFilter));
-}
-```
-Or in React Native:
 ```javascript
+// ✅ CORRECT State Architecture (Zustand / Redux)
+const useCustomerStore = create((set, get) => ({
+  // 1. Directory state (All customers)
+  customers: [],
+  tabCounts: { all: 0, pending: 0, approved: 0, rejected: 0, addedByYou: 0 },
+  activeFilter: 'all',
+  isListLoading: false,
+
+  // 2. Single customer details (View / Edit screen)
+  selectedCustomer: null,
+  isDetailLoading: false,
+
+  // Actions
+  fetchCustomers: async (filter = 'all', search = '') => {
+    set({ isListLoading: true });
+    try {
+      const res = await api.get(`/api/sales/dashboard/customers?filter=${filter}&search=${search}`);
+      if (res.data.success) {
+        set({
+          customers: res.data.data.customers,
+          tabCounts: res.data.data.counts,
+          activeFilter: filter,
+        });
+      }
+    } finally {
+      set({ isListLoading: false });
+    }
+  },
+
+  fetchCustomerDetails: async (customerId) => {
+    set({ isDetailLoading: true });
+    try {
+      const res = await api.get(`/api/sales/customers/details/${customerId}`);
+      if (res.data.success) {
+        // Only set selectedCustomer, NEVER overwrite `customers` array!
+        set({ selectedCustomer: res.data.data });
+      }
+    } finally {
+      set({ isDetailLoading: false });
+    }
+  },
+}));
+```
+
+#### Fix 2: Refresh List on Tab Focus (`useFocusEffect`)
+In React Navigation bottom tabs (`@react-navigation/bottom-tabs`), screens do not unmount by default. Use `useFocusEffect` so that when a sales executive returns to the Customers tab, the list automatically re-syncs:
+
+```javascript
+import React, { useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 
-useFocusEffect(
-  React.useCallback(() => {
-    // Re-fetch all customers whenever Customer tab comes into focus
-    dispatch(fetchCustomers({ filter: activeTabFilter }));
-  }, [activeTabFilter])
-);
+export default function CustomersScreen({ navigation }) {
+  const { customers, tabCounts, activeFilter, fetchCustomers, isListLoading } = useCustomerStore();
+
+  useFocusEffect(
+    useCallback(() => {
+      // Re-fetch all customers whenever this tab or screen regains focus
+      fetchCustomers(activeFilter);
+    }, [activeFilter])
+  );
+
+  return (
+    // Screen JSX...
+  );
+}
 ```
 
-#### Fix 3: Respect `canEdit` in the UI
-In both Outstanding Customer card and Customer Detail screen:
-```dart
-// Only show the Edit button if canEdit is true
-if (customer.canEdit == true) {
-  IconButton(
-    icon: Icon(Icons.edit, color: Colors.blue),
-    onPressed: () => navigateToEdit(customer),
-  )
-} else {
-  // Hide edit button or show disabled info tooltip:
-  // "Editing is only permitted if customer was onboarded by you and rejected by admin."
-}
+#### Fix 3: Respect `canEdit` in React Native UI
+In both Outstanding Customer card and Customer Detail screen, conditionally render the Edit button:
+
+```javascript
+import { TouchableOpacity, Text, View, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+
+export const CustomerCard = ({ customer, onEdit, onView }) => {
+  return (
+    <View style={styles.card}>
+      <TouchableOpacity onPress={() => onView(customer._id)} style={styles.cardContent}>
+        <Text style={styles.name}>{customer.fullName}</Text>
+        <Text style={styles.phone}>{customer.phone}</Text>
+      </TouchableOpacity>
+
+      {/* Only show Edit button if canEdit is true */}
+      {customer.canEdit ? (
+        <TouchableOpacity
+          style={styles.editBtn}
+          onPress={() => onEdit(customer._id)}
+        >
+          <Ionicons name="create-outline" size={18} color="#2563EB" />
+          <Text style={styles.editText}>Edit KYC</Text>
+        </TouchableOpacity>
+      ) : (
+        <View style={styles.statusBadge}>
+          <Text style={styles.statusText}>{customer.kycStatus.toUpperCase()}</Text>
+        </View>
+      )}
+    </View>
+  );
+};
 ```
 
 ---
 
-## 7. UI Checklist for Frontend Dev
+## 7. UI Checklist for React Native Expo Developer
 
 - [ ] **Tab Bar on Customers Screen**:
   - Tabs: `All (${counts.all})`, `Pending (${counts.pending})`, `Approved (${counts.approved})`, `Rejected (${counts.rejected})`, `Added by You (${counts.addedByYou})`.
   - Pass `?filter=all` / `?filter=pending` / etc. to `/api/sales/dashboard/customers`.
 - [ ] **Customer Card / View Screen**:
   - Show status badge: `KYC Status: Pending / Approved / Rejected`.
-  - If `isAddedByYou == true`, show a small badge: *"Added by You"*.
-  - Show Edit button **only if `canEdit === true`**.
+  - If `isAddedByYou === true`, show a badge: `"Added by You"`.
+  - Show Edit button **only if `customer.canEdit === true`**.
   - In Edit Screen, make **User ID disabled / read-only**.
 - [ ] **Order & Payment Creation Dropdowns**:
   - Use `/api/sales/orders/form/customers` for Create Order.
   - Use `/api/sales/payments/form/customers` for Create Payment.
   - Both return only approved, active customers.
-- [ ] **Skeleton & Fallback Handling**:
+- [ ] **Skeleton & Fallback Handling in Expo**:
   - Implement shimmer skeleton while loading data.
   - Implement empty state views per tab with descriptive messages and action buttons.
   - Implement initials avatar and currency fallbacks for null/missing values.
 
 ---
 
-## 8. Skeleton Loaders, Fallback Data & Empty States Guide (Frontend UI)
+## 8. React Native Expo: Skeleton Loaders, Fallback Data & Empty States
 
-To maintain a premium, state-of-the-art user experience, the mobile application must never show generic full-screen spinners, blank white screens, or broken `null` / `undefined` text.
+To maintain a premium, state-of-the-art user experience, the React Native Expo app must never display generic spinners, blank white screens, or broken `null` / `undefined` / `NaN` values.
 
 ---
 
-### 8.1. Fallback Data Rules (Preventing `null` / `undefined` in UI)
+### 8.1. Fallback Data Helpers (`utils/displayHelper.js`)
 
-Always format missing or nullable fields with sensible fallbacks:
+Create a shared utility file in your Expo project:
 
-| Data Field | If `null` / `undefined` / Empty | Preferred Fallback in UI |
-| :--- | :--- | :--- |
-| **`fullName`** | `null` | `"Customer"` or `"Unnamed Customer"` |
-| **`phone`** | `null` / `""` | `"-"` or `"Phone not provided"` |
-| **`email`** | `null` / `""` | `"-"` or `"Email not provided"` |
-| **`address`** | `null` / `""` | `"No address provided"` |
-| **`customerType`** | `null` / `""` | `"Retailer"` (Default) |
-| **`outstandingAmount`** | `null` / `NaN` / `0` | `"₹ 0"` *(never display NaN or null)* |
-| **`image` (Avatar)** | `null` | **Initials Avatar** (e.g. "Ramesh Sharma" $\rightarrow$ Circle avatar with `"RS"` and soft colored background) |
-| **KYC Document Images** | `null` | Grey container with `"Document not uploaded"` icon |
-| **KYC Rejection Reason** | `null` / `""` | `"KYC rejected by admin. Please review submitted documents."` |
+```javascript
+// utils/displayHelper.js
 
-#### Helper Snippet (Dart / JavaScript):
-```dart
-// Flutter Utility Helper
-class DisplayHelper {
-  static String formatCurrency(num? amount) {
-    if (amount == null || amount.isNaN) return "₹ 0";
-    return "₹ ${amount.toStringAsFixed(0).replaceAllMapped(
-      RegExp(r'(\d+?)(?=(\d\d)+(\d)(?!\d))'),
-      (Match m) => '${m[1]},',
-    )}";
+export const formatCurrency = (amount) => {
+  if (amount === null || amount === undefined || isNaN(amount)) {
+    return '₹ 0';
   }
+  const num = Math.round(Number(amount));
+  return `₹ ${num.toLocaleString('en-IN')}`;
+};
 
-  static String getInitials(String? name) {
-    if (name == null || name.trim().isEmpty) return "C";
-    final parts = name.trim().split(RegExp(r'\s+'));
-    if (parts.length >= 2) {
-      return "${parts[0][0]}${parts[1][0]}".toUpperCase();
-    }
-    return parts[0][0].toUpperCase();
+export const getInitials = (fullName) => {
+  if (!fullName || typeof fullName !== 'string' || !fullName.trim()) {
+    return 'C';
   }
-}
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+  return parts[0].substring(0, 2).toUpperCase();
+};
+
+export const getAvatarBgColor = (name = '') => {
+  const colors = [
+    '#3B82F6', '#10B981', '#F59E0B', '#8B5CF6',
+    '#EC4899', '#06B6D4', '#6366F1', '#14B8A6'
+  ];
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = Math.abs(hash) % colors.length;
+  return colors[index];
+};
 ```
 
 ---
 
-### 8.2. Skeleton Loaders (Shimmer Effect during API Calls)
+### 8.2. Initials Avatar Component (`components/InitialsAvatar.jsx`)
 
-Skeleton screens provide visual feedback that content is loading while preserving the screen layout.
+Handles customer profile photos with graceful fallback to initials:
 
-#### Where Skeleton Loaders Are Required:
-1. **Dashboard Snapshot Cards**:
-   - 5 shimmer cards (width: 140px, height: 90px) showing shimmer rectangles for title and counter.
-2. **Outstanding Customers List**:
-   - 5 shimmer list tiles with circle avatar (48x48), two lines of text (width: 60%, width: 40%), and a trailing amount badge placeholder.
-3. **Customer Directory Screen**:
-   - Tab bar displays immediately with cached counts or placeholder badges.
-   - List area shows 6 skeleton customer cards with status badge placeholder.
-4. **Order / Payment Customer Dropdown**:
-   - While searching or fetching customers, display 3-4 mini shimmer rows inside the bottom sheet or dropdown menu.
+```jsx
+// components/InitialsAvatar.jsx
+import React from 'react';
+import { View, Text, Image, StyleSheet } from 'react-native';
+import { getInitials, getAvatarBgColor } from '../utils/displayHelper';
 
-#### Flutter Implementation Example:
-```dart
-import 'package:flutter/material.dart';
-import 'package:shimmer/shimmer.dart';
-
-class CustomerListSkeleton extends StatelessWidget {
-  const CustomerListSkeleton({Key? key}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return Shimmer.fromColors(
-      baseColor: Colors.grey.shade300,
-      highlightColor: Colors.grey.shade100,
-      child: ListView.separated(
-        padding: const EdgeInsets.all(16),
-        itemCount: 6,
-        separatorBuilder: (_, __) => const SizedBox(height: 12),
-        itemBuilder: (_, __) => Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(height: 14, width: 150, color: Colors.white),
-                    const SizedBox(height: 8),
-                    Container(height: 12, width: 100, color: Colors.white),
-                  ],
-                ),
-              ),
-              Container(
-                width: 70,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+export default function InitialsAvatar({ name, imageUrl, size = 48 }) {
+  if (imageUrl) {
+    return (
+      <Image
+        source={{ uri: imageUrl }}
+        style={[styles.image, { width: size, height: size, borderRadius: size / 2 }]}
+        resizeMode="cover"
+      />
     );
   }
+
+  const bgColor = getAvatarBgColor(name || '');
+  const fontSize = Math.round(size * 0.38);
+
+  return (
+    <View
+      style={[
+        styles.initialsContainer,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: bgColor,
+        },
+      ]}
+    >
+      <Text style={[styles.initialsText, { fontSize }]}>
+        {getInitials(name)}
+      </Text>
+    </View>
+  );
 }
+
+const styles = StyleSheet.create({
+  image: {
+    backgroundColor: '#E2E8F0',
+  },
+  initialsContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  initialsText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+});
 ```
 
 ---
 
-### 8.3. Empty State Fallbacks (When Data is Empty or Zero)
+### 8.3. React Native Expo Shimmer Skeleton Components
 
-When an API returns an empty array `[]` (e.g. `data.customers: []`), display a contextual, beautiful empty state with an icon and an actionable button:
+This pure React Native component uses the built-in `Animated` API and works seamlessly on **Expo Go, iOS, Android, and Web** without requiring any native compilation or external pods:
 
-| Screen / Tab | Condition | Empty State Title | Subtitle | Action Button |
-| :--- | :--- | :--- | :--- | :--- |
-| **Customers -> All** | `totalRecords == 0` | *"No Customers Found"* | *"You have not added any customers yet."* | `[+ Onboard Customer]` |
-| **Customers -> Pending** | `pending == 0` | *"No Pending Verifications"* | *"All customer KYCs have been reviewed."* | None |
-| **Customers -> Approved** | `approved == 0` | *"No Approved Customers"* | *"Customers will appear here once their KYC is approved."* | None |
-| **Customers -> Rejected** | `rejected == 0` | *"No Rejected Customers"* | *"Great! There are no rejected KYC applications."* | None |
-| **Customers -> Added by You** | `addedByYou == 0` | *"No Customers Onboarded by You"* | *"Start onboarding retailers and wholesalers now."* | `[+ Add New Customer]` |
-| **Outstanding Customers** | `customers.length == 0` | *"All Clear! No Dues"* | *"None of your customers have outstanding balance right now."* | `[Refresh]` |
-| **Search Filter** | `customers.length == 0` (with query) | *"No Results Found"* | *"No customer matches your search query."* | `[Clear Search]` |
-| **Network / Server Error** | HTTP 500 or Offline | *"Connection Issue"* | *"Unable to connect to the server. Please check your internet."* | `[Try Again]` |
+```jsx
+// components/CustomerListSkeleton.jsx
+import React, { useEffect, useRef } from 'react';
+import { View, StyleSheet, Animated } from 'react-native';
 
-#### Flutter Empty State Component Example:
-```dart
-class EmptyStateView extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String message;
-  final String? buttonText;
-  final VoidCallback? onButtonPressed;
+export function ShimmerBox({ width, height, borderRadius = 6, style }) {
+  const opacity = useRef(new Animated.Value(0.3)).current;
 
-  const EmptyStateView({
-    Key? key,
-    required this.icon,
-    required this.title,
-    required this.message,
-    this.buttonText,
-    this.onButtonPressed,
-  }) : super(key: key);
+  useEffect(() => {
+    const pulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, {
+          toValue: 0.8,
+          duration: 750,
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacity, {
+          toValue: 0.3,
+          duration: 750,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    pulse.start();
+    return () => pulse.stop();
+  }, [opacity]);
 
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, size: 54, color: Colors.blue.shade600),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              title,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
-              textAlign: TextAlign.center,
-            ),
-            if (buttonText != null && onButtonPressed != null) ...[
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                onPressed: onButtonPressed,
-                icon: const Icon(Icons.add),
-                label: Text(buttonText!),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+  return (
+    <Animated.View
+      style={[
+        styles.skeletonBox,
+        { width, height, borderRadius, opacity },
+        style,
+      ]}
+    />
+  );
+}
+
+export default function CustomerListSkeleton({ count = 6 }) {
+  return (
+    <View style={styles.listContainer}>
+      {Array.from({ length: count }).map((_, idx) => (
+        <View key={idx} style={styles.card}>
+          {/* Avatar Circle */}
+          <ShimmerBox width={48} height={48} borderRadius={24} />
+
+          {/* Details lines */}
+          <View style={styles.details}>
+            <ShimmerBox width="65%" height={16} borderRadius={4} />
+            <ShimmerBox width="45%" height={12} borderRadius={4} style={{ marginTop: 8 }} />
+            <ShimmerBox width="30%" height={10} borderRadius={4} style={{ marginTop: 6 }} />
+          </View>
+
+          {/* Trailing badge */}
+          <ShimmerBox width={72} height={26} borderRadius={13} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+// Skeleton for Dashboard Snapshot Cards
+export function DashboardCardsSkeleton() {
+  return (
+    <View style={styles.cardsRow}>
+      {Array.from({ length: 4 }).map((_, idx) => (
+        <View key={idx} style={styles.snapshotCard}>
+          <ShimmerBox width={32} height={32} borderRadius={16} />
+          <ShimmerBox width="50%" height={20} borderRadius={4} style={{ marginTop: 10 }} />
+          <ShimmerBox width="80%" height={12} borderRadius={4} style={{ marginTop: 6 }} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  skeletonBox: {
+    backgroundColor: '#CBD5E1', // Slate 300
+  },
+  listContainer: {
+    padding: 16,
+  },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    padding: 14,
+    borderRadius: 12,
+    marginBottom: 12,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  details: {
+    flex: 1,
+    marginLeft: 14,
+  },
+  cardsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    padding: 12,
+    justifyContent: 'space-between',
+  },
+  snapshotCard: {
+    width: '48%',
+    backgroundColor: '#FFFFFF',
+    padding: 14,
+    borderRadius: 12,
+    marginBottom: 12,
+  },
+});
+```
+
+---
+
+### 8.4. Empty State Component (`components/EmptyStateView.jsx`)
+
+When an API returns an empty list `[]` (e.g. `data.customers: []`), display this component instead of a blank white screen:
+
+```jsx
+// components/EmptyStateView.jsx
+import React from 'react';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+
+export default function EmptyStateView({
+  icon = 'folder-open-outline',
+  title = 'No Data Found',
+  message = 'There are no records to display right now.',
+  buttonText,
+  onPressButton,
+}) {
+  return (
+    <View style={styles.container}>
+      <View style={styles.iconCircle}>
+        <Ionicons name={icon} size={48} color="#2563EB" />
+      </View>
+      <Text style={styles.title}>{title}</Text>
+      <Text style={styles.message}>{message}</Text>
+
+      {buttonText && onPressButton ? (
+        <TouchableOpacity style={styles.button} onPress={onPressButton} activeOpacity={0.8}>
+          <Ionicons name="add-circle-outline" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
+          <Text style={styles.buttonText}>{buttonText}</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+    paddingVertical: 48,
+  },
+  iconCircle: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: '#EFF6FF', // Blue 50
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 18,
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#1E293B',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  message: {
+    fontSize: 14,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 20,
+  },
+  button: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#2563EB',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  buttonText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+});
+```
+
+#### Contextual Tab Usage in Customers Screen:
+
+```jsx
+// Render within Customers Screen FlatList ListEmptyComponent:
+const renderEmptyState = () => {
+  if (isListLoading) return null; // Let skeleton handle loading
+
+  if (searchQuery) {
+    return (
+      <EmptyStateView
+        icon="search-outline"
+        title="No Results Found"
+        message={`No customers match "${searchQuery}". Please check the spelling or mobile number.`}
+        buttonText="Clear Search"
+        onPressButton={() => setSearchQuery('')}
+      />
     );
   }
-}
+
+  switch (activeFilter) {
+    case 'pending':
+      return (
+        <EmptyStateView
+          icon="time-outline"
+          title="No Pending KYCs"
+          message="All customer KYC documents have been reviewed."
+        />
+      );
+    case 'approved':
+      return (
+        <EmptyStateView
+          icon="checkmark-done-circle-outline"
+          title="No Approved Customers"
+          message="Customers will appear here once their KYC documents are verified by admin."
+        />
+      );
+    case 'rejected':
+      return (
+        <EmptyStateView
+          icon="shield-checkmark-outline"
+          title="No Rejected KYCs"
+          message="Great! There are no rejected customer KYC applications right now."
+        />
+      );
+    case 'added_by_you':
+      return (
+        <EmptyStateView
+          icon="person-add-outline"
+          title="No Customers Onboarded Yet"
+          message="You haven't onboarded any customers yet. Click below to add your first customer."
+          buttonText="Add Customer"
+          onPressButton={() => navigation.navigate('AddCustomer')}
+        />
+      );
+    default:
+      return (
+        <EmptyStateView
+          icon="people-outline"
+          title="No Customers Found"
+          message="Start onboarding retailers and wholesalers in your area."
+          buttonText="Add Customer"
+          onPressButton={() => navigation.navigate('AddCustomer')}
+        />
+      );
+  }
+};
 ```
+
 
