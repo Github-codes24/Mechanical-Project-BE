@@ -450,7 +450,8 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
       "customerOnboarded": 75,
       "totalOrder": 1,
       "approvedOrder": 0,
-      "rejectedOrder": 0
+      "rejectedOrder": 0,
+      "pendingOrder": 1
     },
     "customersOutstanding": {
       "totalCount": 80,

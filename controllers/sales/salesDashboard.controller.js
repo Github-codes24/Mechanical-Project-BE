@@ -108,21 +108,27 @@ const getDashboardData = async (req, res) => {
 
     const greetingInfo = getGreetingText(executive ? executive.executiveName : "Sales Executive");
 
-    // Base query conditions for Snapshot by timeframe
-    const userDateQuery = { isBlock: false };
-    const executiveOrderQuery = { salesExecutiveId: executive._id };
+    // Base query conditions for Snapshot by timeframe (scoped strictly to this logged-in Sales Executive)
+    const userDateQuery = {
+      isBlock: false,
+      salesExecutiveId: executive._id,
+    };
+    const executiveOrderQuery = {
+      salesExecutiveId: executive._id,
+    };
 
     if (dateRange) {
       userDateQuery.createdAt = { $gte: dateRange.startDate, $lte: dateRange.endDate };
       executiveOrderQuery.createdAt = { $gte: dateRange.startDate, $lte: dateRange.endDate };
     }
 
-    // 1. Parallel Snapshot Queries (Orders created by this logged-in Sales Executive)
+    // 1. Parallel Snapshot Queries (Orders & onboarded customers created by this logged-in Sales Executive)
     const [
       customerOnboardedCount,
       totalOrderCount,
       approvedOrderCount,
       rejectedOrderCount,
+      pendingOrderCount,
     ] = await Promise.all([
       User.countDocuments(userDateQuery),
       SalesOrder.countDocuments(executiveOrderQuery),
@@ -134,10 +140,21 @@ const getDashboardData = async (req, res) => {
         ...executiveOrderQuery,
         status: { $regex: /^rejected$/i },
       }),
+      SalesOrder.countDocuments({
+        ...executiveOrderQuery,
+        status: { $regex: /^pending$/i },
+      }),
     ]);
 
-    // 2. Customer's Outstanding Preview (Top 5 customers with pending balances)
+    // 2. Customer's Outstanding Preview (Top 5 customers of this sales executive with pending balances)
+    const executiveObjectId = new mongoose.Types.ObjectId(executive._id.toString());
     const outstandingAggregation = await User.aggregate([
+      {
+        $match: {
+          isBlock: false,
+          salesExecutiveId: executiveObjectId,
+        },
+      },
       {
         $addFields: {
           outstandingAmount: {
@@ -150,7 +167,6 @@ const getDashboardData = async (req, res) => {
       },
       {
         $match: {
-          isBlock: false,
           outstandingAmount: { $gt: 0 },
         },
       },
@@ -198,10 +214,10 @@ const getDashboardData = async (req, res) => {
       formattedAmount: formatCurrency(u.outstandingAmount),
     }));
 
-    // 3. Customers Preview (5 most recent customers)
+    // 3. Customers Preview (5 most recent customers onboarded by this sales executive)
     const [totalCustomersCount, recentUsers] = await Promise.all([
-      User.countDocuments({ isBlock: false }),
-      User.find({ isBlock: false })
+      User.countDocuments({ isBlock: false, salesExecutiveId: executive._id }),
+      User.find({ isBlock: false, salesExecutiveId: executive._id })
         .sort({ createdAt: -1 })
         .limit(5)
         .select("_id userId fullName phone address image customerType totalWithTaxOrdersPendingAmount totalWithoutTaxOrdersPendingAmount createdAt")
@@ -283,6 +299,7 @@ const getDashboardData = async (req, res) => {
           totalOrder: totalOrderCount,
           approvedOrder: approvedOrderCount,
           rejectedOrder: rejectedOrderCount,
+          pendingOrder: pendingOrderCount,
         },
         customersOutstanding: {
           totalCount: totalOutstandingCustomers,
@@ -322,7 +339,24 @@ const getCustomersOutstanding = async (req, res) => {
     const skip = (page - 1) * limit;
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
 
+    const executiveObjectId = new mongoose.Types.ObjectId(req.salesExecutive._id.toString());
     const pipeline = [
+      {
+        $match: {
+          isBlock: false,
+          salesExecutiveId: executiveObjectId,
+          ...(search
+            ? {
+                $or: [
+                  { fullName: { $regex: search, $options: "i" } },
+                  { phone: { $regex: search, $options: "i" } },
+                  { address: { $regex: search, $options: "i" } },
+                  { userId: { $regex: search, $options: "i" } },
+                ],
+              }
+            : {}),
+        },
+      },
       {
         $addFields: {
           outstandingAmount: {
@@ -335,18 +369,7 @@ const getCustomersOutstanding = async (req, res) => {
       },
       {
         $match: {
-          isBlock: false,
           outstandingAmount: { $gt: 0 },
-          ...(search
-            ? {
-                $or: [
-                  { fullName: { $regex: search, $options: "i" } },
-                  { phone: { $regex: search, $options: "i" } },
-                  { address: { $regex: search, $options: "i" } },
-                  { userId: { $regex: search, $options: "i" } },
-                ],
-              }
-            : {}),
         },
       },
       {
@@ -486,7 +509,10 @@ const getAllCustomers = async (req, res) => {
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     const customerType = typeof req.query.customerType === "string" ? req.query.customerType.trim() : "";
 
-    const query = { isBlock: false };
+    const query = {
+      isBlock: false,
+      salesExecutiveId: req.salesExecutive._id,
+    };
 
     if (customerType) {
       query.customerType = { $regex: new RegExp(`^${customerType}$`, "i") };
