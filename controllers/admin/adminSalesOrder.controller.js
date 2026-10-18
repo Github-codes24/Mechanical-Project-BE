@@ -85,7 +85,14 @@ const getAllSalesOrdersAdmin = async (req, res) => {
       ];
     }
 
-    const [totalRecords, orders] = await Promise.all([
+    const [
+      totalRecords,
+      orders,
+      totalAll,
+      totalPending,
+      totalApproved,
+      totalRejected,
+    ] = await Promise.all([
       SalesOrder.countDocuments(query),
       SalesOrder.find(query)
         .sort({ date: -1, createdAt: -1 })
@@ -94,6 +101,10 @@ const getAllSalesOrdersAdmin = async (req, res) => {
         .populate("userId", "fullName phone address userId image totalWithTaxOrdersPendingAmount totalWithoutTaxOrdersPendingAmount")
         .populate("salesExecutiveId", "executiveName phoneNumber email employeeId profileImage")
         .lean(),
+      SalesOrder.countDocuments(),
+      SalesOrder.countDocuments({ status: { $regex: /^pending$/i } }),
+      SalesOrder.countDocuments({ status: { $regex: /^approved$/i } }),
+      SalesOrder.countDocuments({ status: { $regex: /^rejected$/i } }),
     ]);
 
     const totalPages = Math.ceil(totalRecords / limit) || (totalRecords === 0 ? 0 : 1);
@@ -152,6 +163,18 @@ const getAllSalesOrdersAdmin = async (req, res) => {
       totalPages: totalPages,
       currentPage: page,
       limit,
+      counts: {
+        all: totalAll,
+        pending: totalPending,
+        approved: totalApproved,
+        rejected: totalRejected,
+      },
+      statusCounts: {
+        all: totalAll,
+        Pending: totalPending,
+        Approved: totalApproved,
+        Rejected: totalRejected,
+      },
       orders: formattedOrders,
       data: formattedOrders, // Support both shapes for UI flexibility
       pagination: {
