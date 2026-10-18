@@ -112,6 +112,26 @@ const createNotificationForAdmin = async (notification) => {
         });
       }
 
+      if (notification.orderType === "customerRegistration" || notification.orderType === "customerCreate") {
+        ioInstance.to("admins").emit("newCustomerRegistered", {
+          customerId: notification.dummyOrderId || notification.orderId,
+          mongoUserId: notification.orderId,
+          customerName: notification.customerName,
+          salesExecutiveName: notification.salesExecutiveName || "",
+          totalunReadCount: totalUnread,
+        });
+      }
+
+      if (notification.orderType === "customerKycUpdated" || notification.orderType === "customerEdit") {
+        ioInstance.to("admins").emit("customerKycUpdated", {
+          customerId: notification.dummyOrderId || notification.orderId,
+          mongoUserId: notification.orderId,
+          customerName: notification.customerName,
+          salesExecutiveName: notification.salesExecutiveName || "",
+          totalunReadCount: totalUnread,
+        });
+      }
+
       // 2. Direct fallback for any socket in admins map that hasn't joined room 'admins'
       for (const [adminId, socketId] of admins.entries()) {
         const targetSocket = ioInstance.sockets?.sockets?.get?.(socketId);

@@ -10,7 +10,7 @@ const adminNotificationSchema = new mongoose.Schema(
     orderModel: {
       type: String,
       default: "Order",
-      enum: ["Order", "SalesOrder", "Payment"],
+      enum: ["Order", "SalesOrder", "Payment", "User"],
     },
     salesExecutiveId: {
       type: mongoose.Schema.Types.ObjectId,

@@ -234,6 +234,28 @@ describe("SalesCustomer Controller - Unit Tests", () => {
       assert.strictEqual(jsonResponse.success, false);
       assert.ok(jsonResponse.message.includes("gender must be 'male', 'female', or 'other'"));
     });
+
+    it("should return 400 when email format is invalid in createCustomer", async () => {
+      const req = {
+        salesExecutive: { _id: "6ace0f24f5eb1f0888cf1add" },
+        body: {
+          userId: "procare",
+          mpin: "1234",
+          fullName: "Test Customer",
+          phone: "9876543210",
+          customerType: "Retailer",
+          address: "Shop 101, Test Market",
+          email: "invalid-email-format",
+        },
+      };
+      const res = mockRes();
+      await salesCustomerController.createCustomer(req, res);
+      const { statusCode, jsonResponse } = res.getData();
+
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.ok(jsonResponse.message.includes("Invalid email format"));
+    });
   });
 
   describe("getCustomerDetails & updateCustomer validation", () => {

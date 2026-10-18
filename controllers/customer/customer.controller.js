@@ -416,6 +416,18 @@ exports.adminAddUser = async (req, res) => {
         .json({ message: "Phone number already exists", success: false });
     }
 
+    let cleanEmail = null;
+    if (req.body.email) {
+      cleanEmail = req.body.email.toString().trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({ message: "Invalid email format", success: false });
+      }
+      const existingEmail = await User.findOne({ email: cleanEmail });
+      if (existingEmail) {
+        return res.status(400).json({ message: "Email already exists", success: false });
+      }
+    }
+
     const newUser = new User({
       fullName: fullName ? capitalizeFirstLetter(fullName) : null,
       userId,
@@ -424,6 +436,7 @@ exports.adminAddUser = async (req, res) => {
       address,
       image,
       phone,
+      email: cleanEmail,
       createdBy: "admin",
       isKycSubmitted: true,
     });
@@ -712,7 +725,17 @@ exports.adminUpdateUser = async (req, res) => {
       }
 
       if (email !== undefined) {
-        updateFields.email = email ? email.toString().trim() : null;
+        const cleanEmail = email ? email.toString().trim().toLowerCase() : null;
+        if (cleanEmail) {
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+            return res.status(400).json({ message: "Invalid email format", success: false });
+          }
+          const existingEmail = await User.findOne({ email: cleanEmail });
+          if (existingEmail && existingEmail._id.toString() !== userDocId) {
+            return res.status(400).json({ message: "Email already exists", success: false });
+          }
+        }
+        updateFields.email = cleanEmail;
       }
 
       if (gender !== undefined) {

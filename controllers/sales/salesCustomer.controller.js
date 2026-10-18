@@ -4,6 +4,8 @@ const KYC = require("../../models/kycModel");
 const Referral = require("../../models/referralModel");
 const SalesOrder = require("../../models/salesOrderModel");
 const OtpVerification = require("../../models/otpVerificationModel");
+const adminNotification = require("../../models/adminNotificationModel");
+const { createNotificationForAdmin } = require("../../utils/socketHandler");
 const { cloudinary } = require("../../utils/cloudinary");
 const { formatCurrency, formatOrderId, formatDateTime } = require("./salesDashboard.controller");
 
@@ -262,8 +264,22 @@ const createCustomer = async (req, res) => {
       });
     }
 
-    // 7. Check unique userId
-    const existingUserId = await User.findOne({ userId });
+    // 6.1 Email format validation (synchronous)
+    let cleanEmail = null;
+    if (email) {
+      cleanEmail = email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid email format",
+        });
+      }
+    }
+
+    // 7. Check unique userId (case-insensitive)
+    const existingUserId = await User.findOne({
+      userId: { $regex: new RegExp(`^${userId}$`, "i") },
+    });
     if (existingUserId) {
       return res.status(400).json({
         success: false,
@@ -278,6 +294,18 @@ const createCustomer = async (req, res) => {
         success: false,
         message: "Contact number already exists",
       });
+    }
+
+    // 8.1 Check unique email if provided
+    if (cleanEmail) {
+      const existingEmail = await User.findOne({ email: cleanEmail });
+      if (existingEmail) {
+        return res.status(400).json({
+          success: false,
+          message: "Email already exists",
+        });
+      }
+      email = cleanEmail;
     }
 
     // 9. Verify OTP status (required unless skipped in test mock mode)
@@ -366,6 +394,29 @@ const createCustomer = async (req, res) => {
 
     // Clean up OTP verification record
     await OtpVerification.deleteOne({ phone: cleanPhone, purpose: "customer_registration" });
+
+    // Trigger real-time Admin Notification for new customer registration
+    try {
+      const notification = new adminNotification({
+        orderId: newUser._id,
+        orderModel: "User",
+        dummyOrderId: newUser.userId,
+        customerName: newUser.fullName,
+        customerPhone: newUser.phone,
+        orderType: "customerRegistration",
+        salesExecutiveId: executive ? executive._id : null,
+        salesExecutiveName: executive ? executive.executiveName : "Sales Executive",
+        products: [],
+        totalPrice: 0,
+        totalQuantity: 0,
+        isRead: false,
+      });
+      await notification.save();
+      await createNotificationForAdmin(notification);
+      console.log(`[createCustomer] Real-time admin notification sent for new customer ${newUser.userId}`);
+    } catch (notifErr) {
+      console.error("Admin notification error in createCustomer:", notifErr);
+    }
 
     return res.status(201).json({
       success: true,
@@ -591,27 +642,44 @@ const updateCustomer = async (req, res) => {
       shopAddress,
       userId: newUserId,
       email,
+      phone,
+      contactNumber,
       gender,
       aadhaarNumber,
     } = req.body;
 
-    // Validate new userId if provided
-    if (newUserId && newUserId.trim() !== user.userId) {
-      const cleanUserId = newUserId.trim();
-      if (/\s/.test(cleanUserId)) {
+    // Rule 3: Sales Executive CANNOT change customer User ID (Only Admin can)
+    const incomingUserId = (newUserId || req.body.userId || "").toString().trim();
+    if (incomingUserId && incomingUserId.toLowerCase() !== (user.userId || "").toLowerCase()) {
+      return res.status(400).json({
+        success: false,
+        message: "Customer User ID cannot be changed by Sales Executive. Only Admin can change User ID.",
+      });
+    }
+
+    // Validate and update Contact Number if provided (check uniqueness)
+    const incomingPhone = phone || contactNumber;
+    if (incomingPhone !== undefined && incomingPhone !== null && incomingPhone !== "") {
+      const cleanPhone = incomingPhone.toString().trim().replace(/^\+91/, "").replace(/\D/g, "");
+      if (!/^[0-9]{10}$/.test(cleanPhone)) {
         return res.status(400).json({
           success: false,
-          message: "userId cannot contain spaces",
+          message: "Contact number must be exactly 10 digits",
         });
       }
-      const existing = await User.findOne({ userId: cleanUserId });
-      if (existing) {
-        return res.status(400).json({
-          success: false,
-          message: "userId already exists",
+      if (cleanPhone !== user.phone) {
+        const existingPhone = await User.findOne({
+          phone: cleanPhone,
+          _id: { $ne: user._id },
         });
+        if (existingPhone) {
+          return res.status(400).json({
+            success: false,
+            message: "Contact number already exists",
+          });
+        }
+        user.phone = cleanPhone;
       }
-      user.userId = cleanUserId;
     }
 
     // Validate customerType if provided
@@ -650,8 +718,32 @@ const updateCustomer = async (req, res) => {
       user.address = (address || shopAddress).trim();
     }
 
+    // Validate and update email if provided (check uniqueness)
     if (email !== undefined) {
-      user.email = email ? email.trim() : null;
+      const cleanEmail = email ? email.toString().trim().toLowerCase() : "";
+      if (cleanEmail) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid email format",
+          });
+        }
+        if (cleanEmail !== (user.email || "").toLowerCase()) {
+          const existingEmail = await User.findOne({
+            email: cleanEmail,
+            _id: { $ne: user._id },
+          });
+          if (existingEmail) {
+            return res.status(400).json({
+              success: false,
+              message: "Email already exists",
+            });
+          }
+        }
+        user.email = cleanEmail;
+      } else {
+        user.email = null;
+      }
     }
 
     // Update avatar image
@@ -703,7 +795,32 @@ const updateCustomer = async (req, res) => {
       kyc.location = user.address;
     }
 
+    // Reset KYC status to 'pending' for admin re-verification
+    kyc.status = "pending";
     await kyc.save();
+
+    // Trigger real-time Admin Notification for customer KYC resubmission
+    try {
+      const notification = new adminNotification({
+        orderId: user._id,
+        orderModel: "User",
+        dummyOrderId: user.userId,
+        customerName: user.fullName,
+        customerPhone: user.phone,
+        orderType: "customerKycUpdated",
+        salesExecutiveId: executive ? executive._id : null,
+        salesExecutiveName: executive ? executive.executiveName : "Sales Executive",
+        products: [],
+        totalPrice: 0,
+        totalQuantity: 0,
+        isRead: false,
+      });
+      await notification.save();
+      await createNotificationForAdmin(notification);
+      console.log(`[updateCustomer] Real-time admin notification sent for customer KYC resubmission ${user.userId}`);
+    } catch (notifErr) {
+      console.error("Admin notification error in updateCustomer:", notifErr);
+    }
 
     return res.status(200).json({
       success: true,
