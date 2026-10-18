@@ -483,6 +483,17 @@ const getCustomerDetails = async (req, res) => {
         gender: user.gender || null,
         createdBy: user.createdBy || "self",
         salesExecutiveId: user.salesExecutiveId || null,
+        isAddedByYou: Boolean(
+          user.salesExecutiveId &&
+          req.salesExecutive &&
+          user.salesExecutiveId.toString() === req.salesExecutive._id.toString()
+        ),
+        canEdit: Boolean(
+          user.salesExecutiveId &&
+          req.salesExecutive &&
+          user.salesExecutiveId.toString() === req.salesExecutive._id.toString() &&
+          (kyc?.status || "pending").toLowerCase() === "rejected"
+        ),
         outstandingBalance: {
           amount: outstandingAmount,
           formattedAmount: formatCurrency(outstandingAmount),
@@ -513,6 +524,9 @@ const getCustomerDetails = async (req, res) => {
 
 /**
  * 6. UPDATE CUSTOMER (Edit Customer Screen)
+ * Only allowed if:
+ * 1. Customer was created / added by the logged-in Sales Executive
+ * 2. Customer's KYC status is 'rejected'
  * Route: PUT /api/sales/customers/update/:customerId
  */
 const updateCustomer = async (req, res) => {
@@ -540,6 +554,33 @@ const updateCustomer = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Customer not found",
+      });
+    }
+
+    const executive = req.salesExecutive;
+
+    // Rule 1: Customer must be added by this logged-in Sales Executive
+    const isAddedByExecutive = Boolean(
+      user.salesExecutiveId &&
+      executive &&
+      user.salesExecutiveId.toString() === executive._id.toString()
+    );
+
+    if (!isAddedByExecutive) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only edit customers onboarded by you",
+      });
+    }
+
+    // Rule 2: Customer's KYC status must be 'rejected'
+    let kyc = await KYC.findOne({ userId: user._id });
+    const kycStatus = (kyc?.status || "pending").toLowerCase();
+
+    if (kycStatus !== "rejected") {
+      return res.status(403).json({
+        success: false,
+        message: "You can only edit customer details if KYC has been rejected",
       });
     }
 
@@ -621,7 +662,6 @@ const updateCustomer = async (req, res) => {
     await user.save();
 
     // Update KYC details
-    let kyc = await KYC.findOne({ userId: user._id });
     if (!kyc) {
       kyc = new KYC({ userId: user._id });
     }

@@ -8,6 +8,7 @@ const {
   getSalesExecutivePayments,
   getSalesPaymentDetails,
 } = require("../../controllers/sales/salesPayment.controller");
+const { getFormCustomers } = require("../../controllers/sales/salesOrder.controller");
 
 const salesPaymentRouter = express.Router();
 const upload = multer({ storage });
@@ -29,6 +30,10 @@ salesPaymentRouter.use(verifySalesExecutiveToken);
 // 1. Customer Payment Summary (Shows Gross, Under Review & Net Outstanding for Create Screen)
 salesPaymentRouter.get("/customer-summary/:customerId", getCustomerPaymentSummary);
 salesPaymentRouter.get("/form/customer-outstanding/:customerId", getCustomerPaymentSummary);
+
+// 1.1 Form Helper: Select Approved & Non-blocked Customer Dropdown for Payments
+salesPaymentRouter.get("/form/customers", getFormCustomers);
+salesPaymentRouter.get("/customers", getFormCustomers);
 
 // 2. Submit Payment (Multipart upload support)
 salesPaymentRouter.post("/create", paymentUpload, createSalesPayment);

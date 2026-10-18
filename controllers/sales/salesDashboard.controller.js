@@ -146,13 +146,11 @@ const getDashboardData = async (req, res) => {
       }),
     ]);
 
-    // 2. Customer's Outstanding Preview (Top 5 customers of this sales executive with pending balances)
-    const executiveObjectId = new mongoose.Types.ObjectId(executive._id.toString());
+    // 2. Customer's Outstanding Preview (Top 5 unblocked customers with pending balances across the system)
     const outstandingAggregation = await User.aggregate([
       {
         $match: {
           isBlock: false,
-          salesExecutiveId: executiveObjectId,
         },
       },
       {
@@ -192,6 +190,7 @@ const getDashboardData = async (req, res) => {
                 phone: 1,
                 address: 1,
                 image: 1,
+                salesExecutiveId: 1,
                 outstandingAmount: 1,
               },
             },
@@ -203,29 +202,68 @@ const getDashboardData = async (req, res) => {
     const outstandingFacet = outstandingAggregation[0] || {};
     const totalOutstandingCustomers = outstandingFacet.totalCount?.[0]?.count || 0;
     const totalOutstandingAmount = outstandingFacet.totalOutstandingSum?.[0]?.total || 0;
-    const outstandingPreview = (outstandingFacet.preview || []).map((u) => ({
-      _id: u._id,
-      userId: u.userId,
-      fullName: u.fullName || "Customer",
-      phone: u.phone || "",
-      address: u.address || "",
-      image: u.image || null,
-      outstandingAmount: u.outstandingAmount,
-      formattedAmount: formatCurrency(u.outstandingAmount),
-    }));
+    const rawOutstandingPreview = outstandingFacet.preview || [];
 
-    // 3. Customers Preview (5 most recent customers onboarded by this sales executive)
+    // Fetch KYC status for outstanding preview customers to determine canEdit permission
+    const outstandingPreviewUserIds = rawOutstandingPreview.map((u) => u._id);
+    const outstandingKycs = await KYC.find({ userId: { $in: outstandingPreviewUserIds } }).select("userId status").lean();
+    const outstandingKycMap = new Map();
+    outstandingKycs.forEach((k) => {
+      outstandingKycMap.set(k.userId.toString(), (k.status || "pending").toLowerCase());
+    });
+
+    const outstandingPreview = rawOutstandingPreview.map((u) => {
+      const rawKycStatus = outstandingKycMap.get(u._id.toString()) || "pending";
+      const isAddedByExecutive = Boolean(
+        u.salesExecutiveId &&
+        executive &&
+        u.salesExecutiveId.toString() === executive._id.toString()
+      );
+      const canEdit = Boolean(isAddedByExecutive && rawKycStatus === "rejected");
+
+      return {
+        _id: u._id,
+        userId: u.userId,
+        fullName: u.fullName || "Customer",
+        phone: u.phone || "",
+        address: u.address || "",
+        image: u.image || null,
+        outstandingAmount: u.outstandingAmount,
+        formattedAmount: formatCurrency(u.outstandingAmount),
+        kycStatus: rawKycStatus,
+        isVerified: rawKycStatus === "approved",
+        isAddedByYou: isAddedByExecutive,
+        canEdit: canEdit,
+      };
+    });
+
+    // 3. Customers Preview (5 most recent unblocked customers across the system)
     const [totalCustomersCount, recentUsers] = await Promise.all([
-      User.countDocuments({ isBlock: false, salesExecutiveId: executive._id }),
-      User.find({ isBlock: false, salesExecutiveId: executive._id })
+      User.countDocuments({ isBlock: false }),
+      User.find({ isBlock: false })
         .sort({ createdAt: -1 })
         .limit(5)
-        .select("_id userId fullName phone address image customerType totalWithTaxOrdersPendingAmount totalWithoutTaxOrdersPendingAmount createdAt")
+        .select("_id userId fullName phone address image customerType salesExecutiveId totalWithTaxOrdersPendingAmount totalWithoutTaxOrdersPendingAmount createdAt")
         .lean(),
     ]);
 
+    const recentUserIds = recentUsers.map((u) => u._id);
+    const recentKycs = await KYC.find({ userId: { $in: recentUserIds } }).select("userId status").lean();
+    const recentKycMap = new Map();
+    recentKycs.forEach((k) => {
+      recentKycMap.set(k.userId.toString(), (k.status || "pending").toLowerCase());
+    });
+
     const customersPreview = recentUsers.map((u) => {
       const pending = (u.totalWithTaxOrdersPendingAmount || 0) + (u.totalWithoutTaxOrdersPendingAmount || 0);
+      const rawKycStatus = recentKycMap.get(u._id.toString()) || "pending";
+      const isAddedByExecutive = Boolean(
+        u.salesExecutiveId &&
+        executive &&
+        u.salesExecutiveId.toString() === executive._id.toString()
+      );
+      const canEdit = Boolean(isAddedByExecutive && rawKycStatus === "rejected");
+
       return {
         _id: u._id,
         userId: u.userId,
@@ -234,6 +272,10 @@ const getDashboardData = async (req, res) => {
         address: u.address || "",
         image: u.image || null,
         customerType: u.customerType || "",
+        kycStatus: rawKycStatus,
+        isVerified: rawKycStatus === "approved",
+        isAddedByYou: isAddedByExecutive,
+        canEdit: canEdit,
         outstandingAmount: pending,
         formattedAmount: formatCurrency(pending),
         createdAt: u.createdAt,
@@ -339,12 +381,10 @@ const getCustomersOutstanding = async (req, res) => {
     const skip = (page - 1) * limit;
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
 
-    const executiveObjectId = new mongoose.Types.ObjectId(req.salesExecutive._id.toString());
     const pipeline = [
       {
         $match: {
           isBlock: false,
-          salesExecutiveId: executiveObjectId,
           ...(search
             ? {
                 $or: [
@@ -396,6 +436,7 @@ const getCustomersOutstanding = async (req, res) => {
                 address: 1,
                 image: 1,
                 customerType: 1,
+                salesExecutiveId: 1,
                 totalWithTaxOrdersPendingAmount: 1,
                 totalWithoutTaxOrdersPendingAmount: 1,
                 outstandingAmount: 1,
@@ -443,6 +484,13 @@ const getCustomersOutstanding = async (req, res) => {
       const grossOutstanding = Number(u.outstandingAmount || 0);
       const netToCollect = Math.max(0, Number((grossOutstanding - underReview).toFixed(2)));
 
+      const isAddedByExecutive = Boolean(
+        u.salesExecutiveId &&
+        req.salesExecutive &&
+        u.salesExecutiveId.toString() === req.salesExecutive._id.toString()
+      );
+      const canEdit = Boolean(isAddedByExecutive && rawStatus === "rejected");
+
       return {
         _id: u._id,
         userId: u.userId,
@@ -453,6 +501,8 @@ const getCustomersOutstanding = async (req, res) => {
         customerType: u.customerType || "",
         kycStatus: rawStatus,
         isVerified: rawStatus === "approved",
+        isAddedByYou: isAddedByExecutive,
+        canEdit: canEdit,
         grossOutstandingAmount: grossOutstanding,
         formattedGrossOutstandingAmount: formatCurrency(grossOutstanding),
         paymentUnderReview: underReview,
@@ -509,12 +559,38 @@ const getAllCustomers = async (req, res) => {
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     const customerType = typeof req.query.customerType === "string" ? req.query.customerType.trim() : "";
 
-    const query = {
-      isBlock: false,
-      salesExecutiveId: req.salesExecutive._id,
-    };
+    const rawFilter = (req.query.filter || req.query.tab || req.query.status || "all").toString().trim().toLowerCase();
+    const query = { isBlock: false };
 
-    if (customerType) {
+    // 1. Filter by "added_by_you" / "my_customers"
+    if (
+      rawFilter === "added_by_you" ||
+      rawFilter === "addedbyyou" ||
+      rawFilter === "my_customers" ||
+      req.query.addedByYou === "true"
+    ) {
+      query.salesExecutiveId = req.salesExecutive._id;
+    }
+
+    // 2. Filter by KYC Status: pending / approved / rejected
+    let kycStatusFilter = null;
+    if (["pending", "approved", "rejected"].includes(rawFilter)) {
+      kycStatusFilter = rawFilter;
+    } else if (
+      req.query.kycStatus &&
+      ["pending", "approved", "rejected"].includes(req.query.kycStatus.trim().toLowerCase())
+    ) {
+      kycStatusFilter = req.query.kycStatus.trim().toLowerCase();
+    }
+
+    if (kycStatusFilter) {
+      const matchingKycUserIds = await KYC.distinct("userId", {
+        status: { $regex: new RegExp(`^${kycStatusFilter}$`, "i") },
+      });
+      query._id = { $in: matchingKycUserIds };
+    }
+
+    if (customerType && customerType.toLowerCase() !== "all") {
       query.customerType = { $regex: new RegExp(`^${customerType}$`, "i") };
     }
 
@@ -528,13 +604,27 @@ const getAllCustomers = async (req, res) => {
       ];
     }
 
-    const [totalRecords, users] = await Promise.all([
+    // Parallel queries: paginated records + category counts for UI tabs
+    const [
+      totalRecords,
+      users,
+      allCount,
+      pendingCount,
+      approvedCount,
+      rejectedCount,
+      addedByYouCount,
+    ] = await Promise.all([
       User.countDocuments(query),
       User.find(query)
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
+      User.countDocuments({ isBlock: false }),
+      KYC.countDocuments({ status: { $regex: /^pending$/i } }),
+      KYC.countDocuments({ status: { $regex: /^approved$/i } }),
+      KYC.countDocuments({ status: { $regex: /^rejected$/i } }),
+      User.countDocuments({ isBlock: false, salesExecutiveId: req.salesExecutive._id }),
     ]);
 
     const totalPages = Math.ceil(totalRecords / limit) || (totalRecords === 0 ? 0 : 1);
@@ -552,6 +642,12 @@ const getAllCustomers = async (req, res) => {
         (u.totalWithoutTaxOrdersPendingAmount || 0);
 
       const rawStatus = kycMap.get(u._id.toString()) || "pending";
+      const isAddedByExecutive = Boolean(
+        u.salesExecutiveId &&
+        req.salesExecutive &&
+        u.salesExecutiveId.toString() === req.salesExecutive._id.toString()
+      );
+      const canEdit = Boolean(isAddedByExecutive && rawStatus === "rejected");
 
       return {
         _id: u._id,
@@ -564,6 +660,8 @@ const getAllCustomers = async (req, res) => {
         customerType: u.customerType || "",
         kycStatus: rawStatus,
         isVerified: rawStatus === "approved",
+        isAddedByYou: isAddedByExecutive,
+        canEdit: canEdit,
         outstandingAmount,
         formattedAmount: formatCurrency(outstandingAmount),
         createdAt: u.createdAt,
@@ -573,6 +671,14 @@ const getAllCustomers = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Customers list retrieved successfully",
+      filter: rawFilter,
+      counts: {
+        all: allCount,
+        pending: pendingCount,
+        approved: approvedCount,
+        rejected: rejectedCount,
+        addedByYou: addedByYouCount,
+      },
       pagination: {
         totalRecords,
         currentPage: page,
