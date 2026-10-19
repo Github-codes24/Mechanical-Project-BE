@@ -79,8 +79,14 @@ const getLiveActiveFleet = async (req, res) => {
       };
     });
 
-    // Sort: Online moving first, then online stationary, then offline active, then completed, then not started
-    fleetList.sort((a, b) => {
+    // Filter: Only include executives who have punched in today and are actively on shift
+    // Executives who haven't punched in today (not_started) are excluded
+    const activePunchedInFleet = fleetList.filter(
+      (exec) => exec.hasShiftToday && exec.shiftStatus === "active"
+    );
+
+    // Sort: Online moving first, then online stationary, then offline
+    activePunchedInFleet.sort((a, b) => {
       if (a.isOnline && !b.isOnline) return -1;
       if (!a.isOnline && b.isOnline) return 1;
       if (a.isMoving && !b.isMoving) return -1;
@@ -95,13 +101,13 @@ const getLiveActiveFleet = async (req, res) => {
         date: todayIST,
         summary: {
           totalExecutives: executives.length,
+          activeOnShiftCount: activePunchedInFleet.length,
           onlineCount,
-          offlineCount: Math.max(0, executives.length - onlineCount),
-          onShiftCount,
+          offlineCount: Math.max(0, activePunchedInFleet.length - onlineCount),
           completedCount,
           notStartedCount,
         },
-        executives: fleetList,
+        executives: activePunchedInFleet,
       },
     });
   } catch (error) {
