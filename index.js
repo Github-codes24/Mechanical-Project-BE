@@ -36,7 +36,11 @@ const salesDashboardRouter = require('./routes/sales/salesDashboard.route');
 const salesCustomerRouter = require('./routes/sales/salesCustomer.route');
 const salesOrderRouter = require('./routes/sales/salesOrder.route');
 const salesPaymentRouter = require('./routes/sales/salesPayment.route');
+const salesAttendanceRouter = require('./routes/sales/salesAttendance.route');
+const salesTrackingRouter = require('./routes/sales/salesTracking.route');
 const adminSalesOrderRouter = require('./routes/admin/adminSalesOrder.route');
+const adminSalesTrackingRouter = require('./routes/admin/adminSalesTracking.route');
+const { initAutoCheckoutCron } = require('./cron/autoCheckout.cron');
 
 const http = require("http");
 const { socketHandler } = require('./utils/socketHandler');
@@ -116,14 +120,22 @@ app.use('/api/sales/dashboard', salesDashboardRouter);
 app.use('/api/sales/customers', salesCustomerRouter);
 app.use('/api/sales/orders', salesOrderRouter);
 app.use('/api/sales/payments', salesPaymentRouter);
+app.use('/api/sales/attendance', salesAttendanceRouter);
+app.use('/api/sales/tracking', salesTrackingRouter);
 
-
+// Admin Sales Live Tracking Routes
+app.use('/api/admin/salesExecutive/tracking', adminSalesTrackingRouter);
+app.use('/api/admin/sales-tracking', adminSalesTrackingRouter);
 
 if (process.env.NODE_ENV !== 'test') {
+  // Initialize 11:59 PM IST Midnight Auto-Checkout
+  initAutoCheckoutCron();
+
   server.listen(process.env.PORT || 8000, () => {
     console.log(`server started at port ${process.env.PORT ? process.env.PORT : '8000'}`);
   });
 }
 
 module.exports = { app, server };
+
 

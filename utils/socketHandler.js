@@ -145,9 +145,29 @@ const createNotificationForAdmin = async (notification) => {
   }
 };
 
+/**
+ * Broadcasts real-time live location ping of a sales executive to admins room
+ */
+const emitLiveLocationUpdate = (data) => {
+  if (ioInstance) {
+    ioInstance.to("admins").emit("admin:live_tracking_update", data);
+  }
+};
+
+/**
+ * Broadcasts punch-in / punch-out attendance change to admins room
+ */
+const emitAttendanceUpdate = (data) => {
+  if (ioInstance) {
+    ioInstance.to("admins").emit("admin:attendance_update", data);
+  }
+};
+
 module.exports = {
   socketHandler,
   emitNotification,
   createNotificationForAdmin,
+  emitLiveLocationUpdate,
+  emitAttendanceUpdate,
   getIo: () => ioInstance,
-};
+};
