@@ -759,209 +759,45 @@ const styles = StyleSheet.create({
 
 ---
 
-## 💻 5. Admin Web Panel (React / Leaflet Live Map Implementation)
+## 💻 5. Admin Web Panel (React / Google Maps API Implementation)
 
-### 5.1 Required Admin Packages
-```bash
-npm install leaflet react-leaflet socket.io-client
+### 5.1 Environment Configuration
+Add the Google Maps API Key in `frontend/.env`:
+```env
+VITE_API_BASE_URL=https://mechanical-project-be-p5yk.onrender.com/
+VITE_GOOGLE_MAPS_API_KEY=YOUR_GOOGLE_MAPS_API_KEY
 ```
 
 ---
 
-### 5.2 Live Tracking Map Component (`LiveTrackingMap.jsx`)
+### 5.2 Google Maps Live Tracking Component (`LiveTracking.jsx`)
+The Admin panel uses the official **Google Maps JavaScript API** to render:
+1. Dynamic vector SVG circular initials markers (`LA`, `AF`, `EH`, `CH`, `LO`, `TJ`, `KB`, `TF`, `JC`, `GS`, `RR`, `TD`).
+2. Centered on Nagpur (`21.1458, 79.0882`).
+3. Smooth panning animations on executive selection (`map.panTo`).
+4. Two-way synchronization: clicking a pin highlights the card on the right; clicking a card centers the pin on Google Maps.
+5. Search filtering by executive name.
+6. Real-time updates via Socket.IO (`admin:live_tracking_update` and `admin:attendance_update`).
+7. Clean fallback and API key input modal if `VITE_GOOGLE_MAPS_API_KEY` is not yet configured.
 
 ```jsx
-// src/pages/LiveTrackingMap.jsx
-import React, { useState, useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
-import L from 'leaflet';
-import { io } from 'socket.io-client';
-import axios from 'axios';
-import 'leaflet/dist/leaflet.css';
-
-// Custom Marker Icons
-const createExecutiveIcon = (isOnline, isMoving) => {
-  const color = !isOnline ? '#94A3B8' : isMoving ? '#16A34A' : '#F59E0B';
-  return L.divIcon({
-    className: 'custom-live-marker',
-    html: `
-      <div style="
-        background-color: ${color};
-        width: 32px;
-        height: 32px;
-        border-radius: 50%;
-        border: 3px solid #FFFFFF;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.3);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: #FFFFFF;
-        font-size: 14px;
-        font-weight: bold;
-      ">
-        ${isMoving ? '🚲' : '👤'}
-      </div>
-    `,
-    iconSize: [32, 32],
-    iconAnchor: [16, 16],
-  });
+// src/pages/modules/salesExecutive/LiveTracking.jsx
+// Generates circular SVG initials marker for Google Maps
+const createGoogleMarkerIcon = (initials, isSelected) => {
+  const size = isSelected ? 40 : 34;
+  const stroke = isSelected ? "#22C55E" : "#FFFFFF";
+  const strokeWidth = isSelected ? 3 : 2;
+  const svg = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+      <circle cx="${size / 2}" cy="${size / 2}" r="${size / 2 - strokeWidth}" fill="#0F172A" stroke="${stroke}" stroke-width="${strokeWidth}" />
+      <text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" fill="#FFFFFF" font-size="${Math.round(size * 0.38)}px" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-weight="700">${initials}</text>
+    </svg>
+  `;
+  return {
+    url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
+    scaledSize: new window.google.maps.Size(size, size),
+    anchor: new window.google.maps.Point(size / 2, size / 2),
+  };
 };
-
-export default function LiveTrackingMap() {
-  const [fleetData, setFleetData] = useState({ summary: {}, executives: [] });
-  const [selectedExecutive, setSelectedExecutive] = useState(null);
-  const [mapCenter, setMapCenter] = useState([21.1458, 79.0882]); // Default Nagpur
-
-  // 1. Initial Load via REST API
-  useEffect(() => {
-    fetchFleet();
-    const interval = setInterval(fetchFleet, 60000); // Polling fallback every 60s
-    return () => clearInterval(interval);
-  }, []);
-
-  const fetchFleet = async () => {
-    try {
-      const token = localStorage.getItem('adminToken');
-      const res = await axios.get('https://your-api-domain.com/api/admin/salesExecutive/tracking/live', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.data.success) {
-        setFleetData(res.data.data);
-      }
-    } catch (e) {
-      console.error('Error fetching fleet:', e);
-    }
-  };
-
-  // 2. Real-time WebSocket Updates
-  useEffect(() => {
-    const socket = io('https://your-api-domain.com');
-    socket.emit('registerAdmin', 'admin_user');
-
-    // Live GPS Ping listener
-    socket.on('admin:live_tracking_update', (ping) => {
-      setFleetData((prev) => ({
-        ...prev,
-        executives: prev.executives.map((exec) => {
-          if (exec.executiveId === ping.executiveId) {
-            return {
-              ...exec,
-              isOnline: true,
-              isMoving: ping.isMoving,
-              speed: ping.speed,
-              battery: ping.battery,
-              lastPingTime: ping.timestamp,
-              location: {
-                lat: ping.location.lat,
-                lng: ping.location.lng,
-                address: ping.location.address || exec.location?.address,
-              },
-            };
-          }
-          return exec;
-        }),
-      }));
-    });
-
-    // Attendance Change listener (Punch In / Punch Out)
-    socket.on('admin:attendance_update', (att) => {
-      fetchFleet(); // Refresh fleet list on shift state change
-    });
-
-    return () => socket.disconnect();
-  }, []);
-
-  const focusExecutive = (exec) => {
-    setSelectedExecutive(exec);
-    if (exec.location?.lat && exec.location?.lng) {
-      setMapCenter([exec.location.lat, exec.location.lng]);
-    }
-  };
-
-  return (
-    <div style={{ display: 'flex', height: 'calc(100vh - 70px)' }}>
-      {/* ─── LEFT SIDEBAR: ACTIVE FLEET LIST ─── */}
-      <div style={{ width: '380px', borderRight: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', backgroundColor: '#FFFFFF' }}>
-        <div style={{ padding: '16px', borderBottom: '1px solid #E2E8F0' }}>
-          <h2 style={{ fontSize: '18px', fontWeight: 'bold', margin: '0 0 10px 0' }}>Live Field Tracking</h2>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <span style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '12px', backgroundColor: '#DCFCE7', color: '#166534', fontWeight: 'bold' }}>
-              🟢 {fleetData.summary?.onlineCount || 0} Online
-            </span>
-            <span style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '12px', backgroundColor: '#F1F5F9', color: '#475569', fontWeight: 'bold' }}>
-              ⚪ {fleetData.summary?.offlineCount || 0} Offline
-            </span>
-          </div>
-        </div>
-
-        <div style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
-          {fleetData.executives?.map((exec) => (
-            <div
-              key={exec.executiveId}
-              onClick={() => focusExecutive(exec)}
-              style={{
-                padding: '12px',
-                borderRadius: '8px',
-                border: selectedExecutive?.executiveId === exec.executiveId ? '2px solid #2563EB' : '1px solid #E2E8F0',
-                marginBottom: '10px',
-                cursor: 'pointer',
-                backgroundColor: exec.isOnline ? '#FAFAFA' : '#FFFFFF',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <span style={{ fontWeight: 'bold', fontSize: '14px' }}>{exec.name}</span>
-                <span style={{ fontSize: '11px', fontWeight: 'bold', color: exec.isOnline ? '#16A34A' : '#64748B' }}>
-                  {exec.isOnline ? (exec.isMoving ? `🚴 ${Math.round(exec.speed)} km/h` : '⏸️ Stationary') : '⚪ Offline'}
-                </span>
-              </div>
-              <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '4px' }}>
-                📍 {exec.location?.address || 'Location awaiting ping'}
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#94A3B8' }}>
-                <span>🔋 {exec.battery}% Battery</span>
-                <span>Shift: {exec.shiftStatus.toUpperCase()}</span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* ─── RIGHT AREA: LEAFLET MAP VIEW ─── */}
-      <div style={{ flex: 1 }}>
-        <MapContainer center={mapCenter} zoom={13} style={{ height: '100%', width: '100%' }}>
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          {fleetData.executives?.map((exec) => {
-            if (!exec.location?.lat || !exec.location?.lng) return null;
-            return (
-              <Marker
-                key={exec.executiveId}
-                position={[exec.location.lat, exec.location.lng]}
-                icon={createExecutiveIcon(exec.isOnline, exec.isMoving)}
-              >
-                <Popup>
-                  <div style={{ minWidth: '160px' }}>
-                    <h4 style={{ margin: '0 0 6px 0' }}>{exec.name}</h4>
-                    <p style={{ margin: '0 0 4px 0', fontSize: '12px' }}>📞 {exec.phone}</p>
-                    <p style={{ margin: '0 0 4px 0', fontSize: '12px' }}>
-                      ⚡ Speed: <b>{Math.round(exec.speed)} km/h</b>
-                    </p>
-                    <p style={{ margin: '0 0 4px 0', fontSize: '12px' }}>
-                      🔋 Battery: <b>{exec.battery}%</b>
-                    </p>
-                    <p style={{ margin: 0, fontSize: '11px', color: '#64748B' }}>
-                      📍 {exec.location.address}
-                    </p>
-                  </div>
-                </Popup>
-              </Marker>
-            );
-          })}
-        </MapContainer>
-      </div>
-    </div>
-  );
-}
 ```
+
