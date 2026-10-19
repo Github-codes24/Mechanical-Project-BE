@@ -1,0 +1,198 @@
+{
+  "info": {
+    "_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "name": "Sales Live Tracking & Attendance APIs",
+    "description": "Complete Postman collection for Sales Executive Punch In/Out, Background Location Pings, Offline Batch Sync, and Admin Live Fleet Monitoring.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "salesExecutiveToken",
+      "value": "YOUR_SALES_EXECUTIVE_JWT_TOKEN",
+      "type": "string"
+    },
+    {
+      "key": "adminToken",
+      "value": "YOUR_ADMIN_JWT_TOKEN",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Sales Attendance (Executive)",
+      "item": [
+        {
+          "name": "Punch In (Start Shift)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lat\": 21.1458,\n  \"lng\": 79.0882,\n  \"address\": \"Sitabuldi, Nagpur, Maharashtra\",\n  \"battery\": 94,\n  \"accuracy\": 10.5,\n  \"selfieUrl\": \"https://example.com/selfie.jpg\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/attendance/punch-in",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "attendance", "punch-in"]
+            },
+            "description": "Executive starts shift. Captures GPS, battery, address, and creates initial ping."
+          },
+          "response": []
+        },
+        {
+          "name": "Punch Out (End Shift)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lat\": 21.1490,\n  \"lng\": 79.0820,\n  \"address\": \"Gandhibagh, Nagpur, Maharashtra\",\n  \"battery\": 45,\n  \"accuracy\": 12.0\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/attendance/punch-out",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "attendance", "punch-out"]
+            },
+            "description": "Executive ends shift. Computes total shift duration and marks attendance completed."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Today Shift Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/attendance/today-status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "attendance", "today-status"]
+            },
+            "description": "Fetches current shift status (active, completed, or none) for today."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Sales Tracking (Executive)",
+      "item": [
+        {
+          "name": "Live Location Ping",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lat\": 21.1472,\n  \"lng\": 79.0845,\n  \"speed\": 24.5,\n  \"battery\": 85,\n  \"accuracy\": 8.0,\n  \"address\": \"Central Avenue, Nagpur\",\n  \"timestamp\": \"2026-10-19T10:30:00.000Z\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/tracking/ping",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "tracking", "ping"]
+            },
+            "description": "Real-time location ping sent periodically by the mobile app."
+          },
+          "response": []
+        },
+        {
+          "name": "Batch Sync Offline Pings",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{salesExecutiveToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pings\": [\n    {\n      \"lat\": 21.1460,\n      \"lng\": 79.0830,\n      \"speed\": 15.0,\n      \"battery\": 88,\n      \"accuracy\": 12.0,\n      \"address\": \"Wardha Road, Nagpur\",\n      \"timestamp\": \"2026-10-19T10:15:00.000Z\"\n    },\n    {\n      \"lat\": 21.1470,\n      \"lng\": 79.0840,\n      \"speed\": 22.0,\n      \"battery\": 87,\n      \"accuracy\": 9.5,\n      \"address\": \"Near Bus Stand, Nagpur\",\n      \"timestamp\": \"2026-10-19T10:16:00.000Z\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/sales/tracking/batch-sync",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sales", "tracking", "batch-sync"]
+            },
+            "description": "Bulk uploads offline location pings when mobile internet reconnects."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Admin Live Fleet Monitoring",
+      "item": [
+        {
+          "name": "Get Live Fleet Overview",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/salesExecutive/tracking/live",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "salesExecutive", "tracking", "live"]
+            },
+            "description": "Returns all sales executives with live online/offline status, battery %, speed, and map coordinates for Screen 1."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
