@@ -68,6 +68,25 @@ const productSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
+    stock: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    damagedStock: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    minSafetyStock: {
+      type: Number,
+      min: 0,
+      default: null,
+    },
+    isConfigured: {
+      type: Boolean,
+      default: false,
+    },
   },
   { timestamps: true }
 );

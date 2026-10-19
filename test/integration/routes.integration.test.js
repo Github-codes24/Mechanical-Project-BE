@@ -427,5 +427,92 @@ describe('Routes Integration Tests', () => {
       assert.ok(data.message.toLowerCase().includes('paymentid'));
     });
   });
+
+  describe('Admin Inventory Management Routes Integration', () => {
+    it('GET /api/admin/inventory should return 200 with inventory table pagination', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/inventory?page=1&limit=10`);
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.success, true);
+      assert.ok(Array.isArray(data.data));
+      assert.ok(data.pagination);
+    });
+
+    it('POST /api/admin/inventory/adjust should validate input and return 400 on empty body', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/inventory/adjust`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.ok(data.message.includes('productId is required'));
+    });
+
+    it('GET /api/admin/inventory/configurations should return 200 with cards list', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/inventory/configurations?page=1&limit=12`);
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.success, true);
+      assert.ok(Array.isArray(data.data));
+    });
+
+    it('POST /api/admin/inventory/configurations should return 400 on empty body', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/inventory/configurations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.ok(data.message.includes('productId is required'));
+    });
+
+    it('PUT /api/admin/inventory/configurations/invalid-id should return 400', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/inventory/configurations/invalid-id`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ minSafetyStock: 10 }),
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+
+    it('DELETE /api/admin/inventory/configurations/invalid-id should return 400', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/inventory/configurations/invalid-id`, {
+        method: 'DELETE',
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+    });
+
+    it('GET /api/admin/inventory/form/categories should return 200 with categories list', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/inventory/form/categories`);
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.success, true);
+      assert.ok(Array.isArray(data.data));
+    });
+
+    it('GET /api/admin/inventory/form/products should return 200 with products list', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/inventory/form/products`);
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.success, true);
+      assert.ok(Array.isArray(data.data));
+    });
+
+    it('GET /api/admin/inventory/logs should return 200 with audit logs list', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/inventory/logs?page=1&limit=10`);
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.success, true);
+      assert.ok(Array.isArray(data.data));
+    });
+  });
 });
 

@@ -1,0 +1,178 @@
+{
+  "info": {
+    "_postman_id": "c1f7a28e-89da-4d7a-8f69-inventory-admin-01",
+    "name": "Admin Inventory Management Module",
+    "description": "Postman Collection for Admin Inventory Management APIs (Screen 1 & Screen 2) matching Figma designs.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "productId",
+      "value": "692069dd3f241331a17bee4c",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Inventory Table List (Screen 1)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/inventory?page=1&limit=10&search=&category=&status=",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "inventory"],
+          "query": [
+            { "key": "page", "value": "1" },
+            { "key": "limit", "value": "10" },
+            { "key": "search", "value": "" },
+            { "key": "category", "value": "" },
+            { "key": "status", "value": "" }
+          ]
+        },
+        "description": "Fetch inventory table rows with pagination, search, category filter, and status filter (Available, Low Stock, Out of Stock)."
+      }
+    },
+    {
+      "name": "2. Stock Adjustment (Screen 1 Modal)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"correction\": \"Stock In\",\n  \"quantity\": 20,\n  \"remarks\": \"Restocked from distributor\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/inventory/adjust",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "inventory", "adjust"]
+        },
+        "description": "Adjust stock for a product. Supported corrections: Return, Broken, Damaged, Stock In, Stock Out."
+      }
+    },
+    {
+      "name": "3. Configuration Settings List (Screen 2 Grid)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/inventory/configurations?page=1&limit=12&search=&category=",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "inventory", "configurations"],
+          "query": [
+            { "key": "page", "value": "1" },
+            { "key": "limit", "value": "12" },
+            { "key": "search", "value": "" },
+            { "key": "category", "value": "" }
+          ]
+        },
+        "description": "Fetch grid cards of configured products with minimum safety stock."
+      }
+    },
+    {
+      "name": "4. Configure Product Safety Stock (Screen 2 Modal Add)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"minSafetyStock\": 15\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/inventory/configurations",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "inventory", "configurations"]
+        },
+        "description": "Set minimum safety stock threshold for a product."
+      }
+    },
+    {
+      "name": "5. Update Safety Stock Configuration (Screen 2 Modal Edit)",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"minSafetyStock\": 25\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/inventory/configurations/{{productId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "inventory", "configurations", "{{productId}}"]
+        },
+        "description": "Update existing safety stock configuration."
+      }
+    },
+    {
+      "name": "6. Delete Safety Stock Configuration (Screen 2 Delete)",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/inventory/configurations/{{productId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "inventory", "configurations", "{{productId}}"]
+        },
+        "description": "Delete safety stock threshold for a product (resets to null)."
+      }
+    },
+    {
+      "name": "7. Categories Dropdown List",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/inventory/form/categories",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "inventory", "form", "categories"]
+        },
+        "description": "Fetch distinct categories for filter and modal dropdowns."
+      }
+    },
+    {
+      "name": "8. Products Dropdown By Category",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/inventory/form/products?category=&unconfiguredOnly=false",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "inventory", "form", "products"],
+          "query": [
+            { "key": "category", "value": "" },
+            { "key": "unconfiguredOnly", "value": "false" }
+          ]
+        },
+        "description": "Fetch products list for dropdown in Add Configuration modal."
+      }
+    },
+    {
+      "name": "9. Inventory Adjustment Logs (Audit History)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/inventory/logs?page=1&limit=20",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "admin", "inventory", "logs"],
+          "query": [
+            { "key": "page", "value": "1" },
+            { "key": "limit", "value": "20" }
+          ]
+        },
+        "description": "Fetch audit trail of stock adjustments with previous stock, new stock, timestamps, and reason."
+      }
+    }
+  ]
+}
