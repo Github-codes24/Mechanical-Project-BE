@@ -13,7 +13,7 @@ const getLiveActiveFleet = async (req, res) => {
     // 1. Fetch all active sales executives
     const executives = await SalesExecutive.find({
       status: { $ne: "inactive" },
-    }).select("_id name mobile email image status");
+    }).select("_id executiveName mobileNumber email image address status");
 
     // 2. Fetch all attendance sessions for today
     const attendances = await SalesAttendance.find({
@@ -57,16 +57,17 @@ const getLiveActiveFleet = async (req, res) => {
 
       return {
         executiveId: exec._id,
-        name: exec.name || "Sales Executive",
-        phone: exec.mobile || "",
+        name: exec.executiveName || exec.name || "Sales Executive",
+        phone: exec.mobileNumber || exec.mobile || "",
         email: exec.email || "",
         avatar: exec.image || null,
+        address: exec.address || "",
         hasShiftToday,
         shiftStatus,
         isOnline,
         isMoving: att?.lastLocation?.isMoving || false,
         speed: att?.lastLocation?.speed || 0,
-        battery: typeof att?.lastLocation?.battery === "number" ? att.lastLocation.battery : 100,
+        battery: typeof att?.lastLocation?.battery === "number" ? att.lastLocation.battery : null,
         lastPingTime: att?.lastPingTime || null,
         checkInTime: att?.checkInTime || null,
         checkOutTime: att?.checkOutTime || null,

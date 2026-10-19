@@ -112,7 +112,7 @@ const punchIn = async (req, res) => {
     try {
       emitAttendanceUpdate({
         executiveId: executive._id,
-        executiveName: executive.name,
+        executiveName: executive.executiveName || executive.name,
         attendanceId: attendance._id,
         status: "active",
         checkInTime: attendance.checkInTime,
@@ -243,7 +243,7 @@ const punchOut = async (req, res) => {
     try {
       emitAttendanceUpdate({
         executiveId: executive._id,
-        executiveName: executive.name,
+        executiveName: executive.executiveName || executive.name,
         attendanceId: activeShift._id,
         status: "completed",
         checkOutTime,

@@ -108,7 +108,7 @@ const pingLocation = async (req, res) => {
     try {
       emitLiveLocationUpdate({
         executiveId: executive._id,
-        executiveName: executive.name,
+        executiveName: executive.executiveName || executive.name,
         attendanceId: activeShift._id,
         location: {
           lat: currentLat,
@@ -226,7 +226,7 @@ const batchSyncPings = async (req, res) => {
         try {
           emitLiveLocationUpdate({
             executiveId: executive._id,
-            executiveName: executive.name,
+            executiveName: executive.executiveName || executive.name,
             attendanceId: activeShift._id,
             location: {
               lat: latestValidPing.lat,
