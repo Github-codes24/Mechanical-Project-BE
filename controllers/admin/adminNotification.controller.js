@@ -36,6 +36,14 @@ const getAllNotifications = async (req, res) => {
         salesExecutiveId: notification.salesExecutiveId || null,
         salesExecutiveName: notification.salesExecutiveName || "",
         isRead: notification.isRead,
+        productId: notification.productId || null,
+        productName: notification.productName || "",
+        category: notification.category || "",
+        currentStock: notification.currentStock ?? 0,
+        minSafetyStock: notification.minSafetyStock ?? null,
+        stockStatus: notification.stockStatus || "Low Stock",
+        title: notification.title || "",
+        message: notification.message || "",
       };
       return notificationData;
     });

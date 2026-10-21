@@ -1,6 +1,11 @@
 const mongoose = require("mongoose");
 const Product = require("../../models/productModel");
 const InventoryAdjustmentLog = require("../../models/inventoryAdjustmentLogModel");
+const AdminNotification = require("../../models/adminNotificationModel");
+const {
+  checkAndNotifyLowStock,
+  checkAllProductsLowStock,
+} = require("../../utils/inventoryNotificationHelper");
 
 /**
  * Format currency in Indian Rupees format (e.g. ₹ 499)
@@ -334,6 +339,13 @@ const adjustStock = async (req, res) => {
     product.damagedStock = newDamaged;
     await product.save();
 
+    // 6.1 Check and notify admin if stock is low or out of stock
+    try {
+      await checkAndNotifyLowStock(product);
+    } catch (notifErr) {
+      console.error("Error triggering low stock notification in adjustStock:", notifErr);
+    }
+
     // 7. Save immutable audit log
     const adjustmentLog = new InventoryAdjustmentLog({
       productId: product._id,
@@ -517,6 +529,13 @@ const configureProduct = async (req, res) => {
     product.isConfigured = true;
     await product.save();
 
+    // Check and notify admin if product is already below or at newly configured safety stock
+    try {
+      await checkAndNotifyLowStock(product);
+    } catch (notifErr) {
+      console.error("Error triggering low stock notification in configureProduct:", notifErr);
+    }
+
     const currentStatus = calculateStockStatus(product.stock, product.minSafetyStock);
 
     return res.status(201).json({
@@ -588,6 +607,13 @@ const updateConfiguration = async (req, res) => {
     product.isConfigured = true;
     await product.save();
 
+    // Check and notify admin if product is below or at updated safety stock
+    try {
+      await checkAndNotifyLowStock(product);
+    } catch (notifErr) {
+      console.error("Error triggering low stock notification in updateConfiguration:", notifErr);
+    }
+
     const currentStatus = calculateStockStatus(product.stock, product.minSafetyStock);
 
     return res.status(200).json({
@@ -641,6 +667,16 @@ const deleteConfiguration = async (req, res) => {
     product.minSafetyStock = null;
     product.isConfigured = false;
     await product.save();
+
+    // Auto-resolve pending low stock notifications for this product since configuration was deleted
+    try {
+      await AdminNotification.updateMany(
+        { productId: product._id, orderType: "lowStock", isRead: false },
+        { isRead: true }
+      );
+    } catch (e) {
+      console.error("Error clearing low-stock notification on deleteConfiguration:", e);
+    }
 
     return res.status(200).json({
       success: true,
@@ -788,6 +824,29 @@ const getAdjustmentLogs = async (req, res) => {
   }
 };
 
+/**
+ * 7. TRIGGER LOW STOCK SCAN / CHECK
+ * Route: POST /api/admin/inventory/check-low-stock
+ * Evaluates all configured products and dispatches notifications for low/out-of-stock items
+ */
+const triggerLowStockCheck = async (req, res) => {
+  try {
+    const alertsTriggered = await checkAllProductsLowStock();
+    return res.status(200).json({
+      success: true,
+      message: `Low stock scan complete. Evaluated ${alertsTriggered} product alert(s).`,
+      alertsTriggered,
+    });
+  } catch (error) {
+    console.error("triggerLowStockCheck Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while evaluating low stock alerts",
+      error: error.message,
+    });
+  }
+};
+
 module.exports = {
   getInventoryList,
   adjustStock,
@@ -798,6 +857,7 @@ module.exports = {
   getInventoryCategories,
   getInventoryProductsDropdown,
   getAdjustmentLogs,
+  triggerLowStockCheck,
   calculateStockStatus,
   formatCurrency,
   getStatusBadge,

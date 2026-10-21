@@ -9,6 +9,7 @@ const {
   getInventoryCategories,
   getInventoryProductsDropdown,
   getAdjustmentLogs,
+  triggerLowStockCheck,
 } = require("../../controllers/admin/inventory.controller");
 
 const inventoryRouter = express.Router();
@@ -29,7 +30,15 @@ inventoryRouter.post("/adjust", adjustStock);
 inventoryRouter.post("/stock-adjustment", adjustStock);
 
 // ==========================================
-// 3. CONFIGURATIONS CRUD (Screen 2 Grid & Modals)
+// 3. LOW STOCK NOTIFICATION SCAN
+// ==========================================
+// POST /api/admin/inventory/check-low-stock
+// GET /api/admin/inventory/check-low-stock
+inventoryRouter.post("/check-low-stock", triggerLowStockCheck);
+inventoryRouter.get("/check-low-stock", triggerLowStockCheck);
+
+// ==========================================
+// 4. CONFIGURATIONS CRUD (Screen 2 Grid & Modals)
 // ==========================================
 // GET /api/admin/inventory/configurations - List configured products
 inventoryRouter.get("/configurations", getConfigurations);
@@ -44,7 +53,7 @@ inventoryRouter.put("/configurations/:productId", updateConfiguration);
 inventoryRouter.delete("/configurations/:productId", deleteConfiguration);
 
 // ==========================================
-// 4. FORM / DROPDOWN HELPERS
+// 5. FORM / DROPDOWN HELPERS
 // ==========================================
 // GET /api/admin/inventory/form/categories - Distinct categories
 inventoryRouter.get("/form/categories", getInventoryCategories);
@@ -55,7 +64,7 @@ inventoryRouter.get("/form/products", getInventoryProductsDropdown);
 inventoryRouter.get("/products", getInventoryProductsDropdown);
 
 // ==========================================
-// 5. AUDIT TRAIL / ADJUSTMENT LOGS
+// 6. AUDIT TRAIL / ADJUSTMENT LOGS
 // ==========================================
 // GET /api/admin/inventory/logs - All logs
 // GET /api/admin/inventory/logs/:productId - Product-specific logs

@@ -4,13 +4,46 @@ const adminNotificationSchema = new mongoose.Schema(
   {
     orderId: {
       type: mongoose.Schema.Types.ObjectId,
-      required: true,
+      required: false,
       refPath: "orderModel",
     },
     orderModel: {
       type: String,
       default: "Order",
-      enum: ["Order", "SalesOrder", "Payment", "User"],
+      enum: ["Order", "SalesOrder", "Payment", "User", "Product"],
+    },
+    productId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Product",
+      default: null,
+    },
+    productName: {
+      type: String,
+      default: "",
+    },
+    category: {
+      type: String,
+      default: "",
+    },
+    currentStock: {
+      type: Number,
+      default: 0,
+    },
+    minSafetyStock: {
+      type: Number,
+      default: null,
+    },
+    stockStatus: {
+      type: String,
+      default: "Low Stock",
+    },
+    title: {
+      type: String,
+      default: "",
+    },
+    message: {
+      type: String,
+      default: "",
     },
     salesExecutiveId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -48,11 +81,11 @@ const adminNotificationSchema = new mongoose.Schema(
     },
     totalPrice:{
       type:Number,
-      required:true
+      default: 0,
     },
     totalQuantity:{
       type:Number,
-      required:true
+      default: 0,
     },
     dummyOrderId: {
       type: String,

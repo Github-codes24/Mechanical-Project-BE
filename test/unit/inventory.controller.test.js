@@ -13,6 +13,7 @@ describe("Admin Inventory Controller - Unit Tests", () => {
     assert.strictEqual(typeof inventoryController.getInventoryCategories, "function");
     assert.strictEqual(typeof inventoryController.getInventoryProductsDropdown, "function");
     assert.strictEqual(typeof inventoryController.getAdjustmentLogs, "function");
+    assert.strictEqual(typeof inventoryController.triggerLowStockCheck, "function");
     assert.strictEqual(typeof inventoryController.calculateStockStatus, "function");
     assert.strictEqual(typeof inventoryController.formatCurrency, "function");
     assert.strictEqual(typeof inventoryController.getStatusBadge, "function");

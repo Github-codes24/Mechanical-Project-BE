@@ -80,18 +80,44 @@ const createNotificationForAdmin = async (notification) => {
       salesExecutiveName: notification.salesExecutiveName || "",
       isRead: false,
       totalunReadCount: totalUnread,
+      productId: notification.productId || null,
+      productName: notification.productName || "",
+      category: notification.category || "",
+      currentStock: notification.currentStock ?? 0,
+      minSafetyStock: notification.minSafetyStock ?? null,
+      stockStatus: notification.stockStatus || "Low Stock",
+      title: notification.title || "",
+      message: notification.message || "",
     };
 
     if (ioInstance) {
       // 1. Broadcast to all connected admins in 'admins' room
       ioInstance.to("admins").emit("adminNotification", notificationData);
-      ioInstance.to("admins").emit("newAppOrderReceived", {
-        orderId: notification.dummyOrderId || notification.orderId,
-        mongoOrderId: notification.orderId,
-        totalunReadCount: totalUnread,
-        orderType: notification.orderType || "appOrder",
-        salesExecutiveName: notification.salesExecutiveName || "",
-      });
+
+      if (notification.orderType === "lowStock") {
+        ioInstance.to("admins").emit("lowStockAlert", {
+          id: notification._id,
+          productId: notification.productId,
+          productName: notification.productName,
+          category: notification.category,
+          currentStock: notification.currentStock,
+          minSafetyStock: notification.minSafetyStock,
+          stockStatus: notification.stockStatus,
+          title: notification.title,
+          message: notification.message,
+          totalunReadCount: totalUnread,
+        });
+      }
+
+      if (notification.orderType === "appOrder" || !notification.orderType) {
+        ioInstance.to("admins").emit("newAppOrderReceived", {
+          orderId: notification.dummyOrderId || notification.orderId,
+          mongoOrderId: notification.orderId,
+          totalunReadCount: totalUnread,
+          orderType: notification.orderType || "appOrder",
+          salesExecutiveName: notification.salesExecutiveName || "",
+        });
+      }
 
       if (notification.orderType === "salesOrder") {
         ioInstance.to("admins").emit("newSalesOrderReceived", {
