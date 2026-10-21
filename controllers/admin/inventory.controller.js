@@ -41,6 +41,8 @@ const getStatusBadge = (status) => {
       return { text: "Low Stock", color: "orange", bgHex: "#FEF7E0", textHex: "#B06000" };
     case "Out of Stock":
       return { text: "Out of Stock", color: "red", bgHex: "#FCE8E6", textHex: "#C5221F" };
+    case "Not Configured":
+      return { text: "Not Configured", color: "gray", bgHex: "#F1F3F4", textHex: "#5F6368" };
     default:
       return { text: status, color: "gray", bgHex: "#F1F3F4", textHex: "#5F6368" };
   }
@@ -77,35 +79,70 @@ const getInventoryList = async (req, res) => {
       query.category = { $regex: new RegExp(`^${category}$`, "i") };
     }
 
-    // 3. Status filter
-    if (statusFilter) {
+    // 3. Status filter & Configured separation
+    const isUnconfiguredRequested =
+      statusFilter.toLowerCase() === "not configured" ||
+      statusFilter.toLowerCase() === "not_configured" ||
+      statusFilter.toLowerCase() === "unconfigured" ||
+      req.query.configured === "false";
+
+    if (isUnconfiguredRequested) {
+      query.$or = [
+        { isConfigured: false },
+        { isConfigured: { $exists: false } },
+        { minSafetyStock: null },
+        { minSafetyStock: { $exists: false } },
+      ];
+    } else if (statusFilter) {
+      const configuredCondition = {
+        isConfigured: true,
+        minSafetyStock: { $ne: null },
+      };
+
       if (statusFilter.toLowerCase() === "out of stock") {
-        query.$or = [
-          { stock: { $lte: 0 } },
-          { stock: null },
-          { stock: { $exists: false } },
+        query.$and = [
+          configuredCondition,
+          {
+            $or: [
+              { stock: { $lte: 0 } },
+              { stock: null },
+              { stock: { $exists: false } },
+            ],
+          },
         ];
       } else if (statusFilter.toLowerCase() === "low stock") {
-        query.$expr = {
-          $and: [
-            { $gt: [{ $ifNull: ["$stock", 0] }, 0] },
-            { $ne: ["$minSafetyStock", null] },
-            { $lte: [{ $ifNull: ["$stock", 0] }, "$minSafetyStock"] },
-          ],
-        };
+        query.$and = [
+          configuredCondition,
+          {
+            $expr: {
+              $and: [
+                { $gt: [{ $ifNull: ["$stock", 0] }, 0] },
+                { $ne: ["$minSafetyStock", null] },
+                { $lte: [{ $ifNull: ["$stock", 0] }, "$minSafetyStock"] },
+              ],
+            },
+          },
+        ];
       } else if (statusFilter.toLowerCase() === "available") {
-        query.$expr = {
-          $and: [
-            { $gt: [{ $ifNull: ["$stock", 0] }, 0] },
-            {
-              $or: [
-                { $eq: ["$minSafetyStock", null] },
+        query.$and = [
+          configuredCondition,
+          {
+            $expr: {
+              $and: [
+                { $gt: [{ $ifNull: ["$stock", 0] }, 0] },
                 { $gt: [{ $ifNull: ["$stock", 0] }, "$minSafetyStock"] },
               ],
             },
-          ],
-        };
+          },
+        ];
+      } else if (statusFilter.toLowerCase() === "all") {
+        Object.assign(query, configuredCondition);
       }
+    } else if (req.query.configured === "true") {
+      Object.assign(query, {
+        isConfigured: true,
+        minSafetyStock: { $ne: null },
+      });
     }
 
     const [totalRecords, products] = await Promise.all([
@@ -127,8 +164,18 @@ const getInventoryList = async (req, res) => {
         p.minSafetyStock !== null && p.minSafetyStock !== undefined
           ? Number(p.minSafetyStock)
           : null;
-      const status = calculateStockStatus(stock, minSafetyStock);
-      const badge = getStatusBadge(status);
+      
+      const isItemConfigured = Boolean(
+        p.isConfigured && p.minSafetyStock !== null && p.minSafetyStock !== undefined
+      );
+
+      const status = isItemConfigured
+        ? calculateStockStatus(stock, minSafetyStock)
+        : "Not Configured";
+
+      const badge = isItemConfigured
+        ? getStatusBadge(status)
+        : { text: "Not Configured", color: "gray", bgHex: "#F1F3F4", textHex: "#5F6368" };
 
       return {
         srNo: skip + idx + 1,
@@ -143,7 +190,7 @@ const getInventoryList = async (req, res) => {
         minSafetyStock,
         status,
         badge,
-        isConfigured: p.isConfigured || false,
+        isConfigured: isItemConfigured,
         createdAt: p.createdAt,
       };
     });
