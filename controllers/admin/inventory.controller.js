@@ -68,23 +68,27 @@ const getInventoryList = async (req, res) => {
     const category = typeof req.query.category === "string" ? req.query.category.trim() : "";
     const statusFilter = typeof req.query.status === "string" ? req.query.status.trim() : "";
 
-    const query = {};
+    const andConditions = [];
 
     // 1. Search filter
     if (search) {
-      query.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { model: { $regex: search, $options: "i" } },
-        { category: { $regex: search, $options: "i" } },
-      ];
+      andConditions.push({
+        $or: [
+          { name: { $regex: search, $options: "i" } },
+          { model: { $regex: search, $options: "i" } },
+          { category: { $regex: search, $options: "i" } },
+        ],
+      });
     }
 
     // 2. Category filter
     if (category) {
-      query.category = { $regex: new RegExp(`^${category}$`, "i") };
+      andConditions.push({
+        category: { $regex: new RegExp(`^${category}$`, "i") },
+      });
     }
 
-    // 3. Status filter & Configured separation
+    // 3. Status filter & Configured vs Unconfigured separation
     const isUnconfiguredRequested =
       statusFilter.toLowerCase() === "not configured" ||
       statusFilter.toLowerCase() === "not_configured" ||
@@ -92,63 +96,55 @@ const getInventoryList = async (req, res) => {
       req.query.configured === "false";
 
     if (isUnconfiguredRequested) {
-      query.$or = [
-        { isConfigured: false },
-        { isConfigured: { $exists: false } },
-        { minSafetyStock: null },
-        { minSafetyStock: { $exists: false } },
-      ];
-    } else if (statusFilter) {
-      const configuredCondition = {
+      // Return ONLY unconfigured products
+      andConditions.push({
+        $or: [
+          { isConfigured: false },
+          { isConfigured: { $exists: false } },
+          { isConfigured: null },
+          { minSafetyStock: null },
+          { minSafetyStock: { $exists: false } },
+        ],
+      });
+    } else {
+      // Default / "All" / "Available" / "Low Stock" / "Out of Stock":
+      // STRICTLY MUST BE CONFIGURED! Unconfigured items must NEVER appear in All Configured or standard status tabs.
+      andConditions.push({
         isConfigured: true,
-        minSafetyStock: { $ne: null },
-      };
+        minSafetyStock: { $ne: null, $exists: true },
+      });
 
       if (statusFilter.toLowerCase() === "out of stock") {
-        query.$and = [
-          configuredCondition,
-          {
-            $or: [
-              { stock: { $lte: 0 } },
-              { stock: null },
-              { stock: { $exists: false } },
+        andConditions.push({
+          $or: [
+            { stock: { $lte: 0 } },
+            { stock: null },
+            { stock: { $exists: false } },
+          ],
+        });
+      } else if (statusFilter.toLowerCase() === "low stock") {
+        andConditions.push({
+          $expr: {
+            $and: [
+              { $gt: [{ $ifNull: ["$stock", 0] }, 0] },
+              { $ne: ["$minSafetyStock", null] },
+              { $lte: [{ $ifNull: ["$stock", 0] }, "$minSafetyStock"] },
             ],
           },
-        ];
-      } else if (statusFilter.toLowerCase() === "low stock") {
-        query.$and = [
-          configuredCondition,
-          {
-            $expr: {
-              $and: [
-                { $gt: [{ $ifNull: ["$stock", 0] }, 0] },
-                { $ne: ["$minSafetyStock", null] },
-                { $lte: [{ $ifNull: ["$stock", 0] }, "$minSafetyStock"] },
-              ],
-            },
-          },
-        ];
+        });
       } else if (statusFilter.toLowerCase() === "available") {
-        query.$and = [
-          configuredCondition,
-          {
-            $expr: {
-              $and: [
-                { $gt: [{ $ifNull: ["$stock", 0] }, 0] },
-                { $gt: [{ $ifNull: ["$stock", 0] }, "$minSafetyStock"] },
-              ],
-            },
+        andConditions.push({
+          $expr: {
+            $and: [
+              { $gt: [{ $ifNull: ["$stock", 0] }, 0] },
+              { $gt: [{ $ifNull: ["$stock", 0] }, "$minSafetyStock"] },
+            ],
           },
-        ];
-      } else if (statusFilter.toLowerCase() === "all") {
-        Object.assign(query, configuredCondition);
+        });
       }
-    } else if (req.query.configured === "true") {
-      Object.assign(query, {
-        isConfigured: true,
-        minSafetyStock: { $ne: null },
-      });
     }
+
+    const query = andConditions.length > 0 ? { $and: andConditions } : {};
 
     const [totalRecords, products] = await Promise.all([
       Product.countDocuments(query),
