@@ -294,7 +294,7 @@ const adjustStock = async (req, res) => {
         if (previousStock < parsedQty) {
           return res.status(400).json({
             success: false,
-            message: `Cannot mark ${parsedQty} item(s) as ${cleanCorrection}. Only ${previousStock} item(s) currently available in stock.`,
+            message: `Cannot mark ${parsedQty} item(s) as ${cleanCorrection}. Only ${previousStock} item(s) currently available in stock. Product stock cannot be negative.`,
           });
         }
         newStock = previousStock - parsedQty;
@@ -307,7 +307,7 @@ const adjustStock = async (req, res) => {
         if (previousStock < parsedQty) {
           return res.status(400).json({
             success: false,
-            message: `Cannot stock out ${parsedQty} item(s). Only ${previousStock} item(s) currently available in stock.`,
+            message: `Cannot stock out ${parsedQty} item(s). Only ${previousStock} item(s) currently available in stock. Product stock cannot be negative.`,
           });
         }
         newStock = previousStock - parsedQty;
@@ -319,6 +319,14 @@ const adjustStock = async (req, res) => {
           success: false,
           message: "Unsupported correction type",
         });
+    }
+
+    // Safety guard: Product stock must never become negative under any circumstance
+    if (newStock < 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Product stock cannot become negative. Current stock is ${previousStock}, requested adjustment would result in ${newStock}.`,
+      });
     }
 
     // 6. Update Product document
@@ -493,7 +501,7 @@ const configureProduct = async (req, res) => {
     if (isNaN(parsedMin) || parsedMin < 0) {
       return res.status(400).json({
         success: false,
-        message: "minSafetyStock must be a non-negative number (0 or greater)",
+        message: "minSafetyStock must be a non-negative number (0 or greater). Product safety stock cannot be negative.",
       });
     }
 
@@ -564,7 +572,7 @@ const updateConfiguration = async (req, res) => {
     if (isNaN(parsedMin) || parsedMin < 0) {
       return res.status(400).json({
         success: false,
-        message: "minSafetyStock must be a non-negative number (0 or greater)",
+        message: "minSafetyStock must be a non-negative number (0 or greater). Product safety stock cannot be negative.",
       });
     }
 

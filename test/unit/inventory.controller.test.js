@@ -133,6 +133,18 @@ describe("Admin Inventory Controller - Unit Tests", () => {
       assert.strictEqual(jsonResponse.success, false);
       assert.ok(jsonResponse.message.includes("positive integer greater than 0"));
     });
+
+    it("should return 400 when quantity is negative", async () => {
+      const validId = "60c72b2f9b1d8b0015b6d9a1";
+      const req = { body: { productId: validId, correction: "Stock In", quantity: -10 } };
+      const res = mockRes();
+      await inventoryController.adjustStock(req, res);
+      const { statusCode, jsonResponse } = res.getData();
+
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.ok(jsonResponse.message.includes("positive integer greater than 0"));
+    });
   });
 
   describe("configureProduct Validation", () => {
@@ -205,6 +217,18 @@ describe("Admin Inventory Controller - Unit Tests", () => {
       assert.strictEqual(statusCode, 400);
       assert.strictEqual(jsonResponse.success, false);
       assert.ok(jsonResponse.message.includes("minSafetyStock is required"));
+    });
+
+    it("should return 400 when minSafetyStock is negative", async () => {
+      const validId = "60c72b2f9b1d8b0015b6d9a1";
+      const req = { params: { productId: validId }, body: { minSafetyStock: -8 } };
+      const res = mockRes();
+      await inventoryController.updateConfiguration(req, res);
+      const { statusCode, jsonResponse } = res.getData();
+
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.ok(jsonResponse.message.includes("non-negative number"));
     });
   });
 
