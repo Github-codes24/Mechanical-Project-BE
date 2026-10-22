@@ -278,6 +278,7 @@ const getSalesOrderByIdAdmin = async (req, res) => {
       date: orderDoc.date || orderDoc.createdAt,
       status: orderDoc.status || "Pending",
       subTotal: orderDoc.subTotal || 0,
+      executiveLocation: orderDoc.executiveLocation || null,
       discountPercentage: orderDoc.discountPercentage || 0,
       discountAmount: orderDoc.discountAmount || 0,
       deliveryCharge: orderDoc.deliveryCharge || 0,

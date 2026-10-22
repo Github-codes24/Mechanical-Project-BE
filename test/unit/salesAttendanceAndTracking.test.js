@@ -58,6 +58,36 @@ describe("Sales Attendance, Live Tracking & Admin Fleet Controller - Unit Tests"
         trackingHelper.toGeoJSONPoint(100, 200);
       }, /Invalid coordinate pair/);
     });
+
+    it("should resolve direct coordinates from reqBody in resolveExecutiveLocation", async () => {
+      const loc = await trackingHelper.resolveExecutiveLocation(null, {
+        lat: 26.8467,
+        lng: 80.9462,
+        address: "Hazratganj, Lucknow",
+      });
+      assert.ok(loc !== null);
+      assert.strictEqual(loc.lat, 26.8467);
+      assert.strictEqual(loc.lng, 80.9462);
+      assert.strictEqual(loc.address, "Hazratganj, Lucknow");
+      assert.ok(loc.capturedAt instanceof Date);
+    });
+
+    it("should resolve direct coordinates from headers in resolveExecutiveLocation", async () => {
+      const loc = await trackingHelper.resolveExecutiveLocation(null, {}, {
+        "x-latitude": "28.6139",
+        "x-longitude": "77.2090",
+        "x-address": "Connaught Place, New Delhi",
+      });
+      assert.ok(loc !== null);
+      assert.strictEqual(loc.lat, 28.6139);
+      assert.strictEqual(loc.lng, 77.209);
+      assert.strictEqual(loc.address, "Connaught Place, New Delhi");
+    });
+
+    it("should return null when no coordinates and no executiveId provided", async () => {
+      const loc = await trackingHelper.resolveExecutiveLocation(null, {}, {});
+      assert.strictEqual(loc, null);
+    });
   });
 
   describe("Sales Attendance Controller Exports and Validation", () => {

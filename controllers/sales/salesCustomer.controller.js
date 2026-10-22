@@ -8,6 +8,7 @@ const adminNotification = require("../../models/adminNotificationModel");
 const { createNotificationForAdmin } = require("../../utils/socketHandler");
 const { cloudinary } = require("../../utils/cloudinary");
 const { formatCurrency, formatOrderId, formatDateTime } = require("./salesDashboard.controller");
+const { resolveExecutiveLocation } = require("../../utils/trackingHelper");
 
 /**
  * 1. FORM HELPER: GET CUSTOMER TYPES DROPDOWN
@@ -350,6 +351,9 @@ const createCustomer = async (req, res) => {
       .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
       .join(" ");
 
+    // 10.5 Resolve Executive GPS Location & Full Address
+    const executiveLocation = await resolveExecutiveLocation(executive?._id, req.body, req.headers);
+
     // 11. Create new User with tracking fields
     const newUser = new User({
       userId,
@@ -365,6 +369,7 @@ const createCustomer = async (req, res) => {
       isKycSubmitted: true,
       createdBy: "salesExecutive",
       salesExecutiveId: executive ? executive._id : null,
+      executiveLocation: executiveLocation || null,
       isPhoneVerified: true,
     });
     await newUser.save();

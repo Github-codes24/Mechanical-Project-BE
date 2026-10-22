@@ -98,6 +98,12 @@ const paymentSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    executiveLocation: {
+      lat: { type: Number, default: null },
+      lng: { type: Number, default: null },
+      address: { type: String, default: "" },
+      capturedAt: { type: Date, default: null },
+    },
     approvedDate: {
       type: Date,
       default: null,

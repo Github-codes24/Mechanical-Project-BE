@@ -9,6 +9,7 @@ const adminNotification = require("../../models/adminNotificationModel");
 const { createNotificationForAdmin } = require("../../utils/socketHandler");
 const generateOrderId = require("../../utils/generateOrderId");
 const { formatCurrency, formatOrderId, formatDateTime, getDateRange } = require("./salesDashboard.controller");
+const { resolveExecutiveLocation } = require("../../utils/trackingHelper");
 
 /**
  * Generate a clean Sales Order ID (e.g. ODN000000123)
@@ -333,6 +334,9 @@ const createSalesOrder = async (req, res) => {
     // 5. Unique Order ID
     const orderId = await generateSalesOrderId();
 
+    // 5.5 Resolve Executive GPS Location & Full Address
+    const executiveLocation = await resolveExecutiveLocation(executive?._id, req.body, req.headers);
+
     // 6. Save in dedicated SalesOrder collection
     const newSalesOrder = new SalesOrder({
       orderId,
@@ -348,6 +352,7 @@ const createSalesOrder = async (req, res) => {
       pendingAmount: totalPayableAmount,
       deliveryCharge: 0,
       status: "Pending",
+      executiveLocation: executiveLocation || null,
       orderRemark: orderRemark ? orderRemark.toString().trim() : "",
       date: new Date(),
     });
@@ -516,6 +521,7 @@ const getSalesOrderDetails = async (req, res) => {
         date: order.date || order.createdAt,
         dateTimeFormatted: formatDateTime(order.date || order.createdAt),
         deliveryAddress: customerAddress,
+        executiveLocation: order.executiveLocation || null,
         products: (order.products || []).map((p) => ({
           productId: p.productId,
           name: p.name,

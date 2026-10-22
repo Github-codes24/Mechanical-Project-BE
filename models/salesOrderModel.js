@@ -170,6 +170,12 @@ const salesOrderSchema = new mongoose.Schema(
       default: "",
       trim: true,
     },
+    executiveLocation: {
+      lat: { type: Number, default: null },
+      lng: { type: Number, default: null },
+      address: { type: String, default: "" },
+      capturedAt: { type: Date, default: null },
+    },
     date: {
       type: Date,
       default: Date.now,

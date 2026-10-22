@@ -279,10 +279,10 @@ exports.getUserById = async (req, res) => {
 
       let user = null;
       if (mongoose.Types.ObjectId.isValid(userId)) {
-          user = await User.findById(userId);
+          user = await User.findById(userId).populate("salesExecutiveId", "executiveName name email phone mobile employeeId profileImage");
       }
       if (!user) {
-          user = await User.findOne({ userId });
+          user = await User.findOne({ userId }).populate("salesExecutiveId", "executiveName name email phone mobile employeeId profileImage");
       }
 
       if (!user) {

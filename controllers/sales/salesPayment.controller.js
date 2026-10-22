@@ -6,6 +6,7 @@ const adminNotification = require("../../models/adminNotificationModel");
 const generateTransactionId = require("../../utils/generateTransactionId");
 const { createNotificationForAdmin } = require("../../utils/socketHandler");
 const { formatCurrency, formatOrderId, formatDateTime, getDateRange } = require("./salesDashboard.controller");
+const { resolveExecutiveLocation } = require("../../utils/trackingHelper");
 
 /**
  * 1. GET CUSTOMER PAYMENT SUMMARY FOR CREATE PAYMENT SCREEN
@@ -255,6 +256,9 @@ const createSalesPayment = async (req, res) => {
     // Generate unique transaction ID
     const transactionId = await generateTransactionId();
 
+    // Resolve Executive GPS Location & Full Address
+    const executiveLocation = await resolveExecutiveLocation(executive?._id, req.body, req.headers);
+
     const newPayment = new Payment({
       transactionId,
       customerName: customer.fullName || customer.userId || "Customer",
@@ -274,6 +278,7 @@ const createSalesPayment = async (req, res) => {
       createdBy: "salesExecutive",
       salesExecutiveId: executive ? executive._id : null,
       salesExecutiveName: executive ? executive.executiveName : "Sales Executive",
+      executiveLocation: executiveLocation || null,
       remark: remark || remarks ? (remark || remarks).toString().trim() : "",
       date: date ? new Date(date) : new Date(),
     });
@@ -558,7 +563,9 @@ const getSalesPaymentDetails = async (req, res) => {
         },
         workflow: {
           createdBy: payment.createdBy,
+          salesExecutiveId: payment.salesExecutiveId,
           salesExecutiveName: payment.salesExecutiveName,
+          executiveLocation: payment.executiveLocation || null,
           approvedDate: payment.approvedDate || null,
           rejectedDate: payment.rejectedDate || null,
           rejectionReason: payment.rejectionReason || "",
