@@ -9,6 +9,7 @@ describe("SalesExecutive.controller exports and validation", () => {
     assert.strictEqual(typeof salesExecutiveController.deleteSalesExecutive, "function");
     assert.strictEqual(typeof salesExecutiveController.getAllSalesExecutives, "function");
     assert.strictEqual(typeof salesExecutiveController.getSalesExecutiveById, "function");
+    assert.strictEqual(typeof salesExecutiveController.toggleSalesExecutiveStatus, "function");
   });
 
   it("should return 400 when createSalesExecutive is called with missing fields", async () => {
@@ -362,5 +363,64 @@ describe("SalesExecutive.controller exports and validation", () => {
     assert.strictEqual(statusCode, 400);
     assert.strictEqual(jsonResponse.success, false);
     assert.ok(jsonResponse.message.includes("Invalid gender"));
+  });
+
+  it("should return 400 when toggleSalesExecutiveStatus is called with invalid ObjectId", async () => {
+    let statusCode = 0;
+    let jsonResponse = null;
+
+    const req = { params: { id: "invalid-id" }, body: { status: "inactive" } };
+    const res = {
+      status: (code) => {
+        statusCode = code;
+        return {
+          json: (data) => {
+            jsonResponse = data;
+            return data;
+          },
+        };
+      },
+    };
+
+    await salesExecutiveController.toggleSalesExecutiveStatus(req, res);
+    assert.strictEqual(statusCode, 400);
+    assert.strictEqual(jsonResponse.success, false);
+    assert.ok(jsonResponse.message.includes("Invalid Sales Executive ID format"));
+  });
+
+  it("should return 400 when toggleSalesExecutiveStatus is called with invalid status value", async () => {
+    let statusCode = 0;
+    let jsonResponse = null;
+
+    const mongoose = require("mongoose");
+    const validFakeId = new mongoose.Types.ObjectId().toString();
+
+    // Mock findById to simulate executive found
+    const originalFindById = mongoose.models?.SalesExecutive?.findById;
+    const SalesExecutive = require("../../models/salesExecutiveModel");
+    const mockFindById = SalesExecutive.findById;
+    SalesExecutive.findById = async () => ({ _id: validFakeId, status: "active", save: async () => {} });
+
+    const req = { params: { id: validFakeId }, body: { status: "suspended" } };
+    const res = {
+      status: (code) => {
+        statusCode = code;
+        return {
+          json: (data) => {
+            jsonResponse = data;
+            return data;
+          },
+        };
+      },
+    };
+
+    try {
+      await salesExecutiveController.toggleSalesExecutiveStatus(req, res);
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.ok(jsonResponse.message.includes("Invalid status value"));
+    } finally {
+      SalesExecutive.findById = mockFindById;
+    }
   });
 });

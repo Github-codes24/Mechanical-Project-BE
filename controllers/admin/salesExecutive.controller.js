@@ -1,5 +1,10 @@
 const mongoose = require("mongoose");
 const SalesExecutive = require("../../models/salesExecutiveModel");
+const SalesAttendance = require("../../models/salesAttendanceModel");
+const {
+  emitExecutiveAccountStatus,
+  emitAttendanceUpdate,
+} = require("../../utils/socketHandler");
 
 // Helper: Parse dates in DD/MM/YYYY, DD-MM-YYYY, YYYY-MM-DD or ISO format
 const parseDate = (dateStr) => {
@@ -448,14 +453,50 @@ const updateSalesExecutive = async (req, res) => {
     }
 
     // 9. Status
+    let statusChangedToInactive = false;
     if (status !== undefined) {
       const cleanStatus = status.toString().trim().toLowerCase();
       if (["active", "inactive"].includes(cleanStatus)) {
+        if (cleanStatus === "inactive" && executive.status !== "inactive") {
+          statusChangedToInactive = true;
+        }
         executive.status = cleanStatus;
       }
     }
 
     const updatedExecutive = await executive.save();
+
+    // If deactivated, auto-checkout any active shift and emit real-time alert
+    if (statusChangedToInactive) {
+      try {
+        if (mongoose.connection.readyState === 1) {
+          const activeAttendance = await SalesAttendance.findOne({
+            executiveId: executive._id,
+            status: "active",
+          });
+          if (activeAttendance) {
+            activeAttendance.status = "completed";
+            activeAttendance.punchOutTime = new Date();
+            activeAttendance.punchOutReason = "Auto-checkout: Account deactivated by admin";
+            await activeAttendance.save();
+
+            emitAttendanceUpdate({
+              executiveId: executive._id,
+              status: "completed",
+              message: "Executive checked out due to account deactivation",
+            });
+          }
+        }
+      } catch (attErr) {
+        console.error("Error auto-closing attendance on deactivation:", attErr);
+      }
+
+      emitExecutiveAccountStatus(executive._id, {
+        code: "ACCOUNT_INACTIVE",
+        status: "inactive",
+        message: "Your account is deactivated. Please contact administrator.",
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -668,10 +709,95 @@ const getSalesExecutiveById = async (req, res) => {
   }
 };
 
+/**
+ * 6. QUICK TOGGLE SALES EXECUTIVE STATUS (Active <-> Inactive)
+ */
+const toggleSalesExecutiveStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    let { status } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid Sales Executive ID format" });
+    }
+
+    const executive = await SalesExecutive.findById(id);
+    if (!executive) {
+      return res.status(404).json({ success: false, message: "Sales Executive not found" });
+    }
+
+    let targetStatus;
+    if (status !== undefined && status !== null && status !== "") {
+      const clean = status.toString().trim().toLowerCase();
+      if (!["active", "inactive"].includes(clean)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid status value. Allowed values are 'active' or 'inactive'",
+        });
+      }
+      targetStatus = clean;
+    } else {
+      targetStatus = executive.status === "active" ? "inactive" : "active";
+    }
+
+    executive.status = targetStatus;
+    const updatedExecutive = await executive.save();
+
+    if (targetStatus === "inactive") {
+      try {
+        if (mongoose.connection.readyState === 1) {
+          const activeAttendance = await SalesAttendance.findOne({
+            executiveId: executive._id,
+            status: "active",
+          });
+          if (activeAttendance) {
+            activeAttendance.status = "completed";
+            activeAttendance.punchOutTime = new Date();
+            activeAttendance.punchOutReason = "Auto-checkout: Account deactivated by admin";
+            await activeAttendance.save();
+
+            emitAttendanceUpdate({
+              executiveId: executive._id,
+              status: "completed",
+              message: "Executive checked out due to account deactivation",
+            });
+          }
+        }
+      } catch (attErr) {
+        console.error("Error auto-closing attendance on toggle:", attErr);
+      }
+
+      emitExecutiveAccountStatus(executive._id, {
+        code: "ACCOUNT_INACTIVE",
+        status: "inactive",
+        message: "Your account is deactivated. Please contact administrator.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Sales Executive marked as ${targetStatus} successfully`,
+      data: {
+        _id: updatedExecutive._id,
+        executiveName: updatedExecutive.executiveName,
+        status: updatedExecutive.status,
+      },
+    });
+  } catch (error) {
+    console.error("Error toggling sales executive status:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error while updating status",
+      error: error.message,
+    });
+  }
+};
+
 module.exports = {
   createSalesExecutive,
   updateSalesExecutive,
   deleteSalesExecutive,
   getAllSalesExecutives,
   getSalesExecutiveById,
+  toggleSalesExecutiveStatus,
 };

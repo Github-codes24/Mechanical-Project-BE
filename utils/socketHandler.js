@@ -17,6 +17,14 @@ const socketHandler = (io) => {
       activeUsers.set(userId, socket.id);
       console.log(`User ${userId} registered with socket ID ${socket.id}`);
     });
+
+    // sales executive socket ID
+    socket.on("registerExecutive", (executiveId) => {
+      if (executiveId) {
+        socket.join(`executive_${executiveId}`);
+        console.log(`Sales Executive ${executiveId} registered with socket ID ${socket.id} (joined room 'executive_${executiveId}')`);
+      }
+    });
  
     //admin socket Id
     socket.on("registerAdmin", (adminId) => {
@@ -189,11 +197,30 @@ const emitAttendanceUpdate = (data) => {
   }
 };
 
+/**
+ * Emits real-time account status update (e.g. deactivation / inactive) to a specific sales executive
+ */
+const emitExecutiveAccountStatus = (executiveId, data = {}) => {
+  if (!ioInstance || !executiveId) return;
+  const payload = {
+    success: false,
+    code: data.code || "ACCOUNT_INACTIVE",
+    accountStatus: data.status || "inactive",
+    message: data.message || "Your account is deactivated. Please contact administrator.",
+    timestamp: new Date(),
+  };
+
+  ioInstance.to(`executive_${executiveId}`).emit("account:deactivated", payload);
+  ioInstance.to(`executive_${executiveId}`).emit("account:status_changed", payload);
+  console.log(`Emitted account:deactivated to room executive_${executiveId}`);
+};
+
 module.exports = {
   socketHandler,
   emitNotification,
   createNotificationForAdmin,
   emitLiveLocationUpdate,
   emitAttendanceUpdate,
+  emitExecutiveAccountStatus,
   getIo: () => ioInstance,
 };

@@ -114,6 +114,8 @@ const login = async (req, res) => {
     if (executive.status === "inactive") {
       return res.status(403).json({
         success: false,
+        code: "ACCOUNT_INACTIVE",
+        accountStatus: "inactive",
         message: "Your account is deactivated. Please contact administrator.",
       });
     }

@@ -7,6 +7,7 @@ const {
   deleteSalesExecutive,
   getAllSalesExecutives,
   getSalesExecutiveById,
+  toggleSalesExecutiveStatus,
 } = require("../../controllers/admin/salesExecutive.controller");
 
 const upload = multer({ storage });
@@ -25,11 +26,17 @@ salesExecutiveRouter.get("/", getAllSalesExecutives);
 salesExecutiveRouter.get("/getById/:id", getSalesExecutiveById);
 salesExecutiveRouter.get("/:id", getSalesExecutiveById);
 
-// 4. Update / Edit Sales Executive
+// 4. Quick Toggle Status (Active / Inactive)
+salesExecutiveRouter.patch("/status/:id", toggleSalesExecutiveStatus);
+salesExecutiveRouter.put("/status/:id", toggleSalesExecutiveStatus);
+salesExecutiveRouter.patch("/:id/status", toggleSalesExecutiveStatus);
+salesExecutiveRouter.put("/:id/status", toggleSalesExecutiveStatus);
+
+// 5. Update / Edit Sales Executive
 salesExecutiveRouter.put("/update/:id", upload.fields([{ name: "image", maxCount: 1 }]), updateSalesExecutive);
 salesExecutiveRouter.put("/:id", upload.fields([{ name: "image", maxCount: 1 }]), updateSalesExecutive);
 
-// 5. Delete Sales Executive
+// 6. Delete Sales Executive
 salesExecutiveRouter.delete("/delete/:id", deleteSalesExecutive);
 salesExecutiveRouter.delete("/:id", deleteSalesExecutive);
 
