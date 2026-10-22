@@ -4428,6 +4428,10 @@ const getAllUsersPayments = async (req, res) => {
         remark: payment.remark || "",
         paymentAmount: payment.paymentAmount || 0,
         balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
+        createdBy: payment.createdBy || "admin",
+        salesExecutiveId: payment.salesExecutiveId || null,
+        salesExecutiveName: payment.salesExecutiveName || "",
+        executiveLocation: payment.executiveLocation || null,
       };
       if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
         result.newOrderPendingAmount = payment.ordersPendingAmount;

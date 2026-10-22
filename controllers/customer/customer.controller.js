@@ -279,10 +279,10 @@ exports.getUserById = async (req, res) => {
 
       let user = null;
       if (mongoose.Types.ObjectId.isValid(userId)) {
-          user = await User.findById(userId).populate("salesExecutiveId", "executiveName name email phone mobile employeeId profileImage");
+          user = await User.findById(userId).populate("salesExecutiveId", "executiveName name email phone mobile mobileNumber employeeId profileImage image");
       }
       if (!user) {
-          user = await User.findOne({ userId }).populate("salesExecutiveId", "executiveName name email phone mobile employeeId profileImage");
+          user = await User.findOne({ userId }).populate("salesExecutiveId", "executiveName name email phone mobile mobileNumber employeeId profileImage image");
       }
 
       if (!user) {
@@ -310,7 +310,9 @@ exports.getUserById = async (req, res) => {
 
       return res.status(200).json({
         data: user,
+        user: user,
         kyc: kyc || null,
+        kycDetails: kyc || null,
         status,
         statusMessage,
         success: true,
