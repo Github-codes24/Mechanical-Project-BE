@@ -514,5 +514,32 @@ describe('Routes Integration Tests', () => {
       assert.ok(Array.isArray(data.data));
     });
   });
+
+  describe('Sales Customer Visit Routes Integration', () => {
+    it('POST /api/sales/visits/add should reach route and require executive token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/visits/add`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('GET /api/sales/visits/my-visits should reach route and require executive token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/visits/my-visits`);
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('GET /api/sales/visits/form/customers should reach route and require executive token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/visits/form/customers`);
+      assert.strictEqual(res.status, 401);
+    });
+
+    it('GET /api/sales/visits/details/invalid-id should reach route and require executive token (401, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/sales/visits/details/invalid-id`);
+      assert.strictEqual(res.status, 401);
+    });
+  });
 });
+
 

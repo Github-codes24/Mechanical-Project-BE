@@ -53,6 +53,10 @@ Comprehensive API documentation for the **Sales Mobile Application**, covering *
 | **Customers** | `POST` | `/api/sales/customers/create` | Bearer Token | **Add Customer Action** |
 | **Customers** | `GET` | `/api/sales/customers/details/:customerId` | Bearer Token | **Customer Details Screen** |
 | **Customers** | `PUT` | `/api/sales/customers/update/:customerId` | Bearer Token | **Edit Customer Action** |
+| **Visits** | `GET` | `/api/sales/visits/form/customers` | Bearer Token | **Screen 2: Choose Customer Dropdown** |
+| **Visits** | `POST` | `/api/sales/visits/add` | Bearer Token | **Screen 2: Add Visit Data Action** |
+| **Visits** | `GET` | `/api/sales/visits/my-visits` | Bearer Token | **Screen 4: My Visit Screen (with Date Filters)** |
+| **Visits** | `GET` | `/api/sales/visits/details/:visitId` | Bearer Token | **Single Visit Details** |
 
 ---
 
@@ -1198,6 +1202,277 @@ Allows the Sales Executive to update customer profile fields, shop address, or r
       "shopImage": "https://res.cloudinary.com/.../shop.jpg",
       "status": "pending"
     }
+  }
+}
+```
+
+```
+
+---
+
+# 6. Customer Visit Management Module
+
+> **Postman Collection:** [`Sales_Customer_Visit_Postman_Collection.json`](file:///d:/technokrate/Mechanical-Project-BE/Sales_Customer_Visit_Postman_Collection.json)  
+> Direct import karke saare 10 requests with automated bearer token scripts test kar sakte hain.
+
+Covers the full **Sales Executive Customer Visit Flow** matching Figma screens:
+* **Screen 1 (Home Screen):** "Add Visit" trigger button on Punch In card.
+* **Screen 2 (Add Customer Visit Screen):** Customer dropdown, multi-select reason checkboxes (`Customer Onboarding`, `Order Creation`, `Payment Collection`, `Others`), custom reason input, location pin + address display, and "Add Visit Data" submit action.
+* **Screen 3 (Account Screen):** "My Visit >" navigation item.
+* **Screen 4 (My Visit History Screen):** Filter pills (`Today`, `This Week`, `This Month`, `This Year`, `Custom Date`), date pickers (`From Date`, `To Date`), and list of cards with Customer Initials Avatar (`PA`), name, formatted date-time, reason, and location.
+
+---
+
+### 🎨 Visual Design & Initials Auto-Generation Logic
+* **Initials Circle Avatar (`PA`):**
+  In **Screen 4 (My Visit Screen)**, each card on the left displays a circular badge with two letters (e.g. `PA` for **P**roCare **A**utomotive).
+  * **Rule:** First letter of the first word + first letter of the second word in uppercase:
+    * `"ProCare Automotive"` $\rightarrow$ **`"PA"`**
+    * `"Raju Motors"` $\rightarrow$ **`"RM"`**
+    * `"Kisan Auto Center"` $\rightarrow$ **`"KA"`**
+    * `"AutoCorp"` (single word) $\rightarrow$ **`"AU"`** (first two letters)
+  * **Frontend UI Behavior:** If customer has a profile photo (`customerImage !== null`), the app renders their photo. If photo is missing or `null`, the app directly renders the initials badge `PA` inside the circle!
+
+---
+
+### 6.1 Choose Customer Dropdown (Screen 2)
+Fetches approved retail & wholesale customers for the dropdown picker in the **Add Customer Visit** screen. When selected, the frontend automatically populates the customer's address at the bottom of the form.
+
+* **URL:** `/api/sales/visits/form/customers` *(or existing alias `/api/sales/orders/form/customers`)*
+* **Method:** `GET`
+* **Headers:** `Authorization: Bearer <token>`
+* **Auth Required:** Yes
+* **Query Parameters:**
+  * `search` *(optional)*: Search customer by name, phone, or address
+  * `limit` *(optional, default: `500`)*: Max records to return
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Customers for visit dropdown fetched successfully",
+  "data": [
+    {
+      "_id": "6ad1d6b398da39d09703a093",
+      "userId": "PROCARE",
+      "fullName": "ProCare Automotive",
+      "initials": "PA",
+      "phone": "9812345678",
+      "address": "203,Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+      "image": null,
+      "customerType": "Retailer",
+      "outstandingAmount": 12900
+    }
+  ]
+}
+```
+
+---
+
+### 6.2 Add Visit Data Action (Screen 2 Submit)
+Saves the customer visit record submitted by the sales executive. Automatically checks if the executive is currently punched-in and links the active attendance session.
+
+* **URL:** `/api/sales/visits/add` *(or alias `POST /api/sales/visits`)*
+* **Method:** `POST`
+* **Headers:** 
+  * `Authorization: Bearer <token>`
+  * `Content-Type: application/json`
+* **Auth Required:** Yes
+
+#### Request Body
+```json
+{
+  "customerId": "6ad1d6b398da39d09703a093",
+  "reasons": [
+    "Customer Onboarding",
+    "Order Creation"
+  ],
+  "otherReason": "",
+  "fromTime": "11:09 AM",
+  "toTime": "11:59 AM"
+}
+```
+
+> **Note on Location:** The frontend does **NOT** send location in the payload (exact same behavior as *Add Customer* and *Add Payment*). The backend automatically captures the sales executive's real-time GPS coordinates (`lat`, `lng`) and `address` from their active shift tracking/GPS pings (`resolveExecutiveLocation`) and saves it under `executiveLocation`.
+
+#### Field Specifications:
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `customerId` | `String` | **Yes** | Valid 24-character MongoDB `_id` of the customer. *(Notice: Only `customerId` is saved in the database; customer name/image/initials are populated dynamically)* |
+| `reasons` | `Array<String>` | **Yes** | Allowed values: `"Customer Onboarding"`, `"Order Creation"`, `"Payment Collection"`, `"Others"` |
+| `otherReason` | `String` | Conditional | **Required if `"Others"` is included in `reasons`** |
+| `fromTime` | `String` | Optional | E.g. `"11:09 AM"` (matching Screen 2 "From Time" input) |
+| `toTime` | `String` | Optional | E.g. `"11:59 AM"` (matching Screen 2 "To Time" input) |
+
+#### Success Response (201 Created)
+```json
+{
+  "success": true,
+  "message": "Visit data added successfully",
+  "data": {
+    "_id": "6ad6f890acd8867705ad9901",
+    "customerId": "6ad1d6b398da39d09703a093",
+    "customerName": "ProCare Automotive",
+    "customerInitials": "PA",
+    "customerImage": null,
+    "reasons": [
+      "Customer Onboarding",
+      "Order Creation"
+    ],
+    "otherReason": null,
+    "formattedReason": "Customer Onboarding, Order Creation",
+    "fromTime": "11:09 AM",
+    "toTime": "11:59 AM",
+    "formattedDateTime": "24/10/2026 11:09 AM - 11:59 AM",
+    "location": "Shop 4, Linking Road, Bandra West, Mumbai, Maharashtra 400050",
+    "coordinates": {
+      "latitude": 19.0607,
+      "longitude": 72.8362
+    },
+    "executiveLocation": {
+      "lat": 19.0607,
+      "lng": 72.8362,
+      "address": "Shop 4, Linking Road, Bandra West, Mumbai, Maharashtra 400050",
+      "capturedAt": "2026-10-24T11:09:00.000Z"
+    },
+    "attendanceLinked": true,
+    "createdAt": "2026-10-24T11:09:00.000Z"
+  }
+}
+```
+
+#### Error Responses:
+* `400 Bad Request`: `"customerId is required"`
+* `400 Bad Request`: `"At least one visit reason must be selected"`
+* `400 Bad Request`: `"Please enter the reason when 'Others' is selected"`
+* `404 Not Found`: `"Customer not found"`
+
+---
+
+### 6.3 My Visits List with Date Filters (Screen 4)
+Fetches the historical list of visits performed by the logged-in sales executive. Supports all tab filter pills (`Today`, `This Week`, `This Month`, `This Year`, `Custom Date`) and search.
+
+* **URL:** `/api/sales/visits/my-visits` *(or alias `GET /api/sales/visits`)*
+* **Method:** `GET`
+* **Headers:** `Authorization: Bearer <token>`
+* **Auth Required:** Yes
+* **Query Parameters:**
+  * `timeframe` *(optional, default: `"this_month"`)*: Values: `"today"`, `"this_week"`, `"this_month"`, `"this_year"`, `"custom"`, `"all"`
+  * `startDate` / `fromDate` *(optional, for custom filter)*: `DD/MM/YYYY` or `YYYY-MM-DD`
+  * `endDate` / `toDate` *(optional, for custom filter)*: `DD/MM/YYYY` or `YYYY-MM-DD`
+  * `search` *(optional)*: Search customer name, address, or reason
+  * `page` *(optional, default: `1`)*: Page number
+  * `limit` *(optional, default: `20`)*: Records per page
+
+#### Example 1: Fetching Current Month Visits
+```http
+GET {{baseUrl}}/api/sales/visits/my-visits?timeframe=this_month&page=1&limit=20
+```
+
+#### Example 2: Custom Date Range (Screen 4 "Custom Date" Mode)
+```http
+GET {{baseUrl}}/api/sales/visits/my-visits?timeframe=custom&startDate=01/03/2026&endDate=31/03/2026
+```
+
+#### Success Response (200 OK - Exact Match to Screen 4)
+```json
+{
+  "success": true,
+  "message": "My visits retrieved successfully",
+  "pagination": {
+    "totalRecords": 5,
+    "currentPage": 1,
+    "totalPages": 1,
+    "limit": 20,
+    "hasNextPage": false,
+    "hasPrevPage": false
+  },
+  "summary": {
+    "totalVisits": 5,
+    "activeFilter": "custom",
+    "dateRangeLabel": "01/03/2026 - 31/03/2026"
+  },
+  "data": [
+    {
+      "_id": "6ad6f890acd8867705ad9901",
+      "customerId": "6ad1d6b398da39d09703a093",
+      "customerName": "ProCare Automotive",
+      "customerInitials": "PA",
+      "customerImage": null,
+      "formattedDateTime": "03/03/2026 11:09 AM - 11:59 AM",
+      "reason": "Payment Collection",
+      "reasons": [
+        "Payment Collection"
+      ],
+      "otherReason": null,
+      "location": "203,Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+      "coordinates": {
+        "latitude": 19.1136,
+        "longitude": 72.8697
+      },
+      "createdAt": "2026-03-03T11:09:00.000Z"
+    },
+    {
+      "_id": "6ad6f890acd8867705ad9902",
+      "customerId": "6ad1d6b398da39d09703a093",
+      "customerName": "ProCare Automotive",
+      "customerInitials": "PA",
+      "customerImage": null,
+      "formattedDateTime": "03/03/2026 11:09 AM - 11:59 AM",
+      "reason": "Customer Onboarding, Order Creation",
+      "reasons": [
+        "Customer Onboarding",
+        "Order Creation"
+      ],
+      "otherReason": null,
+      "location": "203,Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+      "coordinates": {
+        "latitude": 19.1136,
+        "longitude": 72.8697
+      },
+      "createdAt": "2026-03-03T11:09:00.000Z"
+    }
+  ]
+}
+```
+
+---
+
+### 6.4 Single Visit Details
+Fetches full details of a single visit record.
+
+* **URL:** `/api/sales/visits/details/:visitId` *(or alias `GET /api/sales/visits/:visitId`)*
+* **Method:** `GET`
+* **Headers:** `Authorization: Bearer <token>`
+* **Auth Required:** Yes
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Visit details retrieved successfully",
+  "data": {
+    "_id": "6ad6f890acd8867705ad9901",
+    "customerId": "6ad1d6b398da39d09703a093",
+    "customerName": "ProCare Automotive",
+    "customerInitials": "PA",
+    "customerImage": null,
+    "reasons": [
+      "Customer Onboarding",
+      "Order Creation"
+    ],
+    "otherReason": null,
+    "formattedReason": "Customer Onboarding, Order Creation",
+    "formattedDateTime": "24/10/2026 11:09 AM - 11:59 AM",
+    "visitTime": "11:09 AM",
+    "visitTimeRange": "11:09 AM - 11:59 AM",
+    "location": "203,Shree Residency, Mgroad, Andheri, Maharashtra, 40069",
+    "coordinates": {
+      "latitude": 19.1136,
+      "longitude": 72.8697
+    },
+    "attendanceLinked": true,
+    "createdAt": "2026-10-24T11:09:00.000Z"
   }
 }
 ```

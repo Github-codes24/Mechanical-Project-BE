@@ -1,0 +1,269 @@
+{
+  "info": {
+    "_postman_id": "7b821a90-visit-4d7a-8f69-sales-customer-01",
+    "name": "Sales Customer Visit Module",
+    "description": "Postman Collection for Sales Executive Customer Visit APIs (Screen 1 Home, Screen 2 Add Customer Visit, Screen 3 Account, Screen 4 My Visit) matching Figma designs.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "executiveToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "customerId",
+      "value": "6ad1d6b398da39d09703a093",
+      "type": "string"
+    },
+    {
+      "key": "visitId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Sales Executive Login (Get Token)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "var jsonData = pm.response.json();",
+              "if (jsonData.success && jsonData.data && jsonData.data.token) {",
+              "    pm.collectionVariables.set('executiveToken', jsonData.data.token);",
+              "    console.log('Executive token saved successfully');",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"mobileNumber\": \"9876543210\",\n  \"password\": \"Leslie@9876\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/auth/login",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "auth", "login"]
+        },
+        "description": "Logs in the sales executive and saves the Bearer token automatically into collection variables."
+      }
+    },
+    {
+      "name": "1. Choose Customer Dropdown (Screen 2)",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{executiveToken}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/visits/form/customers?search=&limit=50",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "visits", "form", "customers"],
+          "query": [
+            { "key": "search", "value": "" },
+            { "key": "limit", "value": "50" }
+          ]
+        },
+        "description": "Fetch approved customers list for the dropdown picker in Screen 2. Includes customer name, initials (e.g. PA), phone, address, and outstanding balance."
+      }
+    },
+    {
+      "name": "2. Add Customer Visit - Multi Reason (Screen 2 Action)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "var jsonData = pm.response.json();",
+              "if (jsonData.success && jsonData.data && jsonData.data._id) {",
+              "    pm.collectionVariables.set('visitId', jsonData.data._id);",
+              "    console.log('Visit ID saved:', jsonData.data._id);",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{executiveToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"reasons\": [\n    \"Customer Onboarding\",\n    \"Order Creation\"\n  ],\n  \"fromTime\": \"11:09 AM\",\n  \"toTime\": \"11:59 AM\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/visits/add",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "visits", "add"]
+        },
+        "description": "Submit Customer Visit matching Screen 2. Multi-select reasons (Customer Onboarding, Order Creation) and From/To time. Note: Location is NOT sent in payload; backend automatically captures the executive's GPS location via tracking."
+      }
+    },
+    {
+      "name": "3. Add Customer Visit - Payment Collection",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{executiveToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"reasons\": [\n    \"Payment Collection\"\n  ],\n  \"fromTime\": \"11:09 AM\",\n  \"toTime\": \"11:59 AM\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/visits/add",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "visits", "add"]
+        },
+        "description": "Submit Visit with Payment Collection reason. Location is automatically resolved by backend from executive tracking."
+      }
+    },
+    {
+      "name": "4. Add Customer Visit - Others (Custom Reason)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{executiveToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"reasons\": [\n    \"Others\"\n  ],\n  \"otherReason\": \"Product catalogue display and engine oil sample handover\",\n  \"fromTime\": \"11:09 AM\",\n  \"toTime\": \"11:59 AM\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/visits/add",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "visits", "add"]
+        },
+        "description": "Submit Visit with 'Others' checked and custom reason entered. Location is automatically resolved by backend from executive tracking."
+      }
+    },
+    {
+      "name": "5. My Visits - This Month (Screen 4 Default)",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{executiveToken}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/visits/my-visits?timeframe=this_month&page=1&limit=20",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "visits", "my-visits"],
+          "query": [
+            { "key": "timeframe", "value": "this_month" },
+            { "key": "page", "value": "1" },
+            { "key": "limit", "value": "20" }
+          ]
+        },
+        "description": "Fetch My Visits cards for current month with initials avatar (PA), customer name, formatted date-time, reason, and location."
+      }
+    },
+    {
+      "name": "6. My Visits - Today Filter",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{executiveToken}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/visits/my-visits?timeframe=today",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "visits", "my-visits"],
+          "query": [
+            { "key": "timeframe", "value": "today" }
+          ]
+        },
+        "description": "Filter visits performed today."
+      }
+    },
+    {
+      "name": "7. My Visits - This Week Filter",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{executiveToken}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/visits/my-visits?timeframe=this_week",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "visits", "my-visits"],
+          "query": [
+            { "key": "timeframe", "value": "this_week" }
+          ]
+        },
+        "description": "Filter visits for current week."
+      }
+    },
+    {
+      "name": "8. My Visits - Custom Date Range (Screen 4 Custom Date)",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{executiveToken}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/visits/my-visits?timeframe=custom&startDate=01/03/2026&endDate=31/03/2026",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "visits", "my-visits"],
+          "query": [
+            { "key": "timeframe", "value": "custom" },
+            { "key": "startDate", "value": "01/03/2026" },
+            { "key": "endDate", "value": "31/03/2026" }
+          ]
+        },
+        "description": "Screen 4 Custom Date mode: Pass startDate and endDate in DD/MM/YYYY or YYYY-MM-DD format."
+      }
+    },
+    {
+      "name": "9. My Visits - Search Filter",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{executiveToken}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/visits/my-visits?search=ProCare",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "visits", "my-visits"],
+          "query": [
+            { "key": "search", "value": "ProCare" }
+          ]
+        },
+        "description": "Search visits by customer name, address, or reason."
+      }
+    },
+    {
+      "name": "10. Single Visit Details",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{executiveToken}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sales/visits/details/{{visitId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "sales", "visits", "details", "{{visitId}}"]
+        },
+        "description": "Fetch full details of a specific visit record."
+      }
+    }
+  ]
+}

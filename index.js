@@ -38,6 +38,7 @@ const salesOrderRouter = require('./routes/sales/salesOrder.route');
 const salesPaymentRouter = require('./routes/sales/salesPayment.route');
 const salesAttendanceRouter = require('./routes/sales/salesAttendance.route');
 const salesTrackingRouter = require('./routes/sales/salesTracking.route');
+const salesVisitRouter = require('./routes/sales/salesVisit.route');
 const adminSalesOrderRouter = require('./routes/admin/adminSalesOrder.route');
 const adminSalesTrackingRouter = require('./routes/admin/adminSalesTracking.route');
 const { initAutoCheckoutCron } = require('./cron/autoCheckout.cron');
@@ -122,6 +123,7 @@ app.use('/api/sales/orders', salesOrderRouter);
 app.use('/api/sales/payments', salesPaymentRouter);
 app.use('/api/sales/attendance', salesAttendanceRouter);
 app.use('/api/sales/tracking', salesTrackingRouter);
+app.use('/api/sales/visits', salesVisitRouter);
 
 // Admin Sales Live Tracking Routes
 app.use('/api/admin/salesExecutive/tracking', adminSalesTrackingRouter);
