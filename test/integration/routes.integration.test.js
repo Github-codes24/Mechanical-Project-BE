@@ -540,6 +540,21 @@ describe('Routes Integration Tests', () => {
       assert.strictEqual(res.status, 401);
     });
   });
+
+  describe('Admin Sales Route History Routes Integration', () => {
+    it('GET /api/admin/salesExecutive/tracking/route-history/executives should reach route (200 or 500, NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/salesExecutive/tracking/route-history/executives`);
+      assert.notStrictEqual(res.status, 404);
+    });
+
+    it('GET /api/admin/salesExecutive/tracking/route-history should reach route with 400 on bad id (NOT 404)', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/salesExecutive/tracking/route-history?salesExecutiveId=invalid-id`);
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.success, false);
+      assert.ok(data.message.includes("Invalid salesExecutiveId format"));
+    });
+  });
 });
 
 

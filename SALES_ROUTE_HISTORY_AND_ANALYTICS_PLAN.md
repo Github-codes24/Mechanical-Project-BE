@@ -1,25 +1,40 @@
-# Sales Executive Route History & Analytics Engine (Phase 2 - Deferred)
-## Architecture & Implementation Specification
+# Sales Executive Route History & Analytics Engine
+## Architecture & Production API Specification
 
-> **Status**: **Phase 2 (To be implemented after Phase 1 Live Tracking)**  
-> **Scope**: Historical Route Queries, Jitter-Free Haversine Distance Engine, Stop Detection, Customer Time vs Travel Time, and Interactive Playback Scrubber ($1\times/2\times/4\times$).
+> **Status**: **Implemented & Active**  
+> **Route History Page**: Admin Panel $\rightarrow$ Sales Exe. Management $\rightarrow$ Route History  
+> **Endpoints**:
+> - `GET /api/admin/salesExecutive/tracking/route-history/executives` (Dropdown list)
+> - `GET /api/admin/salesExecutive/tracking/route-history` (Daily Activity & Customer Visits)
+> **Figma Match**: Screen 2 Route History (Sales Executive picker, Date picker, Daily Activity bar, Customer Visits list, and Map Overview waypoints).
 
 ---
 
 ## 📌 Executive Summary
 
-Once Phase 1 Live Tracking and Attendance are operational, this engine provides deep historical analytics for any past day:
-1. **Interactive Route Playback (Screen 2)**:
-   - Polyline drawn on map showing the exact path traveled.
-   - Timeline slider scrubber (09:00 AM to 06:30 PM).
-   - Animated vehicle/bike icon moving smoothly across the polyline at variable playback speeds ($1\times, 2\times, 4\times$).
-2. **Clean Distance & Activity Analytics**:
-   - Jitter-filtered Haversine calculation (eliminating stationary GPS noise).
-   - Travel Time vs Idle / Lunch Time vs Customer Visit Time.
-   - Stop Identification ($S \rightarrow 1 \rightarrow 2 \dots \rightarrow E$).
-3. **Data Compression & Archival**:
-   - Douglas-Peucker polyline simplification reducing payload size from 1,200 points to 150 points for instant UI rendering.
-   - Raw ping archival strategy (90-day retention).
+The Route History Engine powers the complete **Route History** dashboard in the Admin Panel matching the Figma screen:
+1. **Sales Executive & Date Selection**:
+   - Executive dropdown automatically populated with active executives.
+   - Defaults to the first active executive and today's date if omitted for immediate page load.
+2. **Daily Activity Bar**:
+   - **Check in**: Formatted check-in time (`10:00 AM`) from attendance.
+   - **Visits**: Exact count of customer visits on that day (`10`).
+   - **Distance**: Calculated / logged distance in km (`56 km`).
+   - **At Customer**: Total time spent across all customer visits (`4h 50m`), dynamically calculated from visit `fromTime` and `toTime`.
+   - **Travel Time**: Estimated travel time between visits (`3h 10m`).
+   - **Check out**: Formatted checkout time (`07:00 PM`) or `"Active Now"` if shift is in progress.
+   - **Shift Hours**: Header time range (`10:00 AM - 07:00 PM`).
+3. **Customer Visits List (Right Panel)**:
+   - Zero-padded sequence numbers (`01`, `02`, `03`... `10`).
+   - Customer name (e.g. `Apex Distributors`), initials (`AD`), avatar, and shop address.
+   - Time range (`11:09 AM - 11:59 AM`).
+   - Duration badge (`50 min`).
+   - Visit reasons & executive GPS coordinates.
+4. **Journey Map & Route Playback Data**:
+   - `startPoint`: Green `[S]` start marker at check-in location.
+   - `endPoint`: Red `[Last stop]` marker at checkout location.
+   - `visitStops`: Numbered stop markers `1..N` placed at customer visit coordinates.
+   - `waypoints`: Timestamped GPS pings array for polyline drawing and playback slider.
 
 ---
 
@@ -145,62 +160,183 @@ If an Admin checks today's ongoing route before the executive punches out:
 
 ## 2. API Specification for Route History
 
-### `GET /api/admin/salesExecutive/tracking/route-history`
+### 2.1 Sales Executives Dropdown List (Screen 2 Dropdown)
+Fetches active sales executives to populate the "Sales Executive" dropdown picker.
 
-- **Headers**: `Authorization: Bearer <adminToken>`
-- **Query Params**:
-  - `executiveId`: `6701a...` (Required)
-  - `date`: `2026-10-19` (Required, "YYYY-MM-DD" in IST)
-- **Response (`200 OK`)**:
-  ```json
-  {
-    "success": true,
-    "data": {
-      "summary": {
-        "executiveName": "Rahul Sharma",
-        "date": "2026-10-19",
-        "checkInTime": "2026-10-19T09:15:00.000Z",
-        "checkOutTime": "2026-10-19T18:45:00.000Z",
-        "isShiftActive": false,
-        "totalDistanceKm": 54.8,
-        "totalShiftMinutes": 570,
-        "atCustomerMinutes": 240,
-        "travelMinutes": 210,
-        "idleMinutes": 120,
-        "totalStopsCount": 7
+* **URL:** `GET /api/admin/salesExecutive/tracking/route-history/executives` *(or alias `/dropdown`)*
+* **Method:** `GET`
+* **Auth:** Admin Session
+
+#### Success Response (200 OK)
+```json
+{
+  "success": true,
+  "message": "Sales executives for route history dropdown fetched successfully",
+  "data": [
+    {
+      "_id": "6ad1d6b398da39d09703a093",
+      "name": "Rahul Sharma",
+      "phone": "9876543210",
+      "email": "rahul.sharma@example.com",
+      "image": null,
+      "address": "Andheri West, Mumbai",
+      "status": "active"
+    }
+  ]
+}
+```
+
+---
+
+### 2.2 Route History Details (Daily Activity, Customer Visits & Map Data)
+Fetches the full daily activity metrics and customer visit list for the selected executive and date.
+
+* **URL:** `GET /api/admin/salesExecutive/tracking/route-history` *(or alias `/details`)*
+* **Method:** `GET`
+* **Query Parameters:**
+  * `salesExecutiveId` / `executiveId` *(optional)*: MongoDB ObjectId. *(If omitted, defaults automatically to the first active sales executive)*
+  * `date` *(optional)*: Input date string. Supports `"10 Oct 2026"`, `"2026-10-10"`, `"10/10/2026"`, or `"10-10-2026"`. *(Defaults to today in IST)*
+
+#### Example Request:
+```http
+GET {{baseUrl}}/api/admin/salesExecutive/tracking/route-history?salesExecutiveId=6ad1d6b398da39d09703a093&date=10 Oct 2026
+```
+
+#### Success Response (200 OK - Exact Match to Figma Screen 2)
+```json
+{
+  "success": true,
+  "message": "Route history retrieved successfully.",
+  "data": {
+    "executivesDropdown": [
+      {
+        "_id": "6ad1d6b398da39d09703a093",
+        "name": "Rahul Sharma",
+        "phone": "9876543210",
+        "email": "rahul.sharma@example.com",
+        "image": null,
+        "address": "Andheri West, Mumbai",
+        "status": "active"
+      }
+    ],
+    "salesExecutive": {
+      "_id": "6ad1d6b398da39d09703a093",
+      "name": "Rahul Sharma",
+      "phone": "9876543210",
+      "email": "rahul.sharma@example.com",
+      "image": null,
+      "status": "active"
+    },
+    "date": {
+      "formatted": "10 Oct 2026",
+      "isoDate": "2026-10-10"
+    },
+    "dailyActivity": {
+      "shiftStatus": "completed",
+      "shiftHours": "10:00 AM - 07:00 PM",
+      "checkIn": {
+        "time": "10:00 AM",
+        "rawTime": "2026-10-10T04:30:00.000Z",
+        "address": "Andheri East, Mumbai",
+        "battery": 95
       },
-      "stops": [
+      "visitsCount": 10,
+      "distance": {
+        "formatted": "56 km",
+        "km": 56
+      },
+      "atCustomer": {
+        "formatted": "4h 50m",
+        "totalMinutes": 290
+      },
+      "travelTime": {
+        "formatted": "3h 10m",
+        "totalMinutes": 190
+      },
+      "checkOut": {
+        "time": "07:00 PM",
+        "rawTime": "2026-10-10T13:30:00.000Z",
+        "address": "Bandra West, Mumbai",
+        "battery": 24
+      }
+    },
+    "customerVisits": {
+      "totalVisits": 10,
+      "list": [
+        {
+          "sequence": "01",
+          "_id": "6ad6f890acd8867705ad9901",
+          "customerId": "6aae4e466677220d497242c0",
+          "customerName": "Apex Distributors",
+          "customerInitials": "AD",
+          "customerImage": null,
+          "customerAddress": "Shop 12, Main Market, Mumbai",
+          "fromTime": "11:09 AM",
+          "toTime": "11:59 AM",
+          "timeRange": "11:09 AM - 11:59 AM",
+          "duration": "50 min",
+          "durationMinutes": 50,
+          "reasons": [
+            "Customer Onboarding",
+            "Order Creation"
+          ],
+          "formattedReason": "Customer Onboarding, Order Creation",
+          "otherReason": null,
+          "location": "Shop 12, Main Market, Mumbai",
+          "coordinates": {
+            "latitude": 19.076,
+            "longitude": 72.8777
+          },
+          "status": "completed",
+          "createdAt": "2026-10-10T11:09:00.000Z"
+        }
+      ]
+    },
+    "mapOverview": {
+      "hasRouteData": true,
+      "pingsCount": 42,
+      "startPoint": {
+        "label": "Start",
+        "time": "10:00 AM",
+        "lat": 19.1136,
+        "lng": 72.8697,
+        "address": "Andheri East, Mumbai"
+      },
+      "endPoint": {
+        "label": "Last stop",
+        "time": "07:00 PM",
+        "lat": 19.0607,
+        "lng": 72.8362,
+        "address": "Bandra West, Mumbai"
+      },
+      "visitStops": [
         {
           "stopNumber": 1,
-          "lat": 21.1458,
-          "lng": 79.0882,
-          "address": "Sitabuldi Market, Nagpur",
-          "arrivalTime": "2026-10-19T09:45:00.000Z",
-          "departureTime": "2026-10-19T10:30:00.000Z",
-          "durationMinutes": 45,
-          "isCustomerVisit": true,
-          "customerName": "Ramesh Spares"
+          "sequence": "01",
+          "customerId": "6aae4e466677220d497242c0",
+          "customerName": "Apex Distributors",
+          "timeRange": "11:09 AM - 11:59 AM",
+          "duration": "50 min",
+          "lat": 19.076,
+          "lng": 72.8777,
+          "address": "Shop 12, Main Market, Mumbai"
         }
       ],
-      "route": [
+      "waypoints": [
         {
-          "lat": 21.1458,
-          "lng": 79.0882,
-          "timestamp": "2026-10-19T09:15:00.000Z",
+          "lat": 19.1136,
+          "lng": 72.8697,
           "speed": 0,
-          "battery": 95
-        },
-        {
-          "lat": 21.1472,
-          "lng": 79.0845,
-          "timestamp": "2026-10-19T09:18:30.000Z",
-          "speed": 28.5,
-          "battery": 94
+          "battery": 95,
+          "address": "Andheri East, Mumbai",
+          "timestamp": "2026-10-10T04:30:00.000Z",
+          "time": "10:00 AM"
         }
       ]
     }
   }
-  ```
+}
+```
 
 ---
 
