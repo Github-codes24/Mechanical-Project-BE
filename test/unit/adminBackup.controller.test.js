@@ -1,7 +1,13 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert");
 const adminBackupController = require("../../controllers/admin/adminBackup.controller");
-const { formatBytes, getBackupTimestamp } = require("../../utils/databaseBackupEngine");
+const {
+  formatBytes,
+  getBackupTimestamp,
+  generateDatabaseBackupJson,
+  generateDatabaseBackupGzip,
+  generateDatabaseBackupZip,
+} = require("../../utils/databaseBackupEngine");
 const { isLastDayOfMonth } = require("../../cron/monthlyBackup.cron");
 
 describe("Admin Backup System - Unit Tests", () => {
@@ -11,6 +17,12 @@ describe("Admin Backup System - Unit Tests", () => {
     assert.strictEqual(typeof adminBackupController.downloadBackup, "function");
     assert.strictEqual(typeof adminBackupController.sendBackupToConfiguredEmail, "function");
     assert.strictEqual(typeof adminBackupController.getBackupLogs, "function");
+  });
+
+  it("should export all 3 recommended database backup generator engines", () => {
+    assert.strictEqual(typeof generateDatabaseBackupJson, "function");
+    assert.strictEqual(typeof generateDatabaseBackupGzip, "function");
+    assert.strictEqual(typeof generateDatabaseBackupZip, "function");
   });
 
   const mockRes = () => {
