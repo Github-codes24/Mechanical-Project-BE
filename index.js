@@ -42,6 +42,8 @@ const salesVisitRouter = require('./routes/sales/salesVisit.route');
 const adminSalesOrderRouter = require('./routes/admin/adminSalesOrder.route');
 const adminSalesTrackingRouter = require('./routes/admin/adminSalesTracking.route');
 const { initAutoCheckoutCron } = require('./cron/autoCheckout.cron');
+const adminBackupRouter = require('./routes/admin/adminBackup.route');
+const { initMonthlyBackupCron } = require('./cron/monthlyBackup.cron');
 
 const http = require("http");
 const { socketHandler } = require('./utils/socketHandler');
@@ -129,9 +131,14 @@ app.use('/api/sales/visits', salesVisitRouter);
 app.use('/api/admin/salesExecutive/tracking', adminSalesTrackingRouter);
 app.use('/api/admin/sales-tracking', adminSalesTrackingRouter);
 
+// Admin Database Backup Routes
+app.use('/api/admin/backup', adminBackupRouter);
+
 if (process.env.NODE_ENV !== 'test') {
   // Initialize 11:59 PM IST Midnight Auto-Checkout
   initAutoCheckoutCron();
+  // Initialize End-of-Month Automated Database Backup
+  initMonthlyBackupCron();
 
   server.listen(process.env.PORT || 8000, () => {
     console.log(`server started at port ${process.env.PORT ? process.env.PORT : '8000'}`);
