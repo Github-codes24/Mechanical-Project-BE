@@ -423,13 +423,13 @@ There are **3 distinct email templates** required for the Backup System:
 
 ## 5. API Reference (`/api/admin/backup`)
 
-| Method | Endpoint | Description | Auth Required | Password Re-entry? |
-|:---|:---|:---|:---:|:---:|
-| `GET` | `/api/admin/backup/config` | Returns backup status, email & cron timing | JWT Bearer | ❌ No |
-| `POST` | `/api/admin/backup/configure` | First time configure OR update backup email | JWT Bearer | **✅ Yes (`password`)** |
-| `GET` | `/api/admin/backup/download` | Direct stream download of `.json` database dump | JWT Bearer | ❌ No |
-| `POST` | `/api/admin/backup/send-email` | Creates `.json.gz` and dispatches to backup email | JWT Bearer | ❌ No |
-| `GET` | `/api/admin/backup/logs` | Paginated audit execution log | JWT Bearer | ❌ No |
+| Method | Endpoint | Description | Auth Required | Password Re-entry? | Supported Formats |
+|:---|:---|:---|:---:|:---:|:---|
+| `GET` | `/api/admin/backup/config` | Returns backup status, email, cron timing & supported formats | JWT Bearer | ❌ No | N/A |
+| `POST` | `/api/admin/backup/configure` | First time configure OR update backup email | JWT Bearer | **✅ Yes (`password`)** | N/A |
+| `GET` | `/api/admin/backup/download?format=...` | Direct stream download of database dump | JWT Bearer | ❌ No | `json.gz` (Default, Best for Restore), `zip` (Modular Collections), `json` (Plain EJSON) |
+| `POST` | `/api/admin/backup/send-email` | Creates backup and dispatches to configured email | JWT Bearer | ❌ No | `json.gz` (Default, Compressed), `zip` (Collections Archive) |
+| `GET` | `/api/admin/backup/logs` | Paginated audit execution log | JWT Bearer | ❌ No | N/A |
 
 ### Request Sample: `POST /api/admin/backup/configure`
 ```json
