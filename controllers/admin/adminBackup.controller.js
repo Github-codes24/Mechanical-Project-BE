@@ -122,7 +122,16 @@ const configureBackupEmail = async (req, res) => {
     }
 
     const wasConfigured = config.isConfigured;
-    const oldEmail = config.backupEmail || "";
+    const oldEmail = (config.backupEmail || "").trim().toLowerCase();
+
+    // Validation: Reject if new email is identical to current backup email
+    if (wasConfigured && oldEmail && oldEmail === trimmedEmail) {
+      return res.status(400).json({
+        success: false,
+        message: "New email cannot be the same as current backup email. Please enter a different email address.",
+      });
+    }
+
     const isEmailChanged = wasConfigured && oldEmail !== trimmedEmail;
 
     // If changing already configured email, trigger security mail alerts
