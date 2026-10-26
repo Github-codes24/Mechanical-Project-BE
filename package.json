@@ -21,6 +21,7 @@
     "db:restore": "node scripts/restore_db.js"
   },
   "dependencies": {
+    "archiver": "^8.0.0",
     "axios": "^1.8.3",
     "bcryptjs": "^3.0.2",
     "cloudinary": "^1.41.3",

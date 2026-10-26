@@ -1,6 +1,8 @@
 const mongoose = require("mongoose");
 const { EJSON } = require("bson");
 const zlib = require("zlib");
+const archiver = require("archiver");
+const { PassThrough } = require("stream");
 
 /**
  * Format bytes into readable string (KB, MB)
@@ -104,6 +106,7 @@ const generateDatabaseBackupJson = async () => {
 
 /**
  * Generates compressed Gzip archive of the backup for bandwidth & email attachment optimization
+ * Format: .json.gz (Single compressed archive, 100% restorable via EJSON)
  */
 const generateDatabaseBackupGzip = async () => {
   const backup = await generateDatabaseBackupJson();
@@ -123,9 +126,85 @@ const generateDatabaseBackupGzip = async () => {
   };
 };
 
+/**
+ * Generates Collection-Wise ZIP Archive of the database backup
+ * Format: .zip (Contains individual <collection_name>.json + _metadata.json)
+ * Best for single collection inspection & modular restores
+ */
+const generateDatabaseBackupZip = async () => {
+  const startTime = Date.now();
+
+  const db = mongoose.connection.db;
+  if (!db) {
+    throw new Error("MongoDB database connection is not active.");
+  }
+
+  const dbName = db.databaseName || "mechanical_db";
+  const rawCollections = await db.listCollections().toArray();
+  const collections = rawCollections
+    .filter((c) => !c.name.startsWith("system."))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const metadata = {
+    database: dbName,
+    exportedAt: new Date().toISOString(),
+    format: "MongoDB Extended JSON (EJSON Collections ZIP)",
+    totalCollections: collections.length,
+    totalDocuments: 0,
+    collectionsSummary: {},
+  };
+
+  const archive = archiver("zip", { zlib: { level: 9 } });
+  const chunks = [];
+  const passThrough = new PassThrough();
+  archive.pipe(passThrough);
+
+  passThrough.on("data", (chunk) => chunks.push(chunk));
+
+  const archivePromise = new Promise((resolve, reject) => {
+    passThrough.on("end", () => resolve(Buffer.concat(chunks)));
+    archive.on("error", (err) => reject(err));
+  });
+
+  for (const colInfo of collections) {
+    const colName = colInfo.name;
+    const collection = db.collection(colName);
+    const docs = await collection.find({}).toArray();
+    const docCount = docs.length;
+
+    metadata.totalDocuments += docCount;
+    metadata.collectionsSummary[colName] = { documents: docCount };
+
+    const colJson = EJSON.stringify(docs, null, 2);
+    archive.append(colJson, { name: `${colName}.json` });
+  }
+
+  const durationMs = Date.now() - startTime;
+  metadata.durationMs = durationMs;
+  metadata.durationSeconds = (durationMs / 1000).toFixed(2);
+
+  archive.append(JSON.stringify(metadata, null, 2), { name: "_metadata.json" });
+  await archive.finalize();
+
+  const zipBuffer = await archivePromise;
+  const fileSizeBytes = zipBuffer.length;
+  const timestamp = getBackupTimestamp();
+  const fileName = `${dbName}_collections_${timestamp}.zip`;
+
+  return {
+    buffer: zipBuffer,
+    fileName,
+    fileSizeBytes,
+    fileSizeFormatted: formatBytes(fileSizeBytes),
+    metadata,
+  };
+};
+
 module.exports = {
   generateDatabaseBackupJson,
   generateDatabaseBackupGzip,
+  generateDatabaseBackupZip,
   formatBytes,
   getBackupTimestamp,
 };
+

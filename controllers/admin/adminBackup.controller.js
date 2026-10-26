@@ -6,6 +6,7 @@ const BackupLog = require("../../models/backupLogModel");
 const {
   generateDatabaseBackupJson,
   generateDatabaseBackupGzip,
+  generateDatabaseBackupZip,
 } = require("../../utils/databaseBackupEngine");
 const {
   sendBackupEmail,
@@ -177,21 +178,37 @@ const configureBackupEmail = async (req, res) => {
 };
 
 /**
- * 3. Download Full Database Backup JSON
- * GET /api/admin/backup/download
+ * 3. Download Full Database Backup (with Recommended Formats)
+ * GET /api/admin/backup/download?format=json.gz | zip | json
+ * Default: json.gz (Compressed Canonical JSON - Best for Full Restore)
  * (No password required once logged in)
  */
 const downloadBackup = async (req, res) => {
   try {
-    console.log("[BACKUP] Generating on-demand database backup for download...");
-    const backup = await generateDatabaseBackupJson();
+    const format = (req.query.format || "json.gz").toLowerCase();
+    console.log(`[BACKUP] Generating on-demand database backup for download (format: ${format})...`);
+
+    let backup;
+    let contentType;
+
+    if (format === "zip") {
+      backup = await generateDatabaseBackupZip();
+      contentType = "application/zip";
+    } else if (format === "json") {
+      backup = await generateDatabaseBackupJson();
+      contentType = "application/json";
+    } else {
+      // Default: json.gz (Canonical EJSON Gzip compressed - 100% restorable)
+      backup = await generateDatabaseBackupGzip();
+      contentType = "application/gzip";
+    }
 
     // Log the download event
     const admin = await resolveAdmin(req);
     const log = new BackupLog({
       backupType: "manual_download",
       status: "success",
-      recipientEmail: "Local Browser Download",
+      recipientEmail: `Local Browser Download (${format})`,
       fileName: backup.fileName,
       fileSize: backup.fileSizeBytes,
       fileSizeFormatted: backup.fileSizeFormatted,
@@ -217,7 +234,7 @@ const downloadBackup = async (req, res) => {
     );
 
     // Send file download
-    res.setHeader("Content-Type", "application/json");
+    res.setHeader("Content-Type", contentType);
     res.setHeader(
       "Content-Disposition",
       `attachment; filename="${backup.fileName}"`
@@ -249,8 +266,10 @@ const downloadBackup = async (req, res) => {
 };
 
 /**
- * 4. Generate & Send Database Backup to Configured Email
+ * 4. Generate & Send Database Backup to Configured Email (with Recommended Formats)
  * POST /api/admin/backup/send-email
+ * Body: { format?: "json.gz" | "zip" }
+ * Default: json.gz (Compressed Canonical JSON)
  * (No password required once configured)
  */
 const sendBackupToConfiguredEmail = async (req, res) => {
@@ -263,10 +282,16 @@ const sendBackupToConfiguredEmail = async (req, res) => {
       });
     }
 
-    console.log(`[BACKUP] Generating database backup to send to: ${config.backupEmail}...`);
+    const format = (req.body?.format || "json.gz").toLowerCase();
+    console.log(`[BACKUP] Generating database backup (${format}) to send to: ${config.backupEmail}...`);
 
-    // Use Gzip compressed backup for fast and lightweight email transmission
-    const backup = await generateDatabaseBackupGzip();
+    let backup;
+    if (format === "zip") {
+      backup = await generateDatabaseBackupZip();
+    } else {
+      // Default: json.gz
+      backup = await generateDatabaseBackupGzip();
+    }
 
     // Send email with attachment
     const emailRes = await sendBackupEmail({
@@ -303,18 +328,20 @@ const sendBackupToConfiguredEmail = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: `Database backup (${backup.fileSizeFormatted}) dispatched to ${config.backupEmail} successfully.`,
+      message: `Database backup (${backup.fileSizeFormatted}, ${format}) dispatched to ${config.backupEmail} successfully.`,
       data: {
         fileName: backup.fileName,
         fileSizeFormatted: backup.fileSizeFormatted,
         recipientEmail: config.backupEmail,
         collectionsCount: backup.metadata.totalCollections,
         documentsCount: backup.metadata.totalDocuments,
+        format,
         logId: log._id,
       },
     });
   } catch (error) {
     console.error("Error in sendBackupToConfiguredEmail:", error);
+
 
     try {
       const config = await BackupConfig.findOne();
