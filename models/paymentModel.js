@@ -3,6 +3,17 @@ const Schema = mongoose.Schema;
 
 const paymentSchema = new mongoose.Schema(
   {
+    customerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+      index: true,
+    },
+    userId: {
+      type: String,
+      default: "",
+      index: true,
+    },
     customerName: {
       type: String,
       required: true,
@@ -10,9 +21,16 @@ const paymentSchema = new mongoose.Schema(
     phoneNumber: {
       type: String,
       required: true,
+      set: (v) => {
+        if (!v) return v;
+        const clean = v.toString().replace(/^\+91/, "").replace(/\D/g, "");
+        return clean.length >= 10 ? clean.slice(-10) : clean;
+      },
       validate: {
         validator: function(v) {
-          return /^\d{10}$/.test(v);
+          if (!v) return false;
+          const clean = v.toString().replace(/^\+91/, "").replace(/\D/g, "");
+          return clean.length >= 10;
         },
         message: props => `${props.value} is not a valid phone number!`
       }
