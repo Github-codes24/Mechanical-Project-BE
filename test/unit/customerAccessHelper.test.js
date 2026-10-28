@@ -37,16 +37,15 @@ describe("Customer Access Helper Unit Tests", () => {
     assert.ok(retailerCond.customerType);
     assert.ok(Array.isArray(retailerCond.$or));
 
-    // Wholesaler condition
-    const wholesalerCond = filter.$or[1];
-    assert.ok(wholesalerCond.customerType);
-    assert.deepStrictEqual(wholesalerCond.$or, [
+    // Direct assignment / added by executive condition
+    const assignedCond = filter.$or[1];
+    assert.deepStrictEqual(assignedCond.$or, [
       { salesExecutiveIds: execId },
       { salesExecutiveId: execId },
     ]);
   });
 
-  it("should fallback to wholesalers only if executive has no cities", () => {
+  it("should fallback to directly assigned or created customers if executive has no cities", () => {
     const executive = {
       _id: execId,
       cities: [],
@@ -55,7 +54,6 @@ describe("Customer Access Helper Unit Tests", () => {
     const filter = getExecutiveCustomerFilter(executive);
 
     assert.strictEqual(filter.isBlock, false);
-    assert.ok(filter.customerType);
     assert.deepStrictEqual(filter.$or, [
       { salesExecutiveIds: execId },
       { salesExecutiveId: execId },
@@ -86,13 +84,31 @@ describe("Customer Access Helper Unit Tests", () => {
       true
     );
 
-    // Retailer in another city
+    // Retailer in another city but not added by executive
     assert.strictEqual(
       isCustomerVisibleToExecutive(
         { customerType: "Retailer", address: "Anjangoan Surji", isBlock: false },
         executive
       ),
       false
+    );
+
+    // Retailer in another city but ADDED by executive (salesExecutiveId)
+    assert.strictEqual(
+      isCustomerVisibleToExecutive(
+        { customerType: "Retailer", address: "Anjangoan Surji", salesExecutiveId: execId, isBlock: false },
+        executive
+      ),
+      true
+    );
+
+    // Retailer added by executive with no cities assigned
+    assert.strictEqual(
+      isCustomerVisibleToExecutive(
+        { customerType: "Retailer", address: "Anywhere", salesExecutiveIds: [execId], isBlock: false },
+        { _id: execId, cities: [] }
+      ),
+      true
     );
 
     // Blocked retailer

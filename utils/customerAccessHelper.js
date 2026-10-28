@@ -60,7 +60,15 @@ const getExecutiveCustomerFilter = (executive) => {
 
   const cleanCities = getExecutiveCities(executive);
 
-  // Condition 1: Retailers in any of the executive's assigned cities
+  // Condition 1: Direct assignment / Added by executive (covers any customerType: retailer, wholesaler, etc.)
+  const assignedCondition = {
+    $or: [
+      { salesExecutiveIds: executiveId },
+      { salesExecutiveId: executiveId },
+    ],
+  };
+
+  // Condition 2: Retailers in any of the executive's assigned cities
   let retailerCondition = null;
   if (cleanCities.length > 0) {
     const cityExactRegexes = cleanCities.map(
@@ -84,26 +92,17 @@ const getExecutiveCustomerFilter = (executive) => {
     };
   }
 
-  // Condition 2: Wholesalers explicitly assigned to this executive by Admin
-  const wholesalerCondition = {
-    customerType: { $regex: /^wholesaler$/i },
-    $or: [
-      { salesExecutiveIds: executiveId },
-      { salesExecutiveId: executiveId },
-    ],
-  };
-
   if (retailerCondition) {
     return {
       isBlock: false,
-      $or: [retailerCondition, wholesalerCondition],
+      $or: [retailerCondition, assignedCondition],
     };
   }
 
-  // If executive has no cities assigned: only show explicitly assigned wholesalers
+  // If executive has no cities assigned: show customers directly created by or assigned to them (retailer or wholesaler)
   return {
     isBlock: false,
-    ...wholesalerCondition,
+    ...assignedCondition,
   };
 };
 
@@ -118,22 +117,22 @@ const isCustomerVisibleToExecutive = (customer, executive) => {
   if (customer.isBlock === true) return false;
 
   const executiveIdStr = executive._id.toString();
-  const customerType = (customer.customerType || "").toString().trim().toLowerCase();
 
-  // If Wholesaler: check if executive is assigned
-  if (customerType === "wholesaler") {
-    if (customer.salesExecutiveId && customer.salesExecutiveId.toString() === executiveIdStr) {
-      return true;
-    }
-    if (Array.isArray(customer.salesExecutiveIds)) {
-      return customer.salesExecutiveIds.some(
-        (id) => id && (id._id ? id._id.toString() : id.toString()) === executiveIdStr
-      );
-    }
-    return false;
+  // 1. Direct assignment / Created by executive:
+  // If customer was added by or is directly assigned to this executive,
+  // they are always visible (retailer, wholesaler, or any customerType)
+  if (customer.salesExecutiveId && customer.salesExecutiveId.toString() === executiveIdStr) {
+    return true;
+  }
+  if (Array.isArray(customer.salesExecutiveIds)) {
+    const isAssigned = customer.salesExecutiveIds.some(
+      (id) => id && (id._id ? id._id.toString() : id.toString()) === executiveIdStr
+    );
+    if (isAssigned) return true;
   }
 
-  // If Retailer: check if customer city or address matches executive's cities
+  // 2. Retailers in assigned cities (by city field or address text)
+  const customerType = (customer.customerType || "").toString().trim().toLowerCase();
   if (customerType === "retailer") {
     const cities = getExecutiveCities(executive);
     if (cities.length === 0) return false;
