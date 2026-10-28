@@ -12,6 +12,7 @@ const SupplierCategory = require("../../models/supplierCategoryModel");
 const { categories } = require("../../constants/categories");
 const Order = require("../../models/orderModel");
 const cloudinary = require("cloudinary").v2;
+const { calculateFinalAmount, getPricingMatrix, resolveProductPrice } = require("../../utils/productPricingHelper");
  
 //Add product
 const addProduct = async (req, res) => {
@@ -28,70 +29,114 @@ const addProduct = async (req, res) => {
       deliveryCharge,
       totalAmountWithTax,
       totalAmountWithOutTax,
+      wholesalerTaxInvoicePrice,
+      wholesalerTaxInvoiceDiscount,
+      wholesalerTaxInvoiceAmount,
+      wholesalerDeliveryNotePrice,
+      wholesalerDeliveryNoteDiscount,
+      wholesalerDeliveryNoteAmount,
+      retailerTaxInvoicePrice,
+      retailerTaxInvoiceDiscount,
+      retailerTaxInvoiceAmount,
+      retailerDeliveryNotePrice,
+      retailerDeliveryNoteDiscount,
+      retailerDeliveryNoteAmount,
     } = req.body;
- 
+
+    const resolvedBasePrice = price !== undefined && price !== "" && !isNaN(parseFloat(price))
+      ? parseFloat(price)
+      : (parseFloat(retailerTaxInvoicePrice) || parseFloat(wholesalerTaxInvoicePrice) || 0);
+
     // Validate required fields
-    if (
-      !name ||
-      !category ||
-      !price 
-    ) {
+    if (!name || !category || resolvedBasePrice <= 0) {
       return res
         .status(400)
         .json({ success: false, message: "Missing required fields name, category and price are required" });
     }
- 
+
     // Handle image upload
     let imageUrl = [];
     if (req.files && req.files.image) {
       imageUrl = req.files.image.map((file) => file.path);
     }
- 
-   
- 
+
     // Convert values to numbers safely
-    const priceNumber = parseFloat(price) || 0;
+    const priceNumber = resolvedBasePrice;
     const taxNumber = parseFloat(tax) || 0;
     const discountNumber = parseFloat(discount) || 0;
     const pointsNumber = parseFloat(points) || 0;
     const deliveryChargeNumber = parseFloat(deliveryCharge) || 0;
-    let totalAmountWithTaxNumber =  0;
-    let totalAmountWithOutTaxNumber = 0;
 
+    // Multi-tier price resolution
+    const wTaxPrice = wholesalerTaxInvoicePrice !== undefined && wholesalerTaxInvoicePrice !== ""
+      ? (parseFloat(wholesalerTaxInvoicePrice) || 0)
+      : priceNumber;
+    const wTaxDisc = wholesalerTaxInvoiceDiscount !== undefined && wholesalerTaxInvoiceDiscount !== ""
+      ? (parseFloat(wholesalerTaxInvoiceDiscount) || 0)
+      : discountNumber;
+    const wTaxAmt = wholesalerTaxInvoiceAmount
+      ? (parseFloat(wholesalerTaxInvoiceAmount) || 0)
+      : calculateFinalAmount(wTaxPrice, wTaxDisc, taxNumber, deliveryChargeNumber, false);
 
-    if(totalAmountWithTax){
-      totalAmountWithTaxNumber = parseFloat(totalAmountWithTax) || 0;
-    }
-    else{
-      totalAmountWithTaxNumber = priceNumber 
-    }
+    const wDelivPrice = wholesalerDeliveryNotePrice !== undefined && wholesalerDeliveryNotePrice !== ""
+      ? (parseFloat(wholesalerDeliveryNotePrice) || 0)
+      : (wTaxPrice || priceNumber);
+    const wDelivDisc = wholesalerDeliveryNoteDiscount !== undefined && wholesalerDeliveryNoteDiscount !== ""
+      ? (parseFloat(wholesalerDeliveryNoteDiscount) || 0)
+      : wTaxDisc;
+    const wDelivAmt = wholesalerDeliveryNoteAmount
+      ? (parseFloat(wholesalerDeliveryNoteAmount) || 0)
+      : calculateFinalAmount(wDelivPrice, wDelivDisc, 0, deliveryChargeNumber, true);
 
-    if(totalAmountWithOutTax){
-      totalAmountWithOutTaxNumber =parseFloat(totalAmountWithOutTax) || 0;
-    }
-    else{
-      totalAmountWithOutTaxNumber = priceNumber 
-    }
+    const rTaxPrice = retailerTaxInvoicePrice !== undefined && retailerTaxInvoicePrice !== ""
+      ? (parseFloat(retailerTaxInvoicePrice) || 0)
+      : priceNumber;
+    const rTaxDisc = retailerTaxInvoiceDiscount !== undefined && retailerTaxInvoiceDiscount !== ""
+      ? (parseFloat(retailerTaxInvoiceDiscount) || 0)
+      : discountNumber;
+    const rTaxAmt = retailerTaxInvoiceAmount
+      ? (parseFloat(retailerTaxInvoiceAmount) || 0)
+      : calculateFinalAmount(rTaxPrice, rTaxDisc, taxNumber, deliveryChargeNumber, false);
 
-    if(totalAmountWithTaxNumber < totalAmountWithOutTaxNumber){
-      return res.status(400).json({ success: false, message: "Total amount with tax should be greater than or equal to total amount without tax" });
-    }
- 
+    const rDelivPrice = retailerDeliveryNotePrice !== undefined && retailerDeliveryNotePrice !== ""
+      ? (parseFloat(retailerDeliveryNotePrice) || 0)
+      : (rTaxPrice || priceNumber);
+    const rDelivDisc = retailerDeliveryNoteDiscount !== undefined && retailerDeliveryNoteDiscount !== ""
+      ? (parseFloat(retailerDeliveryNoteDiscount) || 0)
+      : rTaxDisc;
+    const rDelivAmt = retailerDeliveryNoteAmount
+      ? (parseFloat(retailerDeliveryNoteAmount) || 0)
+      : calculateFinalAmount(rDelivPrice, rDelivDisc, 0, deliveryChargeNumber, true);
+
+    let totalAmountWithTaxNumber = totalAmountWithTax ? (parseFloat(totalAmountWithTax) || 0) : rTaxAmt;
+    let totalAmountWithOutTaxNumber = totalAmountWithOutTax ? (parseFloat(totalAmountWithOutTax) || 0) : rDelivAmt;
+
     const product = new Product({
       name,
       price: priceNumber,
       tax: taxNumber,
-      category:category?category.toLowerCase() :null,
-      model: model  ,
+      category: category ? category.toLowerCase() : null,
+      model: model,
       totalAmountWithOutTax: totalAmountWithOutTaxNumber,
       totalAmountWithTax: totalAmountWithTaxNumber,
+      wholesalerTaxInvoicePrice: wTaxPrice,
+      wholesalerTaxInvoiceDiscount: wTaxDisc,
+      wholesalerTaxInvoiceAmount: wTaxAmt,
+      wholesalerDeliveryNotePrice: wDelivPrice,
+      wholesalerDeliveryNoteDiscount: wDelivDisc,
+      wholesalerDeliveryNoteAmount: wDelivAmt,
+      retailerTaxInvoicePrice: rTaxPrice,
+      retailerTaxInvoiceDiscount: rTaxDisc,
+      retailerTaxInvoiceAmount: rTaxAmt,
+      retailerDeliveryNotePrice: rDelivPrice,
+      retailerDeliveryNoteDiscount: rDelivDisc,
+      retailerDeliveryNoteAmount: rDelivAmt,
       deliveryCharge: deliveryChargeNumber,
       description,
       image: imageUrl,
       discount: discountNumber,
       points: pointsNumber,
     });
- 
     await product.save();
  
     res.status(201).json({
@@ -130,6 +175,84 @@ const makeProductVisibleOrHiddenForApp = async (req, res) => {
     }
 
     product.isVisible = !product.isVisible; // Toggle visibility
+
+    // Multi-tier pricing updates
+    const currentTax = tax !== undefined ? (parseFloat(tax) || 0) : (product.tax || 0);
+    const currentDelivery = deliveryCharge !== undefined ? (parseFloat(deliveryCharge) || 0) : (product.deliveryCharge || 0);
+
+    if (req.body.wholesalerTaxInvoicePrice !== undefined) {
+      product.wholesalerTaxInvoicePrice = parseFloat(req.body.wholesalerTaxInvoicePrice) || 0;
+    }
+    if (req.body.wholesalerTaxInvoiceDiscount !== undefined) {
+      product.wholesalerTaxInvoiceDiscount = parseFloat(req.body.wholesalerTaxInvoiceDiscount) || 0;
+    }
+    if (req.body.wholesalerTaxInvoicePrice !== undefined || req.body.wholesalerTaxInvoiceDiscount !== undefined || tax !== undefined || deliveryCharge !== undefined) {
+      product.wholesalerTaxInvoiceAmount = calculateFinalAmount(
+        product.wholesalerTaxInvoicePrice,
+        product.wholesalerTaxInvoiceDiscount,
+        currentTax,
+        currentDelivery,
+        false
+      );
+    }
+
+    if (req.body.wholesalerDeliveryNotePrice !== undefined) {
+      product.wholesalerDeliveryNotePrice = parseFloat(req.body.wholesalerDeliveryNotePrice) || 0;
+    }
+    if (req.body.wholesalerDeliveryNoteDiscount !== undefined) {
+      product.wholesalerDeliveryNoteDiscount = parseFloat(req.body.wholesalerDeliveryNoteDiscount) || 0;
+    }
+    if (req.body.wholesalerDeliveryNotePrice !== undefined || req.body.wholesalerDeliveryNoteDiscount !== undefined || deliveryCharge !== undefined) {
+      product.wholesalerDeliveryNoteAmount = calculateFinalAmount(
+        product.wholesalerDeliveryNotePrice,
+        product.wholesalerDeliveryNoteDiscount,
+        0,
+        currentDelivery,
+        true
+      );
+    }
+
+    if (req.body.retailerTaxInvoicePrice !== undefined) {
+      product.retailerTaxInvoicePrice = parseFloat(req.body.retailerTaxInvoicePrice) || 0;
+    }
+    if (req.body.retailerTaxInvoiceDiscount !== undefined) {
+      product.retailerTaxInvoiceDiscount = parseFloat(req.body.retailerTaxInvoiceDiscount) || 0;
+    }
+    if (req.body.retailerTaxInvoicePrice !== undefined || req.body.retailerTaxInvoiceDiscount !== undefined || tax !== undefined || deliveryCharge !== undefined) {
+      product.retailerTaxInvoiceAmount = calculateFinalAmount(
+        product.retailerTaxInvoicePrice,
+        product.retailerTaxInvoiceDiscount,
+        currentTax,
+        currentDelivery,
+        false
+      );
+    }
+
+    if (req.body.retailerDeliveryNotePrice !== undefined) {
+      product.retailerDeliveryNotePrice = parseFloat(req.body.retailerDeliveryNotePrice) || 0;
+    }
+    if (req.body.retailerDeliveryNoteDiscount !== undefined) {
+      product.retailerDeliveryNoteDiscount = parseFloat(req.body.retailerDeliveryNoteDiscount) || 0;
+    }
+    if (req.body.retailerDeliveryNotePrice !== undefined || req.body.retailerDeliveryNoteDiscount !== undefined || deliveryCharge !== undefined) {
+      product.retailerDeliveryNoteAmount = calculateFinalAmount(
+        product.retailerDeliveryNotePrice,
+        product.retailerDeliveryNoteDiscount,
+        0,
+        currentDelivery,
+        true
+      );
+    }
+
+    // Keep legacy totalAmountWithTax and totalAmountWithOutTax synced
+    product.totalAmountWithTax = product.retailerTaxInvoiceAmount || product.wholesalerTaxInvoiceAmount || product.totalAmountWithTax;
+    product.totalAmountWithOutTax = product.retailerDeliveryNoteAmount || product.wholesalerDeliveryNoteAmount || product.totalAmountWithOutTax;
+    if (req.body.retailerTaxInvoicePrice !== undefined && req.body.retailerTaxInvoicePrice > 0) {
+      product.price = product.retailerTaxInvoicePrice;
+    }
+    if (req.body.retailerTaxInvoiceDiscount !== undefined) {
+      product.discount = product.retailerTaxInvoiceDiscount;
+    }
 
     const updatedProduct = await product.save();
 
@@ -525,6 +648,20 @@ const getProducts = async (req, res) => {
 
     // Fetch products using aggregation
     const products = await Product.aggregate(query);
+    // Dynamically map prices to customer's account type (Wholesaler vs Retailer)
+    const customerType = (user && user.customerType) ? user.customerType : 'retailer';
+    const mappedProducts = products.map((p) => {
+      const resolved = resolveProductPrice(p, customerType, 'withTax');
+      return {
+        ...p,
+        price: resolved.price,
+        discount: resolved.discount,
+        totalAmountWithTax: resolved.totalAmountWithTax,
+        totalAmountWithOutTax: resolved.totalAmountWithOutTax,
+        discountedPrice: resolved.totalAmountWithTax,
+        pricing: resolved.pricing,
+      };
+    });
 
     // Get total product count using the exact same match condition
     const totalProducts = await Product.countDocuments(combinedMatch);
@@ -532,7 +669,7 @@ const getProducts = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      data: products,
+      data: mappedProducts,
       currentPage,
       totalProducts,
       totalPages,
@@ -721,6 +858,20 @@ const getProductsForUser = async (req, res) => {
 
     // Fetch products using aggregation
     const products = await Product.aggregate(query);
+    // Dynamically map prices to customer's account type (Wholesaler vs Retailer)
+    const customerType = (user && user.customerType) ? user.customerType : 'retailer';
+    const mappedProducts = products.map((p) => {
+      const resolved = resolveProductPrice(p, customerType, 'withTax');
+      return {
+        ...p,
+        price: resolved.price,
+        discount: resolved.discount,
+        totalAmountWithTax: resolved.totalAmountWithTax,
+        totalAmountWithOutTax: resolved.totalAmountWithOutTax,
+        discountedPrice: resolved.totalAmountWithTax,
+        pricing: resolved.pricing,
+      };
+    });
 
     // Get total product count using the exact same match condition
     const totalProducts = await Product.countDocuments(combinedMatch);
@@ -728,7 +879,7 @@ const getProductsForUser = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      data: products,
+      data: mappedProducts,
       currentPage,
       totalProducts,
       totalPages,
@@ -810,9 +961,10 @@ const getProductById = async (req, res) => {
 // admin getAllProducts
 const getAdminProducts = async (req, res) => {
   try {
-    const { searchTitle, limit, page, productId } = req.query;
-    const currentPage = parseInt(page);
-    const pageSize = parseInt(limit);
+    const { searchTitle, search, limit, page, productId, startDate, endDate } = req.query;
+    const currentPage = parseInt(page) || 1;
+    const pageSize = parseInt(limit) || 10;
+    const rawSearch = (searchTitle || search || "").trim();
 
     const query = [];
 
@@ -826,13 +978,14 @@ const getAdminProducts = async (req, res) => {
         : [productId];
     }
 
-    // Filter by searchTitle
-    if (searchTitle) {
+    // Filter by searchTitle / search
+    if (rawSearch) {
       query.push({
         $match: {
           $or: [
-            { name: { $regex: searchTitle, $options: "i" } },
-            { category: { $regex: searchTitle, $options: "i" } },
+            { name: { $regex: rawSearch, $options: "i" } },
+            { category: { $regex: rawSearch, $options: "i" } },
+            { model: { $regex: rawSearch, $options: "i" } },
           ],
         },
       });
@@ -842,6 +995,22 @@ const getAdminProducts = async (req, res) => {
     if (productIdsArray.length > 0) {
       const objectIdArray = productIdsArray.map(id => new mongoose.Types.ObjectId(id));
       query.push({ $match: { _id: { $nin: objectIdArray } } });
+    }
+
+    // Date range filter
+    if (startDate || endDate) {
+      const dateMatch = {};
+      if (startDate) {
+        const s = new Date(startDate);
+        s.setHours(0, 0, 0, 0);
+        dateMatch.$gte = s;
+      }
+      if (endDate) {
+        const e = new Date(endDate);
+        e.setHours(23, 59, 59, 999);
+        dateMatch.$lte = e;
+      }
+      query.push({ $match: { createdAt: dateMatch } });
     }
 
     // Projection
@@ -854,37 +1023,67 @@ const getAdminProducts = async (req, res) => {
         price: 1,
         tax: 1,
         category: 1,
+        model: 1,
         deliveryCharge: 1,
         image: 1,
         points: 1,
         discount: 1,
         totalAmountWithTax: 1,
         totalAmountWithOutTax: 1,
+        wholesalerTaxInvoicePrice: 1,
+        wholesalerTaxInvoiceDiscount: 1,
+        wholesalerTaxInvoiceAmount: 1,
+        wholesalerDeliveryNotePrice: 1,
+        wholesalerDeliveryNoteDiscount: 1,
+        wholesalerDeliveryNoteAmount: 1,
+        retailerTaxInvoicePrice: 1,
+        retailerTaxInvoiceDiscount: 1,
+        retailerTaxInvoiceAmount: 1,
+        retailerDeliveryNotePrice: 1,
+        retailerDeliveryNoteDiscount: 1,
+        retailerDeliveryNoteAmount: 1,
+        stock: 1,
+        damagedStock: 1,
+        minSafetyStock: 1,
+        isConfigured: 1,
         createdAt: 1,
       },
     });
 
     // Sorting & Pagination
-    query.push({ $sort: { createdAt: 1, _id: 1 } });
+    query.push({ $sort: { createdAt: -1, _id: 1 } });
 
     if (currentPage && pageSize) {
       query.push({ $skip: (currentPage - 1) * pageSize });
       query.push({ $limit: pageSize });
     }
 
-
     const products = await Product.aggregate(query);
 
     // Count query
     const countQuery = {};
-    if (searchTitle) {
+    if (rawSearch) {
       countQuery.$or = [
-        { name: { $regex: searchTitle, $options: "i" } },
-        { category: { $regex: searchTitle, $options: "i" } },
+        { name: { $regex: rawSearch, $options: "i" } },
+        { category: { $regex: rawSearch, $options: "i" } },
+        { model: { $regex: rawSearch, $options: "i" } },
       ];
     }
     if (productIdsArray.length > 0) {
       countQuery._id = { $nin: productIdsArray.map(id => new mongoose.Types.ObjectId(id)) };
+    }
+    if (startDate || endDate) {
+      countQuery.createdAt = {};
+      if (startDate) {
+        const s = new Date(startDate);
+        s.setHours(0, 0, 0, 0);
+        countQuery.createdAt.$gte = s;
+      }
+      if (endDate) {
+        const e = new Date(endDate);
+        e.setHours(23, 59, 59, 999);
+        countQuery.createdAt.$lte = e;
+      }
     }
 
     const totalProducts = await Product.countDocuments(countQuery);
@@ -904,8 +1103,6 @@ const getAdminProducts = async (req, res) => {
     res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
-
-
 
 const getAdminProductById = async (req, res) => {
   try {
@@ -931,7 +1128,9 @@ const getAdminProductById = async (req, res) => {
         .json({ success: false, message: "Product not found" });
     }
  
-    res.status(200).json({ success: true, data: product,message:'product fetch successfull'});
+    const productObj = product.toObject ? product.toObject() : product;
+    productObj.pricing = getPricingMatrix(productObj);
+    res.status(200).json({ success: true, data: productObj, message: 'product fetch successfull' });
   } catch (error) {
     console.error("Error fetching product:", error);
     res.status(500).json({ success: false,error:error.message, message: "Internal server error" });

@@ -17,11 +17,10 @@ const productSchema = new mongoose.Schema(
       type: Number,
       min: 0,
       default: 0,
-    
     },
     model: {
       type: String,
-      default:null
+      default: null,
     },
     category: {
       type: String,
@@ -54,6 +53,75 @@ const productSchema = new mongoose.Schema(
       required: true,
       min: 0,
     },
+
+    // Wholesaler Pricing (थोक विक्रेता दरें)
+    wholesalerTaxInvoicePrice: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    wholesalerTaxInvoiceDiscount: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 100,
+    },
+    wholesalerTaxInvoiceAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    wholesalerDeliveryNotePrice: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    wholesalerDeliveryNoteDiscount: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 100,
+    },
+    wholesalerDeliveryNoteAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    // Retailer Pricing (खुदरा विक्रेता दरें)
+    retailerTaxInvoicePrice: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    retailerTaxInvoiceDiscount: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 100,
+    },
+    retailerTaxInvoiceAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    retailerDeliveryNotePrice: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    retailerDeliveryNoteDiscount: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 100,
+    },
+    retailerDeliveryNoteAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
     deliveryCharge: {
       type: Number,
       min: 0,
@@ -90,7 +158,7 @@ const productSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
- 
+
 const Product = mongoose.model("Product", productSchema);
- 
+
 module.exports = Product;

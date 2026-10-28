@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const moment = require("moment");
 const User = require("../../models/userModel");
 const Product = require("../../models/productModel");
+const { resolveProductPrice } = require("../../utils/productPricingHelper");
 const SalesOrder = require("../../models/salesOrderModel");
 const Order = require("../../models/orderModel");
 const KYC = require("../../models/kycModel");
@@ -155,10 +156,20 @@ const getFormProducts = async (req, res) => {
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     const category = typeof req.query.category === "string" ? req.query.category.trim() : "";
 
+    let customerType = "retailer";
+    const targetUserId = req.query.customerId || req.query.userId;
+    if (targetUserId && mongoose.Types.ObjectId.isValid(targetUserId)) {
+      const customer = await User.findById(targetUserId).select("customerType");
+      if (customer && customer.customerType) {
+        customerType = customer.customerType;
+      }
+    }
+    const taxType = (req.query.taxType || "withTax").toString().trim();
+
     const query = { isVisible: { $ne: false } };
 
     if (category) {
-      query.category = { $regex: new RegExp(`^${category}$`, "i") };
+      query.category = { $regex: new RegExp("^" + category + "$", "i") };
     }
 
     if (search) {
@@ -166,13 +177,14 @@ const getFormProducts = async (req, res) => {
     }
 
     const products = await Product.find(query)
-      .select("_id name category price totalAmountWithTax totalAmountWithOutTax image stock points tax discount description")
+      .select("_id name category price totalAmountWithTax totalAmountWithOutTax wholesalerTaxInvoicePrice wholesalerTaxInvoiceDiscount wholesalerTaxInvoiceAmount wholesalerDeliveryNotePrice wholesalerDeliveryNoteDiscount wholesalerDeliveryNoteAmount retailerTaxInvoicePrice retailerTaxInvoiceDiscount retailerTaxInvoiceAmount retailerDeliveryNotePrice retailerDeliveryNoteDiscount retailerDeliveryNoteAmount image stock points tax discount description")
       .sort({ name: 1 })
       .limit(50)
       .lean();
 
     const formatted = products.map((p) => {
-      const unitPrice = Number(p.price || p.totalAmountWithTax || 0);
+      const resolved = resolveProductPrice(p, customerType, taxType);
+      const unitPrice = resolved.price;
       const stockCount = p.stock !== undefined && p.stock !== null ? Number(p.stock) : 100;
       const isAvailable = stockCount > 0;
 
@@ -186,9 +198,13 @@ const getFormProducts = async (req, res) => {
         stock: stockCount,
         isAvailable,
         stockStatus: isAvailable ? "Available" : "Out of stock",
-        tax: p.tax || 0,
-        discount: p.discount || 0,
+        tax: resolved.tax,
+        discount: resolved.discount,
         description: p.description || "",
+        totalAmountWithTax: resolved.totalAmountWithTax,
+        totalAmountWithOutTax: resolved.totalAmountWithOutTax,
+        withoutTax: resolved.withoutTax,
+        pricing: resolved.pricing,
       };
     });
 
@@ -314,7 +330,9 @@ const createSalesOrder = async (req, res) => {
         });
       }
 
-      const unitPrice = Number(productDoc.price || productDoc.totalAmountWithTax || 0);
+      const targetTaxType = req.body.taxType || "withTax";
+      const resolved = resolveProductPrice(productDoc, customer.customerType, targetTaxType);
+      const unitPrice = Number(resolved.price || 0);
       const lineTotal = Number((unitPrice * parsedQty).toFixed(2));
       calculatedSubTotal += lineTotal;
 
@@ -326,12 +344,12 @@ const createSalesOrder = async (req, res) => {
         productsTotalAmount: lineTotal,
         image: Array.isArray(productDoc.image) ? productDoc.image : (productDoc.image ? [productDoc.image] : []),
         category: productDoc.category || "",
-        tax: productDoc.tax || 0,
-        discount: productDoc.discount || 0,
+        tax: resolved.tax,
+        discount: resolved.discount,
         description: productDoc.description || "",
-        totalAmountWithTax: Number(productDoc.totalAmountWithTax !== undefined && productDoc.totalAmountWithTax !== null ? productDoc.totalAmountWithTax : unitPrice),
-        totalAmountWithOutTax: Number(productDoc.totalAmountWithOutTax !== undefined && productDoc.totalAmountWithOutTax !== null ? productDoc.totalAmountWithOutTax : unitPrice),
-        withoutTax: false,
+        totalAmountWithTax: resolved.totalAmountWithTax,
+        totalAmountWithOutTax: resolved.totalAmountWithOutTax,
+        withoutTax: resolved.withoutTax,
       });
     }
 

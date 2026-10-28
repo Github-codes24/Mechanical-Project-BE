@@ -1,4 +1,5 @@
 const Product = require("../../models/productModel");
+const { resolveProductPrice } = require("../../utils/productPricingHelper");
 const Order = require("../../models/orderModel");
 const Payment = require("../../models/paymentModel");
 
@@ -134,10 +135,11 @@ const createOrder = async (req, res) => {
         });
       }
 
-      // Resolve product price: fallback to product database prices if amount not provided
+      // Resolve product price: dynamically resolve according to customer's account type (Wholesaler vs Retailer)
+      const resolved = resolveProductPrice(productDetails, userExists.customerType, "withTax");
       const unitAmount = amount !== undefined && amount !== null && !isNaN(Number(amount))
         ? Number(amount)
-        : Number(productDetails.totalAmountWithTax || productDetails.price || 0);
+        : Number(resolved.amount || productDetails.totalAmountWithTax || productDetails.price || 0);
 
       const itemTotalAmount = productsTotalAmount !== undefined && productsTotalAmount !== null && !isNaN(Number(productsTotalAmount))
         ? Number(productsTotalAmount)

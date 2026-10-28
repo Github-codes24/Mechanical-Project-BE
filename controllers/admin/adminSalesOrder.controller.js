@@ -4,6 +4,7 @@ const SalesOrder = require("../../models/salesOrderModel");
 const SalesExecutive = require("../../models/salesExecutiveModel");
 const User = require("../../models/userModel");
 const Product = require("../../models/productModel");
+const { resolveProductPrice } = require("../../utils/productPricingHelper");
 const Order = require("../../models/orderModel");
 const Payment = require("../../models/paymentModel");
 const generateOrderId = require("../../utils/generateOrderId");
@@ -448,18 +449,26 @@ const confirmSalesOrderAdmin = async (req, res) => {
           productDoc = await Product.findById(item.productId);
         }
 
+        const resolved = productDoc
+          ? resolveProductPrice(productDoc, customer.customerType, isWithoutTax ? "withoutTax" : "withTax")
+          : null;
+
         if (isWithoutTax) {
-          unitAmount = item.totalAmountWithOutTax !== undefined && item.totalAmountWithOutTax !== null && item.totalAmountWithOutTax > 0
-            ? Number(item.totalAmountWithOutTax)
-            : (productDoc?.totalAmountWithOutTax !== undefined && productDoc.totalAmountWithOutTax !== null
-              ? Number(productDoc.totalAmountWithOutTax)
-              : Number(item.amount || 0));
+          unitAmount = resolved
+            ? resolved.amount
+            : (item.totalAmountWithOutTax !== undefined && item.totalAmountWithOutTax !== null && item.totalAmountWithOutTax > 0
+              ? Number(item.totalAmountWithOutTax)
+              : (productDoc?.totalAmountWithOutTax !== undefined && productDoc.totalAmountWithOutTax !== null
+                ? Number(productDoc.totalAmountWithOutTax)
+                : Number(item.amount || 0)));
         } else {
-          unitAmount = item.totalAmountWithTax !== undefined && item.totalAmountWithTax !== null && item.totalAmountWithTax > 0
-            ? Number(item.totalAmountWithTax)
-            : (productDoc?.totalAmountWithTax !== undefined && productDoc.totalAmountWithTax !== null
-              ? Number(productDoc.totalAmountWithTax)
-              : Number(item.amount || 0));
+          unitAmount = resolved
+            ? resolved.amount
+            : (item.totalAmountWithTax !== undefined && item.totalAmountWithTax !== null && item.totalAmountWithTax > 0
+              ? Number(item.totalAmountWithTax)
+              : (productDoc?.totalAmountWithTax !== undefined && productDoc.totalAmountWithTax !== null
+                ? Number(productDoc.totalAmountWithTax)
+                : Number(item.amount || 0)));
         }
 
         const productTotal = Number((unitAmount * qty).toFixed(2));
