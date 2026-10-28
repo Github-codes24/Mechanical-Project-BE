@@ -561,112 +561,204 @@ exports.getCustomerTypes = async (req, res) => {
 
 exports.getAllUsers = async (req, res) => {
   try {
-      const page = parseInt(req.query.page) || 1;  
-      const limit = parseInt(req.query.limit) || 10; 
-      const searchTitle = req.query.searchTitle || '';
-      
-      const skip = (page - 1) * limit;
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const searchTitle = req.query.searchTitle || '';
+    const status = req.query.status; // 'active', 'blocked', 'all'
+    const customerType = req.query.customerType; // 'Retailer', 'Wholesaler'
+    const kycStatus = req.query.kycStatus; // 'approved', 'pending', 'rejected', 'not_submitted'
+    const createdBy = req.query.createdBy; // 'self', 'admin', 'salesExecutive'
+    const startDate = req.query.startDate;
+    const endDate = req.query.endDate;
 
-      const matchStage = [];
+    const skip = (page - 1) * limit;
 
-      if (searchTitle) {
-        matchStage.push({
-          $match: {
-            $or: [ 
-              { userId: { $regex: searchTitle, $options: 'i' } },
-              { fullName: { $regex: searchTitle, $options: 'i' } },
-              { phone: { $regex: searchTitle, $options: 'i' } },
-              { email: { $regex: searchTitle, $options: 'i' } },
-              { address: { $regex: searchTitle, $options: 'i' } },  
-            ]
-          }
-        });
+    const matchConditions = {};
+
+    if (searchTitle) {
+      matchConditions.$or = [
+        { userId: { $regex: searchTitle, $options: 'i' } },
+        { fullName: { $regex: searchTitle, $options: 'i' } },
+        { phone: { $regex: searchTitle, $options: 'i' } },
+        { email: { $regex: searchTitle, $options: 'i' } },
+        { address: { $regex: searchTitle, $options: 'i' } },
+        { city: { $regex: searchTitle, $options: 'i' } },
+      ];
+    }
+
+    if (status === 'active') {
+      matchConditions.isBlock = false;
+    } else if (status === 'blocked') {
+      matchConditions.isBlock = true;
+    }
+
+    if (customerType && customerType !== 'all') {
+      matchConditions.customerType = { $regex: new RegExp(`^${customerType}$`, 'i') };
+    }
+
+    if (createdBy && createdBy !== 'all') {
+      matchConditions.createdBy = createdBy;
+    }
+
+    if (startDate || endDate) {
+      matchConditions.createdAt = {};
+      if (startDate) {
+        const s = new Date(startDate);
+        s.setHours(0, 0, 0, 0);
+        matchConditions.createdAt.$gte = s;
       }
+      if (endDate) {
+        const e = new Date(endDate);
+        e.setHours(23, 59, 59, 999);
+        matchConditions.createdAt.$lte = e;
+      }
+    }
 
-      const totalUsersResult = await User.aggregate([...matchStage, { $count: "total" }]);
-      const totalUsers = totalUsersResult.length > 0 ? totalUsersResult[0].total : 0;
-      const totalPages = Math.ceil(totalUsers / limit);
-
-      const usersPipeline = [
-        ...matchStage,
-        { $sort: { createdAt: 1, _id: 1 } },
-        { $skip: skip },
-        { $limit: limit },
-        {
-          $lookup: {
-            from: "kycs",
-            localField: "_id",
-            foreignField: "userId",
-            as: "kycData",
-          },
+    const basePipeline = [
+      { $match: matchConditions },
+      {
+        $lookup: {
+          from: "kycs",
+          localField: "_id",
+          foreignField: "userId",
+          as: "kycData",
         },
-        {
-          $lookup: {
-            from: "salesexecutives",
-            localField: "salesExecutiveId",
-            foreignField: "_id",
-            as: "salesExecutiveData",
-          },
+      },
+      {
+        $lookup: {
+          from: "salesexecutives",
+          localField: "salesExecutiveId",
+          foreignField: "_id",
+          as: "salesExecutiveData",
         },
-        {
-          $lookup: {
-            from: "salesexecutives",
-            localField: "salesExecutiveIds",
-            foreignField: "_id",
-            pipeline: [
-              { $project: { executiveName: 1, mobileNumber: 1, email: 1, cities: 1, city: 1 } },
-            ],
-            as: "assignedExecutives",
-          },
+      },
+      {
+        $lookup: {
+          from: "salesexecutives",
+          localField: "salesExecutiveIds",
+          foreignField: "_id",
+          pipeline: [
+            { $project: { executiveName: 1, mobileNumber: 1, email: 1, cities: 1, city: 1 } },
+          ],
+          as: "assignedExecutives",
         },
-        {
-          $addFields: {
-            kycStatus: {
-              $let: {
-                vars: { kycDoc: { $arrayElemAt: ["$kycData", 0] } },
-                in: {
-                  $cond: {
-                    if: { $ne: ["$$kycDoc", null] },
-                    then: "$$kycDoc.status",
-                    else: {
-                      $cond: {
-                        if: { $eq: ["$isKycSubmitted", true] },
-                        then: "pending",
-                        else: "not_submitted",
-                      },
+      },
+      {
+        $addFields: {
+          kycStatus: {
+            $let: {
+              vars: { kycDoc: { $arrayElemAt: ["$kycData", 0] } },
+              in: {
+                $cond: {
+                  if: { $ne: ["$$kycDoc", null] },
+                  then: "$$kycDoc.status",
+                  else: {
+                    $cond: {
+                      if: { $eq: ["$isKycSubmitted", true] },
+                      then: "pending",
+                      else: "not_submitted",
                     },
                   },
                 },
               },
             },
-            salesExecutiveName: {
-              $ifNull: [{ $arrayElemAt: ["$salesExecutiveData.executiveName", 0] }, null],
-            },
-            salesExecutiveMobile: {
-              $ifNull: [{ $arrayElemAt: ["$salesExecutiveData.mobileNumber", 0] }, null],
-            },
+          },
+          salesExecutiveName: {
+            $ifNull: [{ $arrayElemAt: ["$salesExecutiveData.executiveName", 0] }, null],
+          },
+          salesExecutiveMobile: {
+            $ifNull: [{ $arrayElemAt: ["$salesExecutiveData.mobileNumber", 0] }, null],
           },
         },
-        {
-          $project: {
-            kycData: 0,
-            salesExecutiveData: 0,
-          },
+      },
+    ];
+
+    if (kycStatus && kycStatus !== 'all') {
+      basePipeline.push({
+        $match: {
+          kycStatus: { $regex: new RegExp(`^${kycStatus}$`, 'i') },
         },
-      ];
-
-      const users = await User.aggregate(usersPipeline);
-
-     return res.status(200).json({
-          success: true,
-          message: 'All users fetched successfully',
-          users,
-          currentPage: page,
-          totalPages,
-          totalUsers,
-          hasNextPage: page < totalPages,
-          hasPrevPage: page > 1,
       });
+    }
+
+    const facetPipeline = [
+      ...basePipeline,
+      {
+        $facet: {
+          totalData: [
+            { $sort: { createdAt: 1, _id: 1 } },
+            { $skip: skip },
+            { $limit: limit },
+            {
+              $project: {
+                kycData: 0,
+                salesExecutiveData: 0,
+              },
+            },
+          ],
+          totalCount: [{ $count: "count" }],
+        },
+      },
+    ];
+
+    const [facetResult, summaryRaw, kycPendingCount, kycApprovedCount, kycRejectedCount] = await Promise.all([
+      User.aggregate(facetPipeline),
+      User.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalCustomers: { $sum: 1 },
+            activeCount: { $sum: { $cond: [{ $eq: ["$isBlock", false] }, 1, 0] } },
+            blockedCount: { $sum: { $cond: [{ $eq: ["$isBlock", true] }, 1, 0] } },
+            retailerCount: {
+              $sum: {
+                $cond: [
+                  { $or: [{ $eq: ["$customerType", "Retailer"] }, { $eq: ["$customerType", null] }] },
+                  1,
+                  0
+                ]
+              }
+            },
+            wholesalerCount: { $sum: { $cond: [{ $eq: ["$customerType", "Wholesaler"] }, 1, 0] } },
+            totalWithTaxDues: { $sum: { $ifNull: ["$totalWithTaxOrdersPendingAmount", 0] } },
+            totalWithoutTaxDues: { $sum: { $ifNull: ["$totalWithoutTaxOrdersPendingAmount", 0] } },
+          }
+        }
+      ]),
+      KYC.countDocuments({ status: { $regex: /^pending$/i } }),
+      KYC.countDocuments({ status: { $regex: /^approved$/i } }),
+      KYC.countDocuments({ status: { $regex: /^rejected$/i } }),
+    ]);
+
+    const users = facetResult[0]?.totalData || [];
+    const totalUsers = facetResult[0]?.totalCount[0]?.count || 0;
+    const totalPages = Math.ceil(totalUsers / limit) || (totalUsers === 0 ? 0 : 1);
+
+    const totalDues = (summaryRaw[0]?.totalWithTaxDues || 0) + (summaryRaw[0]?.totalWithoutTaxDues || 0);
+
+    const summary = {
+      totalCustomers: summaryRaw[0]?.totalCustomers || 0,
+      activeCount: summaryRaw[0]?.activeCount || 0,
+      blockedCount: summaryRaw[0]?.blockedCount || 0,
+      retailerCount: summaryRaw[0]?.retailerCount || 0,
+      wholesalerCount: summaryRaw[0]?.wholesalerCount || 0,
+      kycPendingCount: kycPendingCount || 0,
+      kycApprovedCount: kycApprovedCount || 0,
+      kycRejectedCount: kycRejectedCount || 0,
+      totalPendingDues: totalDues,
+    };
+
+    return res.status(200).json({
+      success: true,
+      message: 'All users fetched successfully',
+      users,
+      currentPage: page,
+      totalPages,
+      totalUsers,
+      hasNextPage: page < totalPages,
+      hasPrevPage: page > 1,
+      summary,
+    });
   } catch (error) {
     console.log(error);
     res.status(500).json({ message: 'Server error', error: error.message, success: false });
