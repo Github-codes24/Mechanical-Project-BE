@@ -2074,7 +2074,7 @@ const orderSummary = async (req, res) => {
     // Get paginated orders with detailed information
     const orders = await Order.aggregate([
       { $match: dateFilter },
-      { $sort: { date: 1 } },
+      { $sort: { date: -1, createdAt: -1 } },
       { $skip: skip },
       { $limit: parseInt(limit) },
       {
@@ -3889,9 +3889,9 @@ const getAllPayments = async (req, res) => {
 // Get all users from payments
 const getAllUsersFromPayments = async (req, res) => {
   try {
-    const { page = 1, limit = 10, search, taxType } = req.query;
-    const currentPage = Number(page);
-    const itemsPerPage = Number(limit);
+    const { page = 1, limit = 10, search, taxType, startDate, endDate, customerType, status } = req.query;
+    const currentPage = Number(page) || 1;
+    const itemsPerPage = Number(limit) || 10;
     const skip = (currentPage - 1) * itemsPerPage;
 
     // Determine the correct field to use for pending amount based on taxType
@@ -3908,18 +3908,50 @@ const getAllUsersFromPayments = async (req, res) => {
       pendingAmountField = "totalWithoutTaxOrdersPendingAmount";
     }
 
-    // Build search query
+    // Build query
     let query = {};
-    if (search) {
-      query = {
-        $or: [
-          { fullName: { $regex: search, $options: 'i' } },
-          { phone: { $regex: search, $options: 'i' } }
-        ]
-      };
+
+    // Search filter across fullName, phone, userId, and city
+    if (search && search.trim()) {
+      const s = search.trim();
+      query.$or = [
+        { fullName: { $regex: s, $options: 'i' } },
+        { phone: { $regex: s, $options: 'i' } },
+        { userId: { $regex: s, $options: 'i' } },
+        { city: { $regex: s, $options: 'i' } }
+      ];
     }
 
-    // Find users: first sort all, then paginate in JS
+    // Date range filter based on customer onboarding / registration date
+    if (startDate || endDate) {
+      query.createdAt = {};
+      if (startDate) {
+        const s = new Date(startDate);
+        s.setHours(0, 0, 0, 0);
+        query.createdAt.$gte = s;
+      }
+      if (endDate) {
+        const e = new Date(endDate);
+        e.setHours(23, 59, 59, 999);
+        query.createdAt.$lte = e;
+      }
+    }
+
+    // Customer Type filter
+    if (customerType && customerType.toLowerCase() !== "all") {
+      query.customerType = { $regex: `^${customerType}$`, $options: 'i' };
+    }
+
+    // Status filter
+    if (status && status.toLowerCase() !== "all") {
+      if (status === "withDues") {
+        query[pendingAmountField] = { $gt: 0 };
+      } else if (status === "settled") {
+        query[pendingAmountField] = { $lte: 0 };
+      }
+    }
+
+    // Find users: sort all by pending amount descending, then paginate
     let allUsers = await User.aggregate([
       { $match: query },
       {
@@ -3927,66 +3959,99 @@ const getAllUsersFromPayments = async (req, res) => {
           sortPending: { $ifNull: [`$${pendingAmountField}`, 0] }
         }
       },
-      { $sort: { sortPending: -1 } },
+      { $sort: { sortPending: -1, createdAt: -1 } },
       {
         $project: {
+          userId: 1,
           fullName: 1,
           phone: 1,
           email: 1,
           customerType: 1,
+          city: 1,
+          address: 1,
+          createdAt: 1,
           [pendingAmountField]: 1
         }
       }
     ]);
-    // Now paginate in JS
+
+    // Paginate in memory
     const users = allUsers.slice(skip, skip + itemsPerPage);
 
-    // check if payment is present in Payment collection
-    const totalAdvanceAmountOfUser = await Payment.aggregate([
-      {
-        $match: {
-          phoneNumber: { $in: users.map(user => user.phone) },
-          taxType: taxType || "withTax" // Default to "withTax" if
-          // taxType is not provided
-        }
-      },
-      {
-        $group: {
-          _id: "$phoneNumber",
-          totalAdvanceAmount: { $sum: "$paymentAmount" }
-        }
-      }
-    ]);
-    // Format users with totalOrdersPendingAmount based on taxType
+    // Format users with totalOrdersPendingAmount and calculate advance
     const formattedUsers = await Promise.all(users.map(async user => {
-      const payments = await Payment.find({ phoneNumber: user.phone, taxType: taxType || "withTax" });
-
+      const userPhone = user.phone || "";
       let totalPayments = 0;
       let totalOrdersPendingAmount = 0;
 
-      payments.forEach(payment => {
-        totalPayments += payment.paymentAmount || 0;
-        if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
-          totalOrdersPendingAmount += payment.ordersPendingAmount;
-        }
-      });
+      if (userPhone) {
+        const payments = await Payment.find({ phoneNumber: userPhone, taxType: taxType || "withTax" });
+        payments.forEach(payment => {
+          totalPayments += payment.paymentAmount || 0;
+          if (payment.ordersPendingAmount !== undefined && payment.ordersPendingAmount !== null) {
+            totalOrdersPendingAmount += payment.ordersPendingAmount;
+          }
+        });
+      }
 
       const advanceAmount = totalPayments - totalOrdersPendingAmount;
+      const displayName = user.fullName && user.fullName.trim() !== ""
+        ? user.fullName.trim()
+        : (user.userId && user.userId.trim() !== ""
+          ? user.userId.trim()
+          : (user.phone ? `Customer (${user.phone})` : "Unnamed Customer"));
 
       return {
         ...user,
+        fullName: displayName,
+        rawFullName: user.fullName || "",
+        userId: user.userId || "",
+        city: user.city || "",
+        address: user.address || "",
+        customerType: user.customerType || "Retailer",
         totalOrdersPendingAmount: user[pendingAmountField] || 0,
         totalAdvanceAmount: advanceAmount > 0 ? advanceAmount : 0
       };
     }));
 
+    // Overall summary metrics across the filtered query
+    const summaryAgg = await User.aggregate([
+      { $match: query },
+      {
+        $group: {
+          _id: null,
+          totalOutstandingSum: { $sum: { $ifNull: [`$${pendingAmountField}`, 0] } },
+          customersWithDuesCount: {
+            $sum: {
+              $cond: [{ $gt: [{ $ifNull: [`$${pendingAmountField}`, 0] }, 0] }, 1, 0]
+            }
+          },
+          settledAccountsCount: {
+            $sum: {
+              $cond: [{ $lte: [{ $ifNull: [`$${pendingAmountField}`, 0] }, 0] }, 1, 0]
+            }
+          }
+        }
+      }
+    ]);
+
+    const totalOutstandingSum = summaryAgg[0]?.totalOutstandingSum || 0;
+    const customersWithDuesCount = summaryAgg[0]?.customersWithDuesCount || 0;
+    const settledAccountsCount = summaryAgg[0]?.settledAccountsCount || 0;
+
     // Get total count
     const total = await User.countDocuments(query);
-    const totalPages = Math.ceil(total / itemsPerPage);
+    const totalPages = Math.ceil(total / itemsPerPage) || 1;
 
     res.status(200).json({
       success: true,
       data: formattedUsers,
+      summary: {
+        totalOutstandingSum: Math.round(totalOutstandingSum),
+        customersWithDuesCount,
+        settledAccountsCount,
+        totalCustomers: total
+      },
       pagination: {
         total,
         currentPage,
@@ -4005,7 +4070,6 @@ const getAllUsersFromPayments = async (req, res) => {
     });
   }
 };
-
 
 // Get all payments for a specific user
 const getUserPayments = async (req, res) => {
