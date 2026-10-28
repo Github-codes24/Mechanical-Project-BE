@@ -1481,18 +1481,24 @@ const getAllOrders = async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
     const skip = (page - 1) * limit;
-    const searchTitle = req.query.searchTitle || '';
+    const searchTitle = req.query.searchTitle ? req.query.searchTitle.trim() : "";
     const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
     const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
-    const taxType = req.query.taxType; // New parameter for tax type filtering
+    const taxType = req.query.taxType; // "withTax" | "withoutTax"
+    const status = req.query.status; // "all" | "Pending" | "Approved" | "Delivered" etc.
+    const orderCreatedBy = req.query.orderCreatedBy; // "all" | "admin" | "user" | "salesExecutive"
+    const sort = req.query.sort || "desc"; // Default desc for newest orders first
 
     // Search query
     const matchStage = {};
     if (searchTitle) {
       matchStage.$or = [
+        { orderId: { $regex: searchTitle, $options: "i" } },
+        { invoiceNo: { $regex: searchTitle, $options: "i" } },
         { "deliveryDetails.name": { $regex: searchTitle, $options: "i" } },
         { "deliveryDetails.email": { $regex: searchTitle, $options: "i" } },
         { "deliveryDetails.phone": { $regex: searchTitle, $options: "i" } },
+        { "deliveryDetails.address": { $regex: searchTitle, $options: "i" } },
       ];
     }
 
@@ -1505,16 +1511,82 @@ const getAllOrders = async (req, res) => {
       }
     }
 
-    // Count total orders (before pagination)
-    if (startDate && endDate) {
-      matchStage.date = { $gte: startDate, $lte: endDate };
+    // Add orderCreatedBy filtering
+    if (orderCreatedBy && orderCreatedBy !== "all") {
+      matchStage.orderCreatedBy = orderCreatedBy;
     }
-    const totalOrders = await Order.countDocuments(matchStage);
 
-    let query = []
+    // Flexible date filtering (either or both)
+    if (startDate && endDate) {
+      const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+      matchStage.date = { $gte: startDate, $lte: end };
+    } else if (startDate) {
+      matchStage.date = { $gte: startDate };
+    } else if (endDate) {
+      const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+      matchStage.date = { $lte: end };
+    }
 
+    // Clone matchStage for un-filtered status counts
+    const statusCountsMatch = { ...matchStage };
 
-    query.push({ $match: matchStage })
+    // Apply status filter if specified
+    if (status && status !== "all") {
+      matchStage.status = { $regex: new RegExp(`^${status}$`, "i") };
+    }
+
+    // Compute status counts, summary metrics, and total records in parallel
+    const [statusAgg, summaryAgg, totalOrders] = await Promise.all([
+      Order.aggregate([
+        { $match: statusCountsMatch },
+        { $group: { _id: { $toLower: "$status" }, count: { $sum: 1 } } },
+      ]),
+      Order.aggregate([
+        { $match: matchStage },
+        {
+          $group: {
+            _id: null,
+            totalAmountSum: { $sum: { $ifNull: ["$totalAmount", 0] } },
+            totalPaidSum: { $sum: { $ifNull: ["$paidAmount", 0] } },
+            totalPendingSum: { $sum: { $ifNull: ["$pendingAmount", 0] } },
+          },
+        },
+      ]),
+      Order.countDocuments(matchStage),
+    ]);
+
+    // Format status counts object
+    const totalAllCount = await Order.countDocuments(statusCountsMatch);
+    const statusCounts = {
+      all: totalAllCount,
+      Pending: 0,
+      Approved: 0,
+      Delivered: 0,
+      Completed: 0,
+      Cancelled: 0,
+    };
+    statusAgg.forEach((item) => {
+      if (item._id) {
+        const key = item._id.toLowerCase();
+        if (key.includes("pend")) statusCounts.Pending += item.count;
+        else if (key.includes("appr")) statusCounts.Approved += item.count;
+        else if (key.includes("deliv")) statusCounts.Delivered += item.count;
+        else if (key.includes("comp")) statusCounts.Completed += item.count;
+        else if (key.includes("canc")) statusCounts.Cancelled += item.count;
+      }
+    });
+
+    const summary = {
+      totalOrders,
+      totalAmount: summaryAgg[0]?.totalAmountSum || 0,
+      totalPaid: summaryAgg[0]?.totalPaidSum || 0,
+      totalPending: summaryAgg[0]?.totalPendingSum || 0,
+    };
+
+    let query = [];
+    query.push({ $match: matchStage });
     query.push({
       $lookup: {
         from: "users",
@@ -1522,36 +1594,38 @@ const getAllOrders = async (req, res) => {
         foreignField: "_id",
         as: "userDetails",
       },
-    }
-    )
+    });
     query.push({
       $addFields: {
         isBlock: {
           $cond: {
             if: { $gt: [{ $size: "$userDetails" }, 0] },
             then: { $arrayElemAt: ["$userDetails.isBlock", 0] },
-            else: false, // Default to false if user not found
+            else: false,
           },
         },
+        itemsCount: { $size: { $ifNull: ["$products", []] } },
       },
-    })
+    });
 
     query.push({
       $project: {
-        userDetails: 0, // Remove userDetails array
+        userDetails: 0,
       },
-    }
-    )
+    });
 
-    query.push({ $sort: { date: 1, _id: 1 } })
-    query.push({ $skip: skip })
-    query.push({ $limit: limit })
+    const sortDirection = sort === "asc" ? 1 : -1;
+    query.push({ $sort: { date: sortDirection, createdAt: sortDirection, _id: sortDirection } });
+    query.push({ $skip: skip });
+    query.push({ $limit: limit });
 
     // Execute aggregation
     const orders = await Order.aggregate(query);
 
-    // total orders amount according to orders filtered
-    const totalOrdersAmountAfterFilter = orders.reduce((sum, order) => sum + order.totalAmount, 0).toFixed(2);
+    // Total orders amount according to orders filtered on current page
+    const totalOrdersAmountAfterFilter = orders
+      .reduce((sum, order) => sum + (order.totalAmount || 0), 0)
+      .toFixed(2);
 
     res.status(200).json({
       message: "Orders retrieved successfully",
@@ -1559,12 +1633,13 @@ const getAllOrders = async (req, res) => {
       totalOrdersAmountAfterFilter,
       orders,
       totalOrders,
-      totalPages: Math.ceil(totalOrders / limit),
+      totalPages: Math.ceil(totalOrders / limit) || 1,
       currentPage: page,
       limit,
       isNextPage: page * limit < totalOrders,
       isPreviousPage: page > 1,
-
+      statusCounts,
+      summary,
     });
   } catch (error) {
     console.log("Error retrieving orders:", error);
@@ -1585,6 +1660,9 @@ const getAllDummyOrders = async (req, res) => {
     const searchTitle = req.query.searchTitle ? req.query.searchTitle.trim() : "";
     const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
     const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
+    const status = req.query.status; // "all" | "pending" | "approved" | "rejected"
+    const taxType = req.query.taxType; // "withTax" | "withoutTax"
+    const sort = req.query.sort || "desc"; // Default desc for newest orders first
 
     // Search query
     const matchStage = {};
@@ -1597,12 +1675,73 @@ const getAllDummyOrders = async (req, res) => {
       ];
     }
 
-    // Count total orders (before pagination)
-    if (startDate && endDate) {
-      endDate.setHours(23, 59, 59, 999);
-      matchStage.date = { $gte: startDate, $lte: endDate };
+    // Tax type filtering if specified
+    if (taxType && taxType !== "all") {
+      matchStage.taxType = taxType;
     }
-    const totalOrders = await DummyOrder.countDocuments(matchStage);
+
+    // Flexible date filtering (either or both)
+    if (startDate && endDate) {
+      const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+      matchStage.date = { $gte: startDate, $lte: end };
+    } else if (startDate) {
+      matchStage.date = { $gte: startDate };
+    } else if (endDate) {
+      const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+      matchStage.date = { $lte: end };
+    }
+
+    // Clone matchStage for un-filtered status counts
+    const statusCountsMatch = { ...matchStage };
+
+    // Apply status filter if specified
+    if (status && status !== "all") {
+      matchStage.status = { $regex: new RegExp(`^${status}$`, "i") };
+    }
+
+    // Compute status counts, summary metrics, and total records in parallel
+    const [statusAgg, summaryAgg, totalOrders] = await Promise.all([
+      DummyOrder.aggregate([
+        { $match: statusCountsMatch },
+        { $group: { _id: { $toLower: "$status" }, count: { $sum: 1 } } },
+      ]),
+      DummyOrder.aggregate([
+        { $match: matchStage },
+        {
+          $group: {
+            _id: null,
+            totalAmountSum: { $sum: { $ifNull: ["$totalAmount", 0] } },
+          },
+        },
+      ]),
+      DummyOrder.countDocuments(matchStage),
+    ]);
+
+    const totalAllCount = await DummyOrder.countDocuments(statusCountsMatch);
+    const statusCounts = {
+      all: totalAllCount,
+      Pending: 0,
+      Approved: 0,
+      Rejected: 0,
+    };
+    statusAgg.forEach((item) => {
+      if (item._id) {
+        const key = item._id.toLowerCase();
+        if (key.includes("pend")) statusCounts.Pending += item.count;
+        else if (key.includes("appr")) statusCounts.Approved += item.count;
+        else if (key.includes("rej")) statusCounts.Rejected += item.count;
+      }
+    });
+
+    const summary = {
+      totalOrders,
+      totalAmount: summaryAgg[0]?.totalAmountSum || 0,
+      pendingCount: statusCounts.Pending,
+      approvedCount: statusCounts.Approved,
+      rejectedCount: statusCounts.Rejected,
+    };
 
     let query = [];
 
@@ -1624,6 +1763,7 @@ const getAllDummyOrders = async (req, res) => {
             else: false, // Default to false if user not found
           },
         },
+        itemsCount: { $size: { $ifNull: ["$products", []] } },
         "deliveryDetails.name": {
           $cond: {
             if: {
@@ -1656,8 +1796,8 @@ const getAllDummyOrders = async (req, res) => {
       },
     });
 
-    // Sort orders ascending (default asc / reverse)
-    const sortDirection = req.query.sort === "desc" ? -1 : 1;
+    // Sort orders (default desc for newest orders first)
+    const sortDirection = sort === "asc" ? 1 : -1;
     query.push({ $sort: { date: sortDirection, createdAt: sortDirection, _id: sortDirection } });
     query.push({ $skip: skip });
     query.push({ $limit: limit });
@@ -1676,6 +1816,11 @@ const getAllDummyOrders = async (req, res) => {
         deliveryCharge: 1,
         userId: 1,
         createdAt: 1,
+        itemsCount: 1,
+        taxType: 1,
+        paymentMode: 1,
+        note: 1,
+        orderRemark: 1,
       },
     });
 
@@ -1683,7 +1828,9 @@ const getAllDummyOrders = async (req, res) => {
     const orders = await DummyOrder.aggregate(query);
 
     // total orders amount according to orders filtered
-    const totalOrdersAmountAfterFilter = orders.reduce((sum, order) => sum + (order.totalAmount || 0), 0).toFixed(2);
+    const totalOrdersAmountAfterFilter = orders
+      .reduce((sum, order) => sum + (order.totalAmount || 0), 0)
+      .toFixed(2);
 
     return res.status(200).json({
       message: "Dummy orders retrieved successfully",
@@ -1696,6 +1843,8 @@ const getAllDummyOrders = async (req, res) => {
       limit,
       isNextPage: page * limit < totalOrders,
       isPreviousPage: page > 1,
+      statusCounts,
+      summary,
     });
   } catch (error) {
     console.error("Error retrieving Dummy orders:", error);
