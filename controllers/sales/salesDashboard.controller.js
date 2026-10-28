@@ -569,6 +569,7 @@ const getAllCustomers = async (req, res) => {
     const skip = (page - 1) * limit;
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     const customerType = typeof req.query.customerType === "string" ? req.query.customerType.trim() : "";
+    const rawFilter = (req.query.filter || req.query.tab || req.query.status || "all").toString().trim().toLowerCase();
 
     const executiveFilter = getExecutiveCustomerFilter(req.salesExecutive);
     const andConditions = [
