@@ -7,6 +7,7 @@ const generateTransactionId = require("../../utils/generateTransactionId");
 const { createNotificationForAdmin } = require("../../utils/socketHandler");
 const { formatCurrency, formatOrderId, formatDateTime, getDateRange } = require("./salesDashboard.controller");
 const { resolveExecutiveLocation } = require("../../utils/trackingHelper");
+const { isCustomerVisibleToExecutive } = require("../../utils/customerAccessHelper");
 
 /**
  * 1. GET CUSTOMER PAYMENT SUMMARY FOR CREATE PAYMENT SCREEN
@@ -72,6 +73,13 @@ const getCustomerPaymentSummary = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Customer account is blocked",
+      });
+    }
+
+    if (!isCustomerVisibleToExecutive(customer, req.salesExecutive)) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to view payment summary for this customer. Access is restricted to retailers in your assigned city and wholesalers assigned to you.",
       });
     }
 
@@ -311,6 +319,14 @@ const createSalesPayment = async (req, res) => {
         message: "This customer account is blocked and cannot make payments",
       });
     }
+
+    if (!isCustomerVisibleToExecutive(customer, executive)) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to record payments for this customer. Access is restricted to retailers in your assigned city and wholesalers assigned to you.",
+      });
+    }
+
     // Safe Date Parsing
     const rawDate = date || paymentDate || collectionDate;
     const parsedPaymentDate = parseSafeDate(rawDate, new Date());

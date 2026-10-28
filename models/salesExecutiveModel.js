@@ -43,6 +43,20 @@ const salesExecutiveSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    cities: [{
+      type: String,
+      trim: true,
+    }],
+    city: {
+      type: String,
+      trim: true,
+      default: "",
+      index: true,
+    },
+    assignedWholesalers: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    }],
     joiningDate: {
       type: Date,
       default: Date.now,

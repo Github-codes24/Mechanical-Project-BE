@@ -1,8 +1,26 @@
 const express = require("express");
-const { registerUser, getCustomerTypes, loginUser, updateUser, getUserById, submitKYC, getAllUsers, getAllUsersWithSpecificFields, getAdminUserById, adminUpdateUser, deleteUser, adminAddUser, adminUserBlockUnblock, getAllUsersList } = require("../../controllers/customer/customer.controller");
- const multer = require("multer");
- const { storage } = require("../../utils/cloudinary");
- const upload = multer({ storage });
+const {
+  registerUser,
+  getCustomerTypes,
+  loginUser,
+  updateUser,
+  getUserById,
+  submitKYC,
+  getAllUsers,
+  getAllUsersWithSpecificFields,
+  getAdminUserById,
+  adminUpdateUser,
+  deleteUser,
+  adminAddUser,
+  adminUserBlockUnblock,
+  getAllUsersList,
+  assignExecutivesToWholesaler,
+  unassignExecutiveFromWholesaler,
+  getAvailableExecutivesForWholesaler,
+} = require("../../controllers/customer/customer.controller");
+const multer = require("multer");
+const { storage } = require("../../utils/cloudinary");
+const upload = multer({ storage });
 
 const userRouter = express.Router();
 const adminUserRouter = express.Router();   
@@ -40,5 +58,9 @@ adminUserRouter.delete("/delete/:userId",deleteUser);
 adminUserRouter.put("/blockUnblock/:userId",adminUserBlockUnblock);  
 adminUserRouter.get("/getAllUsersList",getAllUsersList);
 
+// Executive Assignment Routes for Wholesalers
+adminUserRouter.get("/:userId/available-executives", getAvailableExecutivesForWholesaler);
+adminUserRouter.post("/:userId/executives", assignExecutivesToWholesaler);
+adminUserRouter.delete("/:userId/executives/:executiveId", unassignExecutiveFromWholesaler);
 
 module.exports = {userRouter,adminUserRouter};

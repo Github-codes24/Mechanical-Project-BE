@@ -3,12 +3,14 @@ const User = require("../../models/userModel");
 const KYC = require("../../models/kycModel");
 const Referral = require("../../models/referralModel");
 const SalesOrder = require("../../models/salesOrderModel");
+const SalesExecutive = require("../../models/salesExecutiveModel");
 const OtpVerification = require("../../models/otpVerificationModel");
 const adminNotification = require("../../models/adminNotificationModel");
 const { createNotificationForAdmin } = require("../../utils/socketHandler");
 const { cloudinary } = require("../../utils/cloudinary");
 const { formatCurrency, formatOrderId, formatDateTime } = require("./salesDashboard.controller");
 const { resolveExecutiveLocation } = require("../../utils/trackingHelper");
+const { isCustomerVisibleToExecutive } = require("../../utils/customerAccessHelper");
 
 /**
  * 1. FORM HELPER: GET CUSTOMER TYPES DROPDOWN
@@ -354,6 +356,16 @@ const createCustomer = async (req, res) => {
     // 10.5 Resolve Executive GPS Location & Full Address
     const executiveLocation = await resolveExecutiveLocation(executive?._id, req.body, req.headers);
 
+    let assignedExecutiveIds = [];
+    let defaultCity = "";
+    if (executive) {
+      if (normalizedCustomerType === "Wholesaler") {
+        assignedExecutiveIds = [executive._id];
+      }
+      const execCities = Array.isArray(executive.cities) && executive.cities.length > 0 ? executive.cities : (executive.city ? [executive.city] : []);
+      defaultCity = execCities[0] || "";
+    }
+
     // 11. Create new User with tracking fields
     const newUser = new User({
       userId,
@@ -361,6 +373,7 @@ const createCustomer = async (req, res) => {
       fullName: formattedFullName,
       customerType: normalizedCustomerType,
       address: cleanAddress,
+      city: defaultCity,
       phone: cleanPhone,
       email: email || null,
       gender: cleanGender || null,
@@ -369,10 +382,17 @@ const createCustomer = async (req, res) => {
       isKycSubmitted: true,
       createdBy: "salesExecutive",
       salesExecutiveId: executive ? executive._id : null,
+      salesExecutiveIds: assignedExecutiveIds,
       executiveLocation: executiveLocation || null,
       isPhoneVerified: true,
     });
     await newUser.save();
+
+    if (assignedExecutiveIds.length > 0 && executive && mongoose.connection.readyState === 1) {
+      await SalesExecutive.findByIdAndUpdate(executive._id, {
+        $addToSet: { assignedWholesalers: newUser._id },
+      });
+    }
 
     // 12. Create KYC record
     const newKYC = new KYC({
@@ -491,6 +511,14 @@ const getCustomerDetails = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Customer not found",
+      });
+    }
+
+    // Verify customer is accessible to this executive
+    if (!isCustomerVisibleToExecutive(user, req.salesExecutive)) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to view this customer's profile. Access is restricted to retailers in your assigned city and wholesalers assigned to you.",
       });
     }
 

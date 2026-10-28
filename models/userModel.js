@@ -6,6 +6,7 @@ const userSchema = new mongoose.Schema({
     mpin: { type: String, required: true, trim: true },
     fullName: { type: String, trim: true },
     address: { type: String, trim: true },
+    city: { type: String, trim: true, default: "", index: true },
     gender: { 
         type: String, 
         enum: ['male', 'female', 'other', 'Male', 'Female', 'Other', null], 
@@ -28,8 +29,14 @@ const userSchema = new mongoose.Schema({
     salesExecutiveId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'SalesExecutive',
-        default: null
+        default: null,
+        index: true
     },
+    salesExecutiveIds: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'SalesExecutive',
+        index: true
+    }],
     executiveLocation: {
         lat: { type: Number, default: null },
         lng: { type: Number, default: null },

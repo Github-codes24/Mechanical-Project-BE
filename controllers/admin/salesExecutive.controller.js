@@ -1,10 +1,46 @@
 const mongoose = require("mongoose");
 const SalesExecutive = require("../../models/salesExecutiveModel");
 const SalesAttendance = require("../../models/salesAttendanceModel");
+const User = require("../../models/userModel");
 const {
   emitExecutiveAccountStatus,
   emitAttendanceUpdate,
 } = require("../../utils/socketHandler");
+
+// Helper: Normalize and deduplicate city/cities input
+const normalizeCitiesInput = (input) => {
+  if (!input) return [];
+  let raw = [];
+  if (Array.isArray(input)) {
+    raw = input;
+  } else if (typeof input === "string") {
+    const trimmed = input.trim();
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) raw = parsed;
+      } catch (e) {
+        raw = trimmed.slice(1, -1).split(",");
+      }
+    } else {
+      raw = trimmed.split(",");
+    }
+  }
+
+  const seen = new Set();
+  const result = [];
+  for (const item of raw) {
+    if (typeof item === "string") {
+      const clean = item.trim();
+      const lower = clean.toLowerCase();
+      if (clean.length > 0 && !seen.has(lower)) {
+        seen.add(lower);
+        result.push(clean);
+      }
+    }
+  }
+  return result;
+};
 
 // Helper: Parse dates in DD/MM/YYYY, DD-MM-YYYY, YYYY-MM-DD or ISO format
 const parseDate = (dateStr) => {
@@ -239,7 +275,33 @@ const createSalesExecutive = async (req, res) => {
       imageUrl = req.body.image.trim();
     }
 
-    // 9. Create and save new Sales Executive
+    // 9. Normalize assigned cities (Multi-city support)
+    const citiesInput =
+      req.body.cities !== undefined
+        ? req.body.cities
+        : req.body.city || req.body.assignedCities || "";
+    const cleanCities = normalizeCitiesInput(citiesInput);
+    const primaryCity = cleanCities[0] || "";
+
+    // 10. Initial assigned wholesalers (if any)
+    let initialWholesalers = [];
+    if (req.body.assignedWholesalers) {
+      let rawW = req.body.assignedWholesalers;
+      if (typeof rawW === "string") {
+        try {
+          rawW = JSON.parse(rawW);
+        } catch (e) {
+          rawW = rawW.split(",").map((s) => s.trim());
+        }
+      }
+      if (Array.isArray(rawW)) {
+        initialWholesalers = rawW
+          .filter((id) => mongoose.Types.ObjectId.isValid(id))
+          .map((id) => new mongoose.Types.ObjectId(id));
+      }
+    }
+
+    // 11. Create and save new Sales Executive
     const newExecutive = new SalesExecutive({
       executiveName: cleanName,
       dob: parsedDob,
@@ -248,6 +310,9 @@ const createSalesExecutive = async (req, res) => {
       email: cleanEmail,
       password: cleanPassword, // Stored in plain text as requested by user
       address: cleanAddress,
+      cities: cleanCities,
+      city: primaryCity,
+      assignedWholesalers: initialWholesalers,
       joiningDate: parsedJoiningDate,
       image: imageUrl,
       status: status && ["active", "inactive"].includes(status.toLowerCase()) ? status.toLowerCase() : "active",
@@ -255,11 +320,25 @@ const createSalesExecutive = async (req, res) => {
 
     const savedExecutive = await newExecutive.save();
 
+    // Two-way sync: Add this executive to assigned wholesalers
+    if (initialWholesalers.length > 0 && mongoose.connection.readyState === 1) {
+      await User.updateMany(
+        { _id: { $in: initialWholesalers }, customerType: /^wholesaler$/i },
+        {
+          $addToSet: { salesExecutiveIds: savedExecutive._id },
+          $set: { salesExecutiveId: savedExecutive._id },
+        }
+      );
+    }
+
     return res.status(201).json({
       success: true,
       message: "Sales Executive created successfully",
       data: {
         ...savedExecutive.toObject(),
+        cities: savedExecutive.cities || [],
+        city: savedExecutive.city || primaryCity,
+        assignedWholesalers: savedExecutive.assignedWholesalers || [],
         dobFormatted: formatDateDDMMYYYY(savedExecutive.dob),
         joiningDateFormatted: formatDateDDMMYYYY(savedExecutive.joiningDate),
         age,
@@ -464,6 +543,63 @@ const updateSalesExecutive = async (req, res) => {
       }
     }
 
+    // 10. Assigned Cities (Multi-city update)
+    if (
+      req.body.cities !== undefined ||
+      req.body.city !== undefined ||
+      req.body.assignedCities !== undefined
+    ) {
+      const citiesInput =
+        req.body.cities !== undefined
+          ? req.body.cities
+          : req.body.city || req.body.assignedCities || "";
+      const cleanCities = normalizeCitiesInput(citiesInput);
+      executive.cities = cleanCities;
+      executive.city = cleanCities[0] || "";
+    }
+
+    // 11. Assigned Wholesalers update with two-way sync
+    if (req.body.assignedWholesalers !== undefined) {
+      let rawW = req.body.assignedWholesalers;
+      if (typeof rawW === "string") {
+        try {
+          rawW = JSON.parse(rawW);
+        } catch (e) {
+          rawW = rawW.split(",").map((s) => s.trim());
+        }
+      }
+      if (Array.isArray(rawW)) {
+        const newWholesalerIds = rawW
+          .filter((id) => mongoose.Types.ObjectId.isValid(id))
+          .map((id) => new mongoose.Types.ObjectId(id));
+
+        const oldWholesalerIds = (executive.assignedWholesalers || []).map((id) => id.toString());
+        const newWholesalerIdStrs = newWholesalerIds.map((id) => id.toString());
+
+        const removedIds = oldWholesalerIds.filter((id) => !newWholesalerIdStrs.includes(id));
+        const addedIds = newWholesalerIds.filter((id) => !oldWholesalerIds.includes(id.toString()));
+
+        if (mongoose.connection.readyState === 1) {
+          if (removedIds.length > 0) {
+            await User.updateMany(
+              { _id: { $in: removedIds } },
+              { $pull: { salesExecutiveIds: executive._id } }
+            );
+          }
+          if (addedIds.length > 0) {
+            await User.updateMany(
+              { _id: { $in: addedIds }, customerType: /^wholesaler$/i },
+              {
+                $addToSet: { salesExecutiveIds: executive._id },
+                $set: { salesExecutiveId: executive._id },
+              }
+            );
+          }
+        }
+        executive.assignedWholesalers = newWholesalerIds;
+      }
+    }
+
     const updatedExecutive = await executive.save();
 
     // If deactivated, auto-checkout any active shift and emit real-time alert
@@ -633,9 +769,10 @@ const getAllSalesExecutives = async (req, res) => {
     sortConfig[sortBy] = sortOrder === "desc" ? -1 : 1;
     sortConfig._id = 1;
 
-    // 5. Query execution with total count
+    // 5. Query execution with total count and populated assigned wholesalers
     const [executives, totalRecords] = await Promise.all([
       SalesExecutive.find(filter)
+        .populate("assignedWholesalers", "_id fullName phone userId address city")
         .sort(sortConfig)
         .skip(skip)
         .limit(limitNum)
@@ -648,6 +785,9 @@ const getAllSalesExecutives = async (req, res) => {
     // 6. Enrich Data with formatted fields for table display
     const enrichedData = executives.map((item) => ({
       ...item,
+      cities: item.cities || (item.city ? [item.city] : []),
+      city: item.city || (item.cities && item.cities[0]) || "",
+      assignedWholesalers: item.assignedWholesalers || [],
       dobFormatted: formatDateDDMMYYYY(item.dob),
       joiningDateFormatted: formatDateDDMMYYYY(item.joiningDate),
       age: calculateAge(item.dob),
@@ -684,7 +824,9 @@ const getSalesExecutiveById = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid Sales Executive ID format" });
     }
 
-    const executive = await SalesExecutive.findById(id).lean();
+    const executive = await SalesExecutive.findById(id)
+      .populate("assignedWholesalers", "_id fullName phone userId address city")
+      .lean();
     if (!executive) {
       return res.status(404).json({ success: false, message: "Sales Executive not found" });
     }
@@ -694,9 +836,12 @@ const getSalesExecutiveById = async (req, res) => {
       message: "Sales Executive details fetched successfully",
       data: {
         ...executive,
+        cities: executive.cities || (executive.city ? [executive.city] : []),
+        city: executive.city || (executive.cities && executive.cities[0]) || "",
+        assignedWholesalers: executive.assignedWholesalers || [],
         dobFormatted: formatDateDDMMYYYY(executive.dob),
         joiningDateFormatted: formatDateDDMMYYYY(executive.joiningDate),
-        age: calculateAge(executive.dob),
+        age,
       },
     });
   } catch (error) {
@@ -793,6 +938,190 @@ const toggleSalesExecutiveStatus = async (req, res) => {
   }
 };
 
+/**
+ * 7. ASSIGN WHOLESALER(S) TO SALES EXECUTIVE
+ * Route: POST /api/admin/sales-executives/:id/wholesalers
+ */
+const assignWholesalersToExecutive = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid Sales Executive ID format" });
+    }
+
+    const executive = await SalesExecutive.findById(id);
+    if (!executive) {
+      return res.status(404).json({ success: false, message: "Sales Executive not found" });
+    }
+
+    let inputIds = req.body.wholesalerIds || req.body.wholesalerId || [];
+    if (!Array.isArray(inputIds)) {
+      inputIds = [inputIds];
+    }
+    const cleanIds = inputIds
+      .filter((wId) => mongoose.Types.ObjectId.isValid(wId))
+      .map((wId) => new mongoose.Types.ObjectId(wId));
+
+    if (cleanIds.length === 0) {
+      return res.status(400).json({ success: false, message: "No valid wholesaler IDs provided" });
+    }
+
+    // Verify all targets are Wholesalers
+    const validWholesalers = await User.find({
+      _id: { $in: cleanIds },
+      customerType: /^wholesaler$/i,
+    });
+
+    if (validWholesalers.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Only customers with type 'Wholesaler' can be assigned to executives",
+      });
+    }
+
+    const verifiedIds = validWholesalers.map((w) => w._id);
+
+    // Update executive (prevent duplicates with $addToSet)
+    await SalesExecutive.findByIdAndUpdate(id, {
+      $addToSet: { assignedWholesalers: { $each: verifiedIds } },
+    });
+
+    // Update wholesalers (bidirectional sync)
+    await User.updateMany(
+      { _id: { $in: verifiedIds } },
+      {
+        $addToSet: { salesExecutiveIds: executive._id },
+        $set: { salesExecutiveId: executive._id },
+      }
+    );
+
+    const updated = await SalesExecutive.findById(id)
+      .populate("assignedWholesalers", "_id fullName phone userId address city")
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      message: `${verifiedIds.length} wholesaler(s) successfully assigned to executive`,
+      data: {
+        ...updated,
+        cities: updated.cities || (updated.city ? [updated.city] : []),
+        city: updated.city || (updated.cities && updated.cities[0]) || "",
+        assignedWholesalers: updated.assignedWholesalers || [],
+      },
+    });
+  } catch (error) {
+    console.error("Error assigning wholesalers to executive:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error while assigning wholesalers",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * 8. UNASSIGN WHOLESALER FROM SALES EXECUTIVE
+ * Route: DELETE /api/admin/sales-executives/:id/wholesalers/:wholesalerId
+ */
+const unassignWholesalerFromExecutive = async (req, res) => {
+  try {
+    const { id, wholesalerId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(wholesalerId)) {
+      return res.status(400).json({ success: false, message: "Invalid ID format" });
+    }
+
+    const executive = await SalesExecutive.findById(id);
+    if (!executive) {
+      return res.status(404).json({ success: false, message: "Sales Executive not found" });
+    }
+
+    // Pull wholesaler from executive
+    await SalesExecutive.findByIdAndUpdate(id, {
+      $pull: { assignedWholesalers: new mongoose.Types.ObjectId(wholesalerId) },
+    });
+
+    // Pull executive from wholesaler
+    const wholesaler = await User.findById(wholesalerId);
+    if (wholesaler) {
+      await User.findByIdAndUpdate(wholesalerId, {
+        $pull: { salesExecutiveIds: executive._id },
+      });
+      if (wholesaler.salesExecutiveId && wholesaler.salesExecutiveId.toString() === id.toString()) {
+        const remaining = (wholesaler.salesExecutiveIds || []).filter(
+          (eId) => eId.toString() !== id.toString()
+        );
+        await User.findByIdAndUpdate(wholesalerId, {
+          $set: { salesExecutiveId: remaining[0] || null },
+        });
+      }
+    }
+
+    const updated = await SalesExecutive.findById(id)
+      .populate("assignedWholesalers", "_id fullName phone userId address city")
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      message: "Wholesaler successfully unassigned from executive",
+      data: {
+        ...updated,
+        cities: updated.cities || (updated.city ? [updated.city] : []),
+        city: updated.city || (updated.cities && updated.cities[0]) || "",
+        assignedWholesalers: updated.assignedWholesalers || [],
+      },
+    });
+  } catch (error) {
+    console.error("Error unassigning wholesaler from executive:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error while unassigning wholesaler",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * 9. GET AVAILABLE WHOLESALERS (Not yet assigned to this executive)
+ * Route: GET /api/admin/sales-executives/:id/available-wholesalers
+ */
+const getAvailableWholesalersForExecutive = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid Sales Executive ID format" });
+    }
+
+    const executive = await SalesExecutive.findById(id).lean();
+    if (!executive) {
+      return res.status(404).json({ success: false, message: "Sales Executive not found" });
+    }
+
+    const assignedIds = (executive.assignedWholesalers || []).map((wId) => wId.toString());
+
+    const availableWholesalers = await User.find({
+      customerType: /^wholesaler$/i,
+      isBlock: false,
+      _id: { $nin: assignedIds.map((wId) => new mongoose.Types.ObjectId(wId)) },
+    })
+      .select("_id fullName phone userId address city")
+      .sort({ fullName: 1 })
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      message: "Available wholesalers fetched successfully",
+      data: availableWholesalers,
+    });
+  } catch (error) {
+    console.error("Error fetching available wholesalers:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error while fetching available wholesalers",
+      error: error.message,
+    });
+  }
+};
+
 module.exports = {
   createSalesExecutive,
   updateSalesExecutive,
@@ -800,4 +1129,7 @@ module.exports = {
   getAllSalesExecutives,
   getSalesExecutiveById,
   toggleSalesExecutiveStatus,
+  assignWholesalersToExecutive,
+  unassignWholesalerFromExecutive,
+  getAvailableWholesalersForExecutive,
 };

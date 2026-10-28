@@ -5,6 +5,10 @@ const User = require("../../models/userModel");
 const KYC = require("../../models/kycModel");
 const SalesAttendance = require("../../models/salesAttendanceModel");
 const { resolveExecutiveLocation } = require("../../utils/trackingHelper");
+const {
+  getExecutiveCustomerFilter,
+  isCustomerVisibleToExecutive,
+} = require("../../utils/customerAccessHelper");
 
 /**
  * Helper to parse date strings in either 'DD/MM/YYYY' or 'YYYY-MM-DD' formats
@@ -115,19 +119,25 @@ const getVisitFormCustomers = async (req, res) => {
       status: { $regex: /^approved$/i },
     });
 
-    const query = {
-      _id: { $in: approvedUserIds },
-      isBlock: false,
-    };
+    const executiveFilter = getExecutiveCustomerFilter(req.salesExecutive);
+    const andConditions = [
+      { _id: { $in: approvedUserIds } },
+      { isBlock: false },
+      executiveFilter,
+    ];
 
     if (search) {
-      query.$or = [
-        { fullName: { $regex: search, $options: "i" } },
-        { phone: { $regex: search, $options: "i" } },
-        { address: { $regex: search, $options: "i" } },
-        { userId: { $regex: search, $options: "i" } },
-      ];
+      andConditions.push({
+        $or: [
+          { fullName: { $regex: search, $options: "i" } },
+          { phone: { $regex: search, $options: "i" } },
+          { address: { $regex: search, $options: "i" } },
+          { userId: { $regex: search, $options: "i" } },
+        ],
+      });
     }
+
+    const query = { $and: andConditions };
 
     const customers = await User.find(query)
       .select("_id userId fullName phone address image customerType totalWithTaxOrdersPendingAmount totalWithoutTaxOrdersPendingAmount")
@@ -245,6 +255,14 @@ const addVisit = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Customer not found",
+      });
+    }
+
+    // 4.1 Verify customer is accessible to this executive
+    if (!isCustomerVisibleToExecutive(customer, executive)) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to record visits for this customer. Access is restricted to retailers in your assigned city and wholesalers assigned to you.",
       });
     }
 

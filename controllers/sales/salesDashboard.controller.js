@@ -4,6 +4,7 @@ const User = require("../../models/userModel");
 const SalesOrder = require("../../models/salesOrderModel");
 const KYC = require("../../models/kycModel");
 const Payment = require("../../models/paymentModel");
+const { getExecutiveCustomerFilter } = require("../../utils/customerAccessHelper");
 
 /**
  * Format currency in Indian Rupees format (₹ X,XX,XXX)
@@ -146,11 +147,15 @@ const getDashboardData = async (req, res) => {
       }),
     ]);
 
-    // 2. Customer's Outstanding Preview (Top 5 unblocked customers with pending balances across the system)
+    // 2. Customer's Outstanding Preview (Top 5 unblocked customers with pending balances visible to this executive)
+    const executiveCustomerFilter = getExecutiveCustomerFilter(executive);
     const outstandingAggregation = await User.aggregate([
       {
         $match: {
-          isBlock: false,
+          $and: [
+            { isBlock: false },
+            executiveCustomerFilter,
+          ],
         },
       },
       {
@@ -237,10 +242,10 @@ const getDashboardData = async (req, res) => {
       };
     });
 
-    // 3. Customers Preview (5 most recent unblocked customers across the system)
+    // 3. Customers Preview (5 most recent unblocked customers visible to this executive)
     const [totalCustomersCount, recentUsers] = await Promise.all([
-      User.countDocuments({ isBlock: false }),
-      User.find({ isBlock: false })
+      User.countDocuments(executiveCustomerFilter),
+      User.find(executiveCustomerFilter)
         .sort({ createdAt: -1 })
         .limit(5)
         .select("_id userId fullName phone address image customerType salesExecutiveId totalWithTaxOrdersPendingAmount totalWithoutTaxOrdersPendingAmount createdAt")
@@ -381,20 +386,26 @@ const getCustomersOutstanding = async (req, res) => {
     const skip = (page - 1) * limit;
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
 
+    const executiveFilter = getExecutiveCustomerFilter(req.salesExecutive);
+    const matchConditions = [
+      { isBlock: false },
+      executiveFilter,
+    ];
+    if (search) {
+      matchConditions.push({
+        $or: [
+          { fullName: { $regex: search, $options: "i" } },
+          { phone: { $regex: search, $options: "i" } },
+          { address: { $regex: search, $options: "i" } },
+          { userId: { $regex: search, $options: "i" } },
+        ],
+      });
+    }
+
     const pipeline = [
       {
         $match: {
-          isBlock: false,
-          ...(search
-            ? {
-                $or: [
-                  { fullName: { $regex: search, $options: "i" } },
-                  { phone: { $regex: search, $options: "i" } },
-                  { address: { $regex: search, $options: "i" } },
-                  { userId: { $regex: search, $options: "i" } },
-                ],
-              }
-            : {}),
+          $and: matchConditions,
         },
       },
       {
@@ -559,8 +570,11 @@ const getAllCustomers = async (req, res) => {
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     const customerType = typeof req.query.customerType === "string" ? req.query.customerType.trim() : "";
 
-    const rawFilter = (req.query.filter || req.query.tab || req.query.status || "all").toString().trim().toLowerCase();
-    const query = { isBlock: false };
+    const executiveFilter = getExecutiveCustomerFilter(req.salesExecutive);
+    const andConditions = [
+      { isBlock: false },
+      executiveFilter,
+    ];
 
     // 1. Filter by "added_by_you" / "my_customers"
     if (
@@ -569,7 +583,12 @@ const getAllCustomers = async (req, res) => {
       rawFilter === "my_customers" ||
       req.query.addedByYou === "true"
     ) {
-      query.salesExecutiveId = req.salesExecutive._id;
+      andConditions.push({
+        $or: [
+          { salesExecutiveId: req.salesExecutive._id },
+          { salesExecutiveIds: req.salesExecutive._id },
+        ],
+      });
     }
 
     // 2. Filter by KYC Status: pending / approved / rejected
@@ -587,21 +606,23 @@ const getAllCustomers = async (req, res) => {
       const matchingKycUserIds = await KYC.distinct("userId", {
         status: { $regex: new RegExp(`^${kycStatusFilter}$`, "i") },
       });
-      query._id = { $in: matchingKycUserIds };
+      andConditions.push({ _id: { $in: matchingKycUserIds } });
     }
 
     if (customerType && customerType.toLowerCase() !== "all") {
-      query.customerType = { $regex: new RegExp(`^${customerType}$`, "i") };
+      andConditions.push({ customerType: { $regex: new RegExp(`^${customerType}$`, "i") } });
     }
 
     if (search) {
-      query.$or = [
-        { fullName: { $regex: search, $options: "i" } },
-        { phone: { $regex: search, $options: "i" } },
-        { address: { $regex: search, $options: "i" } },
-        { userId: { $regex: search, $options: "i" } },
-        { email: { $regex: search, $options: "i" } },
-      ];
+      andConditions.push({
+        $or: [
+          { fullName: { $regex: search, $options: "i" } },
+          { phone: { $regex: search, $options: "i" } },
+          { address: { $regex: search, $options: "i" } },
+          { userId: { $regex: search, $options: "i" } },
+          { email: { $regex: search, $options: "i" } },
+        ],
+      });
     }
 
     // 3. Date Range Filter: timeframe ('today', 'this_week', 'this_month', 'this_year', 'all') or custom startDate & endDate
@@ -612,12 +633,23 @@ const getAllCustomers = async (req, res) => {
     if (timeframe || (startDate && endDate)) {
       const dateRange = getDateRange(timeframe, startDate, endDate);
       if (dateRange) {
-        query.createdAt = {
-          $gte: dateRange.startDate,
-          $lte: dateRange.endDate,
-        };
+        andConditions.push({
+          createdAt: {
+            $gte: dateRange.startDate,
+            $lte: dateRange.endDate,
+          },
+        });
       }
     }
+
+    const query = { $and: andConditions };
+
+    // Fetch tab status user IDs scoped to executive's visible customers
+    const [pendingKycIds, approvedKycIds, rejectedKycIds] = await Promise.all([
+      KYC.distinct("userId", { status: { $regex: /^pending$/i } }),
+      KYC.distinct("userId", { status: { $regex: /^approved$/i } }),
+      KYC.distinct("userId", { status: { $regex: /^rejected$/i } }),
+    ]);
 
     // Parallel queries: paginated records + category counts for UI tabs
     const [
@@ -635,11 +667,22 @@ const getAllCustomers = async (req, res) => {
         .skip(skip)
         .limit(limit)
         .lean(),
-      User.countDocuments({ isBlock: false }),
-      KYC.countDocuments({ status: { $regex: /^pending$/i } }),
-      KYC.countDocuments({ status: { $regex: /^approved$/i } }),
-      KYC.countDocuments({ status: { $regex: /^rejected$/i } }),
-      User.countDocuments({ isBlock: false, salesExecutiveId: req.salesExecutive._id }),
+      User.countDocuments({ $and: [{ isBlock: false }, executiveFilter] }),
+      User.countDocuments({ $and: [{ _id: { $in: pendingKycIds } }, { isBlock: false }, executiveFilter] }),
+      User.countDocuments({ $and: [{ _id: { $in: approvedKycIds } }, { isBlock: false }, executiveFilter] }),
+      User.countDocuments({ $and: [{ _id: { $in: rejectedKycIds } }, { isBlock: false }, executiveFilter] }),
+      User.countDocuments({
+        $and: [
+          { isBlock: false },
+          executiveFilter,
+          {
+            $or: [
+              { salesExecutiveId: req.salesExecutive._id },
+              { salesExecutiveIds: req.salesExecutive._id },
+            ],
+          },
+        ],
+      }),
     ]);
 
     const totalPages = Math.ceil(totalRecords / limit) || (totalRecords === 0 ? 0 : 1);

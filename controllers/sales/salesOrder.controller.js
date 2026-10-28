@@ -10,6 +10,10 @@ const { createNotificationForAdmin } = require("../../utils/socketHandler");
 const generateOrderId = require("../../utils/generateOrderId");
 const { formatCurrency, formatOrderId, formatDateTime, getDateRange } = require("./salesDashboard.controller");
 const { resolveExecutiveLocation } = require("../../utils/trackingHelper");
+const {
+  getExecutiveCustomerFilter,
+  isCustomerVisibleToExecutive,
+} = require("../../utils/customerAccessHelper");
 
 /**
  * Generate a clean Sales Order ID (e.g. ODN000000123)
@@ -46,19 +50,25 @@ const getFormCustomers = async (req, res) => {
       status: { $regex: /^approved$/i },
     });
 
-    const query = {
-      _id: { $in: approvedUserIds },
-      isBlock: false,
-    };
+    const executiveFilter = getExecutiveCustomerFilter(req.salesExecutive);
+    const andConditions = [
+      { _id: { $in: approvedUserIds } },
+      { isBlock: false },
+      executiveFilter,
+    ];
 
     if (search) {
-      query.$or = [
-        { fullName: { $regex: search, $options: "i" } },
-        { phone: { $regex: search, $options: "i" } },
-        { address: { $regex: search, $options: "i" } },
-        { userId: { $regex: search, $options: "i" } },
-      ];
+      andConditions.push({
+        $or: [
+          { fullName: { $regex: search, $options: "i" } },
+          { phone: { $regex: search, $options: "i" } },
+          { address: { $regex: search, $options: "i" } },
+          { userId: { $regex: search, $options: "i" } },
+        ],
+      });
     }
+
+    const query = { $and: andConditions };
 
     const customers = await User.find(query)
       .select("_id userId fullName phone address image customerType totalWithTaxOrdersPendingAmount totalWithoutTaxOrdersPendingAmount")
@@ -262,6 +272,14 @@ const createSalesOrder = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "This customer account is blocked and cannot place orders",
+      });
+    }
+
+    // 4.1 Verify customer is accessible to this executive (Retailer in city OR assigned Wholesaler)
+    if (!isCustomerVisibleToExecutive(customer, executive)) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to create orders for this customer. Access is restricted to retailers in your assigned city and wholesalers assigned to you.",
       });
     }
 

@@ -8,6 +8,9 @@ const {
   getAllSalesExecutives,
   getSalesExecutiveById,
   toggleSalesExecutiveStatus,
+  assignWholesalersToExecutive,
+  unassignWholesalerFromExecutive,
+  getAvailableWholesalersForExecutive,
 } = require("../../controllers/admin/salesExecutive.controller");
 
 const upload = multer({ storage });
@@ -39,5 +42,10 @@ salesExecutiveRouter.put("/:id", upload.fields([{ name: "image", maxCount: 1 }])
 // 6. Delete Sales Executive
 salesExecutiveRouter.delete("/delete/:id", deleteSalesExecutive);
 salesExecutiveRouter.delete("/:id", deleteSalesExecutive);
+
+// 7. Wholesaler Assignment Routes (Bidirectional assignment)
+salesExecutiveRouter.get("/:id/available-wholesalers", getAvailableWholesalersForExecutive);
+salesExecutiveRouter.post("/:id/wholesalers", assignWholesalersToExecutive);
+salesExecutiveRouter.delete("/:id/wholesalers/:wholesalerId", unassignWholesalerFromExecutive);
 
 module.exports = salesExecutiveRouter;
