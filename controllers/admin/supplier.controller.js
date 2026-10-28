@@ -46,51 +46,185 @@ const createSupplier = async (req, res) => {
     }
 };
 
-// Get all suppliers
+// Get all suppliers with advanced search, filtering, order counts, and summary metrics
 const getAllSuppliers = async (req, res) => {
     try {
-        const { page = 1, limit = 10, searchTitle } = req.query; // Default to page 1 and limit 10
-        const skip = (page - 1) * limit;
+        const {
+            page = 1,
+            limit = 10,
+            searchTitle = "",
+            hasPendingDues = "all", // 'all', 'yes', 'no'
+            gstStatus = "all", // 'all', 'registered', 'unregistered'
+            startDate,
+            endDate,
+            sortOrder = 1, // 1 for asc, -1 for desc
+            sortBy = "createdAt",
+        } = req.query;
 
-        const query = [];
-        if (searchTitle) {
-            const regex = new RegExp(searchTitle, 'i'); // Case-insensitive search
-            query.push({
+        const skip = (parseInt(page) - 1) * parseInt(limit);
+        const parsedSortOrder = parseInt(sortOrder) === -1 ? -1 : 1;
+
+        const matchConditions = {};
+
+        if (searchTitle && searchTitle.trim()) {
+            const regex = new RegExp(searchTitle.trim(), 'i');
+            matchConditions.$or = [
+                { supplier_name: regex },
+                { supplier_Mobile: regex },
+                { supplier_email: regex },
+                { supplier_address: regex },
+                { gstNumber: regex },
+            ];
+        }
+
+        if (gstStatus === "registered") {
+            matchConditions.gstNumber = { $nin: [null, ""] };
+        } else if (gstStatus === "unregistered") {
+            matchConditions.$or = [{ gstNumber: null }, { gstNumber: "" }];
+        }
+
+        if (startDate || endDate) {
+            matchConditions.createdAt = {};
+            if (startDate) {
+                const s = new Date(startDate);
+                s.setHours(0, 0, 0, 0);
+                matchConditions.createdAt.$gte = s;
+            }
+            if (endDate) {
+                const e = new Date(endDate);
+                e.setHours(23, 59, 59, 999);
+                matchConditions.createdAt.$lte = e;
+            }
+        }
+
+        const basePipeline = [
+            { $match: matchConditions },
+            {
+                $lookup: {
+                    from: "supplierorders",
+                    localField: "_id",
+                    foreignField: "supplierId",
+                    pipeline: [{ $count: "count" }],
+                    as: "orderData",
+                },
+            },
+            {
+                $addFields: {
+                    orderCount: { $ifNull: [{ $arrayElemAt: ["$orderData.count", 0] }, 0] },
+                    totalPendingDues: {
+                        $add: [
+                            { $ifNull: ["$totalWithTaxOrdersPendingAmount", 0] },
+                            { $ifNull: ["$totalWithoutTaxOrdersPendingAmount", 0] },
+                        ],
+                    },
+                },
+            },
+            {
+                $project: {
+                    orderData: 0,
+                },
+            },
+        ];
+
+        if (hasPendingDues === "yes") {
+            basePipeline.push({
                 $match: {
-                    $or: [
-                        { supplier_name: regex },
-                        { supplier_Mobile: regex },
-                        { supplier_email: regex },
-                        { supplier_address: regex }
-                    ]
-                }
+                    totalPendingDues: { $gt: 0 },
+                },
+            });
+        } else if (hasPendingDues === "no") {
+            basePipeline.push({
+                $match: {
+                    totalPendingDues: { $lte: 0 },
+                },
             });
         }
-        query.push(
-            { $sort: { createdAt: 1, _id: 1 } }, // Sort by creation date, ascending (newest record at the end)
-            { $skip: skip },
-            { $limit: parseInt(limit) }
-        );
-        const suppliers = await Supplier.aggregate(query);
-        const totalSuppliers = await Supplier.countDocuments(searchTitle ? { 
-            $or: [
-                { supplier_name: new RegExp(searchTitle, 'i') },
-                { supplier_Mobile: new RegExp(searchTitle, 'i') },
-                { supplier_email: new RegExp(searchTitle, 'i') },
-                { supplier_address: new RegExp(searchTitle, 'i') }
-            ]
-        } : {});
-        const totalPages = Math.ceil(totalSuppliers / limit);
 
-        // Return the suppliers with pagination details
+        const sortStage = { [sortBy]: parsedSortOrder, _id: 1 };
+
+        const facetPipeline = [
+            ...basePipeline,
+            {
+                $facet: {
+                    data: [
+                        { $sort: sortStage },
+                        { $skip: skip },
+                        { $limit: parseInt(limit) },
+                    ],
+                    totalCount: [{ $count: "count" }],
+                },
+            },
+        ];
+
+        const [facetResult, summaryAgg, totalOrdersCount] = await Promise.all([
+            Supplier.aggregate(facetPipeline),
+            Supplier.aggregate([
+                {
+                    $group: {
+                        _id: null,
+                        totalSuppliers: { $sum: 1 },
+                        totalWithTaxDues: { $sum: { $ifNull: ["$totalWithTaxOrdersPendingAmount", 0] } },
+                        totalWithoutTaxDues: { $sum: { $ifNull: ["$totalWithoutTaxOrdersPendingAmount", 0] } },
+                        withGstCount: {
+                            $sum: {
+                                $cond: [
+                                    { $and: [{ $ne: ["$gstNumber", null] }, { $ne: ["$gstNumber", ""] }] },
+                                    1,
+                                    0,
+                                ],
+                            },
+                        },
+                        withPendingDuesCount: {
+                            $sum: {
+                                $cond: [
+                                    {
+                                        $gt: [
+                                            {
+                                                $add: [
+                                                    { $ifNull: ["$totalWithTaxOrdersPendingAmount", 0] },
+                                                    { $ifNull: ["$totalWithoutTaxOrdersPendingAmount", 0] },
+                                                ],
+                                            },
+                                            0,
+                                        ],
+                                    },
+                                    1,
+                                    0,
+                                ],
+                            },
+                        },
+                    },
+                },
+            ]),
+            SupplierOrder.countDocuments(),
+        ]);
+
+        const suppliers = facetResult[0]?.data || [];
+        const totalSuppliers = facetResult[0]?.totalCount[0]?.count || 0;
+        const totalPages = Math.ceil(totalSuppliers / parseInt(limit)) || (totalSuppliers === 0 ? 0 : 1);
+
+        const totalPayableDues =
+            (summaryAgg[0]?.totalWithTaxDues || 0) + (summaryAgg[0]?.totalWithoutTaxDues || 0);
+
+        const summary = {
+            totalSuppliers: summaryAgg[0]?.totalSuppliers || 0,
+            withPendingDuesCount: summaryAgg[0]?.withPendingDuesCount || 0,
+            withGstCount: summaryAgg[0]?.withGstCount || 0,
+            totalPayableDues,
+            totalOrdersCount: totalOrdersCount || 0,
+        };
+
+        // Return suppliers with summary and pagination details
         res.status(200).json({
             success: true,
             message: 'Suppliers retrieved successfully',
             data: suppliers,
+            suppliers,
             totalSuppliers,
             totalPages,
             currentPage: parseInt(page),
-             limit : parseInt(limit)
+            limit: parseInt(limit),
+            summary,
         });
     } catch (error) {
         res.status(500).json({ success: false, message: 'Error retrieving suppliers', error: error.message });
@@ -149,6 +283,7 @@ const updateSupplier = async (req, res) => {
 const deleteSupplier = async (req, res) => {
     try {
         const { id } = req.params;
+        const { force } = req.query;
 
         // Check if the supplier exists
         const existingSupplier = await Supplier.findById(id);
@@ -156,13 +291,18 @@ const deleteSupplier = async (req, res) => {
             return res.status(404).json({ success: false, message: 'Supplier not found' });
         }
 
-        // // Check if supplier has any pending amount
-        // if (existingSupplier.totalOrdersPendingAmount > 0) {
-        //     return res.status(400).json({ 
-        //         success: false, 
-        //         message: 'Cannot delete supplier with pending amount. Please clear all pending amounts first.' 
-        //     });
-        // }
+        const totalPending =
+            (Number(existingSupplier.totalWithTaxOrdersPendingAmount) || 0) +
+            (Number(existingSupplier.totalWithoutTaxOrdersPendingAmount) || 0);
+
+        if (totalPending > 0 && force !== "true") {
+            return res.status(400).json({
+                success: false,
+                hasPendingDues: true,
+                totalPending,
+                message: `Cannot delete supplier '${existingSupplier.supplier_name}' because there are pending payable dues of ₹${totalPending.toLocaleString('en-IN')}. Please settle all dues first, or confirm forced deletion.`,
+            });
+        }
 
         // Delete all orders associated with this supplier
         const deletedOrders = await SupplierOrder.deleteMany({ supplierId: id });
