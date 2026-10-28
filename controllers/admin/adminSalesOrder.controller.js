@@ -93,6 +93,7 @@ const getAllSalesOrdersAdmin = async (req, res) => {
       totalPending,
       totalApproved,
       totalRejected,
+      summaryAgg,
     ] = await Promise.all([
       SalesOrder.countDocuments(query),
       SalesOrder.find(query)
@@ -106,6 +107,15 @@ const getAllSalesOrdersAdmin = async (req, res) => {
       SalesOrder.countDocuments({ status: { $regex: /^pending$/i } }),
       SalesOrder.countDocuments({ status: { $regex: /^approved$/i } }),
       SalesOrder.countDocuments({ status: { $regex: /^rejected$/i } }),
+      SalesOrder.aggregate([
+        { $match: query },
+        {
+          $group: {
+            _id: null,
+            totalAmountSum: { $sum: { $ifNull: ["$totalAmount", 0] } },
+          },
+        },
+      ]),
     ]);
 
     const totalPages = Math.ceil(totalRecords / limit) || (totalRecords === 0 ? 0 : 1);
@@ -175,6 +185,13 @@ const getAllSalesOrdersAdmin = async (req, res) => {
         Pending: totalPending,
         Approved: totalApproved,
         Rejected: totalRejected,
+      },
+      summary: {
+        totalOrders: totalRecords,
+        totalAmount: summaryAgg[0]?.totalAmountSum || 0,
+        pendingCount: totalPending,
+        approvedCount: totalApproved,
+        rejectedCount: totalRejected,
       },
       orders: formattedOrders,
       data: formattedOrders, // Support both shapes for UI flexibility
