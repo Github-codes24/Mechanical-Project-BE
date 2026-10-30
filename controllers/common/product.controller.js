@@ -1322,38 +1322,66 @@ const addProductForSupplier = async (req, res) => {
 
 const getAdminProductsForSupplier = async (req, res) => {
   try {
-    const { searchTitle, limit, page, productId } = req.query;
-    const currentPage = parseInt(page)
-    const pageSize = parseInt(limit);
-    
- 
-    // Initialize aggregation pipeline
-    const query = [];
+    const {
+      searchTitle,
+      limit,
+      page,
+      productId,
+      category,
+      startDate,
+      endDate,
+      sortBy = "createdAt",
+      sortOrder = "asc",
+    } = req.query;
+    const currentPage = parseInt(page) || 1;
+    const pageSize = parseInt(limit) || 10;
+
+    // Initialize aggregation match conditions
+    const matchConditions = {};
+
     // Filter by search title
-    if (searchTitle) {
-      query.push({
-        $match: {
-          $or: [
-            { name: { $regex: searchTitle, $options: "i" } },
-            { category: { $regex: searchTitle, $options: "i" } },
-          ],
-        },
-      });
+    if (searchTitle && searchTitle.trim()) {
+      matchConditions.$or = [
+        { name: { $regex: searchTitle.trim(), $options: "i" } },
+        { category: { $regex: searchTitle.trim(), $options: "i" } },
+      ];
     }
- 
+
+    // Filter by category
+    if (category && category !== "all") {
+      matchConditions.category = { $regex: new RegExp(`^${category.trim()}$`, "i") };
+    }
+
+    // Date range filter
+    if (startDate || endDate) {
+      matchConditions.createdAt = {};
+      if (startDate) {
+        const s = new Date(startDate);
+        s.setHours(0, 0, 0, 0);
+        matchConditions.createdAt.$gte = s;
+      }
+      if (endDate) {
+        const e = new Date(endDate);
+        e.setHours(23, 59, 59, 999);
+        matchConditions.createdAt.$lte = e;
+      }
+    }
+
     // Exclude products by productId if provided
     if (productId) {
       if (Array.isArray(productId)) {
-        // Exclude all productIds in the array
-        query.push({ $match: { _id: { $nin: productId.map(id => new mongoose.Types.ObjectId(id)) } } });
+        matchConditions._id = { $nin: productId.map((id) => new mongoose.Types.ObjectId(id)) };
       } else {
-        // Exclude single productId
-        query.push({ $match: { _id: { $ne: new mongoose.Types.ObjectId(productId) } } });
+        matchConditions._id = { $ne: new mongoose.Types.ObjectId(productId) };
       }
     }
- 
-   
- 
+
+    // Build aggregation pipeline
+    const query = [];
+    if (Object.keys(matchConditions).length > 0) {
+      query.push({ $match: matchConditions });
+    }
+
     // Select only the required fields for admin
     query.push({
       $project: {
@@ -1363,39 +1391,53 @@ const getAdminProductsForSupplier = async (req, res) => {
         price: 1,
         tax: 1,
         category: 1,
-        deliveryCharge:1,
-        image:1,
-        points:1,
+        deliveryCharge: 1,
+        image: 1,
+        points: 1,
         discount: 1,
         totalAmountWithTax: 1,
         totalAmountWithOutTax: 1,
         createdAt: 1,
       },
     });
- 
-    // Pagination
-    query.push({ $sort: { createdAt: 1, _id: 1 } });
 
-    if (currentPage && pageSize) {
-      query.push({ $skip: (currentPage - 1) * pageSize });
-      query.push({ $limit: pageSize });
-    }
- 
-    // Fetch products
-    const products = await SupplierProduct.aggregate(query);
- 
-    // Count total products (with same search criteria)
-    const countQuery = searchTitle
-      ? {
-          $or: [
-            { name: { $regex: searchTitle, $options: "i" } },
-            { category: { $regex: searchTitle, $options: "i" } },
-          ],
-        }
-      : {};
-    const totalProducts = await SupplierProduct.countDocuments(countQuery);
-    const totalPages = Math.ceil(totalProducts / pageSize);
- 
+    // Sort order
+    const direction = sortOrder === "desc" ? -1 : 1;
+    const allowedSortFields = ["createdAt", "name", "price", "tax", "points", "discount"];
+    const sortField = allowedSortFields.includes(sortBy) ? sortBy : "createdAt";
+    query.push({ $sort: { [sortField]: direction, _id: 1 } });
+
+    // Pagination
+    query.push({ $skip: (currentPage - 1) * pageSize });
+    query.push({ $limit: pageSize });
+
+    // Global summary metrics across supplier products
+    const [products, totalProducts, stats, latestProduct, distinctCategories] = await Promise.all([
+      SupplierProduct.aggregate(query),
+      SupplierProduct.countDocuments(matchConditions),
+      SupplierProduct.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalCatalogProducts: { $sum: 1 },
+            avgPrice: { $avg: "$price" },
+          },
+        },
+      ]),
+      SupplierProduct.findOne().sort({ createdAt: -1 }).select("name createdAt"),
+      SupplierProduct.distinct("category", { category: { $ne: null } }),
+    ]);
+
+    const totalPages = Math.ceil(totalProducts / pageSize) || (totalProducts === 0 ? 0 : 1);
+    const summary = {
+      totalCatalogProducts: stats[0]?.totalCatalogProducts || 0,
+      totalCategories: distinctCategories?.length || 0,
+      avgPrice: Math.round(stats[0]?.avgPrice || 0),
+      latestProductName: latestProduct?.name || "N/A",
+      latestProductDate: latestProduct?.createdAt || null,
+      availableCategories: distinctCategories || [],
+    };
+
     res.status(200).json({
       success: true,
       data: products,
@@ -1404,6 +1446,7 @@ const getAdminProductsForSupplier = async (req, res) => {
       totalPages,
       hasNextPage: currentPage < totalPages,
       hasPrevPage: currentPage > 1,
+      summary,
     });
   } catch (error) {
     console.error("Error fetching admin products:", error);

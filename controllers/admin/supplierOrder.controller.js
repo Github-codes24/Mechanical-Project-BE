@@ -165,37 +165,60 @@ const createOrder = async (req, res) => {
 // Get all orders
 const getAllOrders = async (req, res) => {
     try {
-        const startDate = req.query.startDate ? new Date(req.query.startDate) : null;
-        const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
-        const page = parseInt(req.query.page) || 1;
-        const limit = parseInt(req.query.limit) || 10;
-        const skip = (page - 1) * limit;
-        const searchTitle = req.query.searchTitle || '';
-        const sortBy = req.query.sortBy || 'date'; // Default sort by date
-        const sortOrder = req.query.sortOrder === 'desc' ? -1 : 1; // Default sort order is ascending
-        const taxType = req.query.taxType; // New parameter for tax type filtering
+        const {
+            page = 1,
+            limit = 10,
+            searchTitle = '',
+            sortBy = 'date',
+            sortOrder = 'asc',
+            taxType,
+            startDate,
+            endDate,
+            supplierId,
+            supplier,
+        } = req.query;
+
+        const currentPage = parseInt(page) || 1;
+        const pageSize = parseInt(limit) || 10;
+        const skip = (currentPage - 1) * pageSize;
 
         // Build query
         const query = {};
-        
+
+        // Supplier filter (supports drill-down from Supplier list ?supplier=id)
+        const targetSupplierId = supplierId || supplier;
+        if (targetSupplierId && mongoose.Types.ObjectId.isValid(targetSupplierId)) {
+            query.supplierId = new mongoose.Types.ObjectId(targetSupplierId);
+        }
+
         // Date filter
-        if (startDate && endDate) {
-            query.date = { $gte: startDate, $lte: endDate };
+        if (startDate || endDate) {
+            query.date = {};
+            if (startDate) {
+                const s = new Date(startDate);
+                s.setHours(0, 0, 0, 0);
+                query.date.$gte = s;
+            }
+            if (endDate) {
+                const e = new Date(endDate);
+                e.setHours(23, 59, 59, 999);
+                query.date.$lte = e;
+            }
         }
 
         // Search filter
-        if (searchTitle) {
+        if (searchTitle && searchTitle.trim()) {
             query.$or = [
-                { supplierName: { $regex: searchTitle, $options: 'i' } },
-                { invoiceNumber: { $regex: searchTitle, $options: 'i' } },
-                { orderId: { $regex: searchTitle, $options: 'i' } },
-                { supplierMobile: { $regex: searchTitle, $options: 'i' } },
-                { supplierEmail: { $regex: searchTitle, $options: 'i' } }
+                { supplierName: { $regex: searchTitle.trim(), $options: 'i' } },
+                { invoiceNumber: { $regex: searchTitle.trim(), $options: 'i' } },
+                { orderId: { $regex: searchTitle.trim(), $options: 'i' } },
+                { supplierMobile: { $regex: searchTitle.trim(), $options: 'i' } },
+                { supplierEmail: { $regex: searchTitle.trim(), $options: 'i' } }
             ];
         }
 
         // Add tax type filtering
-        if (taxType) {
+        if (taxType && taxType !== "all") {
             if (taxType === "withTax") {
                 query["products.withoutTax"] = false;
             } else if (taxType === "withoutTax") {
@@ -203,38 +226,83 @@ const getAllOrders = async (req, res) => {
             }
         }
 
-        // Get totals
-        const totalAmountPaid = await SupplierOrder.aggregate([
-            { $match: query },
-            { $group: { _id: null, totalAmountPaid: { $sum: "$amountPaid" } } }
+        // Allowed sort fields
+        const allowedSortFields = ["date", "totalAmount", "amountPaid", "outstandingAmount", "supplierName", "createdAt"];
+        const sortField = allowedSortFields.includes(sortBy) ? sortBy : "date";
+        const direction = sortOrder === 'desc' ? -1 : 1;
+
+        // Parallel execution for paginated orders and aggregated metrics
+        const [orders, totalOrders, metrics, globalStats] = await Promise.all([
+            SupplierOrder.find(query)
+                .sort({ [sortField]: direction, _id: 1 })
+                .skip(skip)
+                .limit(pageSize)
+                .populate('supplierId', 'supplier_name supplier_Mobile supplier_address supplier_email gstNumber date'),
+            SupplierOrder.countDocuments(query),
+            SupplierOrder.aggregate([
+                { $match: query },
+                {
+                    $group: {
+                        _id: null,
+                        totalOrderAmount: { $sum: "$totalAmount" },
+                        totalAmountPaid: { $sum: "$amountPaid" },
+                        totalOutstandingAmount: { $sum: "$outstandingAmount" },
+                    }
+                }
+            ]),
+            SupplierOrder.aggregate([
+                {
+                    $facet: {
+                        totalCatalogOrders: [{ $count: "count" }],
+                        taxInvoiceOrders: [
+                            { $match: { "products.withoutTax": false } },
+                            { $group: { _id: null, count: { $sum: 1 }, total: { $sum: "$totalAmount" } } }
+                        ],
+                        deliveryMemoOrders: [
+                            { $match: { "products.withoutTax": true } },
+                            { $group: { _id: null, count: { $sum: 1 }, total: { $sum: "$totalAmount" } } }
+                        ],
+                        globalFinancials: [
+                            {
+                                $group: {
+                                    _id: null,
+                                    totalAmount: { $sum: "$totalAmount" },
+                                    totalPaid: { $sum: "$amountPaid" },
+                                    totalPending: { $sum: "$outstandingAmount" }
+                                }
+                            }
+                        ]
+                    }
+                }
+            ])
         ]);
 
-        const totalOutstandingAmount = await SupplierOrder.aggregate([
-            { $match: query },
-            { $group: { _id: null, totalOutstandingAmount: { $sum: "$outstandingAmount" } } }
-        ]);
-
-        const totalOrders = await SupplierOrder.countDocuments(query);
-        const totalPages = Math.ceil(totalOrders / limit);
-
-        // Get orders with pagination and sorting
-        const orders = await SupplierOrder.find(query)
-            .sort({ [sortBy]: sortOrder, _id: 1 }) // Sort by specified field and then by ID
-            .skip(skip)
-            .limit(limit)
-            .populate('supplierId', 'supplier_name supplier_Mobile supplier_address supplier_email gstNumber date');
+        const totalPages = Math.ceil(totalOrders / pageSize) || (totalOrders === 0 ? 0 : 1);
+        const facet = globalStats[0] || {};
+        const summary = {
+            totalOrders: facet.totalCatalogOrders?.[0]?.count || 0,
+            taxInvoicesCount: facet.taxInvoiceOrders?.[0]?.count || 0,
+            taxInvoicesAmount: Math.round(facet.taxInvoiceOrders?.[0]?.total || 0),
+            deliveryMemosCount: facet.deliveryMemoOrders?.[0]?.count || 0,
+            deliveryMemosAmount: Math.round(facet.deliveryMemoOrders?.[0]?.total || 0),
+            totalOrderAmount: Math.round(facet.globalFinancials?.[0]?.totalAmount || 0),
+            totalAmountPaid: Math.round(facet.globalFinancials?.[0]?.totalPaid || 0),
+            totalOutstandingAmount: Math.round(facet.globalFinancials?.[0]?.totalPending || 0),
+        };
 
         return res.status(200).json({
             message: 'Supplier orders fetched successfully',
-            totalAmountPaid: totalAmountPaid[0]?.totalAmountPaid || 0,
-            totalOutstandingAmount: totalOutstandingAmount[0]?.totalOutstandingAmount || 0,
+            totalAmountPaid: metrics[0]?.totalAmountPaid || 0,
+            totalOutstandingAmount: metrics[0]?.totalOutstandingAmount || 0,
+            totalOrderAmount: metrics[0]?.totalOrderAmount || 0,
             data: orders,
             totalOrders,
             totalPages,
-            currentPage: page,
-            limit,
-            isNextPage: page * limit < totalOrders,
-            isPreviousPage: page > 1,
+            currentPage,
+            limit: pageSize,
+            isNextPage: currentPage < totalPages,
+            isPreviousPage: currentPage > 1,
+            summary,
             success: true
         });
 
@@ -1430,7 +1498,7 @@ const deleteOrder = async (req, res) => {
 // Get all suppliers from payments
 const getAllSuppliersFromPayments = async (req, res) => {
   try {
-    const { page = 1, limit = 10, search, taxType } = req.query;
+    const { page = 1, limit = 10, search, taxType, sortBy = 'pending', sortOrder = 'desc' } = req.query;
     const currentPage = Number(page);
     const itemsPerPage = Number(limit);
     const skip = (currentPage - 1) * itemsPerPage;
@@ -1460,6 +1528,16 @@ const getAllSuppliersFromPayments = async (req, res) => {
       };
     }
 
+    // Determine sort stage
+    let sortStage = { sortPending: -1 };
+    if (sortBy === 'name') {
+      sortStage = { supplier_name: sortOrder === 'asc' ? 1 : -1 };
+    } else if (sortBy === 'pending') {
+      sortStage = { sortPending: sortOrder === 'asc' ? 1 : -1 };
+    } else if (sortBy === 'createdAt') {
+      sortStage = { _id: sortOrder === 'asc' ? 1 : -1 };
+    }
+
     // Find suppliers: first sort all, then paginate in JS
     let allSuppliers = await Supplier.aggregate([
       { $match: query },
@@ -1468,7 +1546,7 @@ const getAllSuppliersFromPayments = async (req, res) => {
           sortPending: { $ifNull: [`$${pendingAmountField}`, 0] }
         }
       },
-      { $sort: { sortPending: -1 } },
+      { $sort: sortStage },
       {
         $project: {
           supplier_name: 1,
@@ -1488,7 +1566,7 @@ const getAllSuppliersFromPayments = async (req, res) => {
       {
         $match: {
           phoneNumber: { $in: suppliers.map(supplier => supplier.supplier_Mobile) },
-          taxType: taxType || "withTax" // Default to "withTax" if taxType is not provided
+          taxType: taxType || "withTax"
         }
       },
       {
@@ -1498,6 +1576,7 @@ const getAllSuppliersFromPayments = async (req, res) => {
         }
       }
     ]);
+
     // Format suppliers with totalOrdersPendingAmount based on taxType
     const formattedSuppliers = await Promise.all(suppliers.map(async supplier => {
       const payments = await SupplierPayment.find({ phoneNumber: supplier.supplier_Mobile, taxType: taxType || "withTax" });
@@ -1525,9 +1604,44 @@ const getAllSuppliersFromPayments = async (req, res) => {
     const total = await Supplier.countDocuments(query);
     const totalPages = Math.ceil(total / itemsPerPage);
 
+    // Compute summary metrics across all matched suppliers
+    let suppliersWithPendingCount = 0;
+    let totalPendingSum = 0;
+    allSuppliers.forEach(s => {
+      const amt = Number(s[pendingAmountField]) || 0;
+      if (amt > 0) suppliersWithPendingCount++;
+      totalPendingSum += amt;
+    });
+
+    const advanceAggregate = await SupplierPayment.aggregate([
+      {
+        $match: {
+          taxType: taxType || "withTax"
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          totalPayments: { $sum: "$paymentAmount" },
+          totalOrdersPending: { $sum: { $ifNull: ["$ordersPendingAmount", 0] } }
+        }
+      }
+    ]);
+    const totalPaymentsAgg = advanceAggregate[0]?.totalPayments || 0;
+    const totalOrdersPendingAgg = advanceAggregate[0]?.totalOrdersPending || 0;
+    const totalAdvanceCalc = totalPaymentsAgg > totalOrdersPendingAgg ? (totalPaymentsAgg - totalOrdersPendingAgg) : 0;
+
+    const summary = {
+      totalSuppliers: total,
+      suppliersWithPending: suppliersWithPendingCount,
+      totalPendingAmount: Math.round(totalPendingSum),
+      totalAdvanceAmount: Math.round(totalAdvanceCalc)
+    };
+
     res.status(200).json({
       success: true,
       data: formattedSuppliers,
+      summary,
       pagination: {
         total,
         currentPage,
