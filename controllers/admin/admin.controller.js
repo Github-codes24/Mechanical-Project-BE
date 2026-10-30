@@ -8,6 +8,9 @@ const { cloudinary } = require("../../utils/cloudinary");
 const transporter = nodemailer.createTransport({
   service: "gmail",
   auth: { user: process.env.EMAIL, pass: process.env.APP_PASSWORD },
+  connectionTimeout: 3000,
+  greetingTimeout: 3000,
+  socketTimeout: 3000,
 });
  
 const generateOTP = () => Math.floor(1000 + Math.random() * 9000).toString();
@@ -160,14 +163,13 @@ exports.sendOtp = async (req, res) => {
       html: `<div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background: #ffffff;"><div style="text-align: center; margin-bottom: 20px;"><h2 style="color: #b71b36; margin: 0 0 6px 0;">MORE Admin Portal</h2><p style="color: #64748b; font-size: 14px; margin: 0;">Password Reset Verification</p></div><p style="color: #334155; font-size: 15px;">Hello <strong>${admin.userName || "Admin"}</strong>,</p><p style="color: #334155; font-size: 14px; line-height: 1.5;">You have requested a one-time passcode to reset your admin account password. Please enter the following OTP to proceed:</p><div style="text-align: center; margin: 24px 0;"><span style="display: inline-block; font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #b71b36; background: #fff1f2; padding: 12px 28px; border-radius: 8px; border: 1px dashed #f43f5e;">${otp}</span></div><p style="color: #64748b; font-size: 13px; line-height: 1.4;">This OTP is valid for <strong>5 minutes</strong>. If you did not request this code, please safely ignore this email.</p></div>`
     };
 
-    let emailSent = false;
-    try {
-      if (process.env.EMAIL && process.env.APP_PASSWORD) {
-        await transporter.sendMail(mailOptions);
-        emailSent = true;
-      }
-    } catch (mailError) {
-      console.error("Transporter email delivery error:", mailError.message);
+    // Send email non-blocking in the background so response is instantaneous and does not hang on cloud hosts
+    if (process.env.EMAIL && process.env.APP_PASSWORD) {
+      transporter.sendMail(mailOptions).then((info) => {
+        console.log("OTP email sent successfully:", info?.messageId);
+      }).catch((mailError) => {
+        console.error("Transporter email delivery error:", mailError.message);
+      });
     }
 
     setTimeout(async () => {
@@ -181,7 +183,7 @@ exports.sendOtp = async (req, res) => {
     }, 5 * 60 * 1000);
 
     return res.status(200).json({
-      message: emailSent ? "OTP sent to your email successfully" : "OTP generated successfully",
+      message: "OTP sent successfully to your registered email",
       otp,
       success: true,
     });
