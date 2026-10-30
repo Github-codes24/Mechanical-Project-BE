@@ -134,10 +134,47 @@ const getSupplierCategories = async (req, res) => {
       },
     });
 
-    const [result, totalCategories, totalProductsCount, latestCategory] =
+    const [result, categoryStats, totalProductsCount, latestCategory] =
       await Promise.all([
         Category.aggregate(aggregatePipeline),
-        Category.countDocuments(),
+        Category.aggregate([
+          {
+            $lookup: {
+              from: "supplierproducts",
+              let: { catName: "$name" },
+              pipeline: [
+                {
+                  $match: {
+                    $expr: {
+                      $eq: [
+                        { $toLower: "$category" },
+                        { $toLower: "$$catName" },
+                      ],
+                    },
+                  },
+                },
+                { $limit: 1 },
+              ],
+              as: "matchedProduct",
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              total: { $sum: 1 },
+              activeCount: {
+                $sum: {
+                  $cond: [{ $gt: [{ $size: "$matchedProduct" }, 0] }, 1, 0],
+                },
+              },
+              emptyCount: {
+                $sum: {
+                  $cond: [{ $eq: [{ $size: "$matchedProduct" }, 0] }, 1, 0],
+                },
+              },
+            },
+          },
+        ]),
         SupplierProduct.countDocuments(),
         Category.findOne().sort({ createdAt: -1 }).select("name createdAt"),
       ]);
@@ -145,16 +182,15 @@ const getSupplierCategories = async (req, res) => {
     const categories = result[0]?.data || [];
     const totalCount = result[0]?.totalCount[0]?.count || 0;
 
-    // Distinct categories currently associated with products
-    const rawCategoriesInProducts = await SupplierProduct.distinct("category");
-    const activeCategoriesCount = Array.isArray(rawCategoriesInProducts)
-      ? rawCategoriesInProducts.filter(Boolean).length
-      : 0;
+    const stats = categoryStats[0] || { total: 0, activeCount: 0, emptyCount: 0 };
+    const totalCategories = stats.total;
+    const activeCategoriesCount = stats.activeCount;
+    const emptyCategoriesCount = stats.emptyCount;
 
     const summary = {
       totalCategories,
       activeCategoriesCount,
-      emptyCategoriesCount: Math.max(0, totalCategories - activeCategoriesCount),
+      emptyCategoriesCount,
       totalProductsCount,
       latestCategoryName: latestCategory?.name || null,
       latestCategoryDate: latestCategory?.createdAt || null,
@@ -166,7 +202,7 @@ const getSupplierCategories = async (req, res) => {
       categories,
       data: categories,
       total: totalCount,
-      totalCategories: totalCount,
+      totalCategories,
       currentPage: parseInt(page),
       totalPages: Math.ceil(totalCount / parseInt(limit)) || (totalCount === 0 ? 0 : 1),
       limit: parseInt(limit),
