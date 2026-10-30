@@ -235,7 +235,11 @@ const getAllSuppliers = async (req, res) => {
 const getSupplierById = async (req, res) => {
     try {
         const { id } = req.params;
-        const supplier = await Supplier.findById(id);
+        const supplier = await Supplier.findById(id).lean();
+        if (supplier) {
+            const orderCount = await SupplierOrder.countDocuments({ supplier_id: id });
+            supplier.orderCount = orderCount;
+        }
         if (!supplier) {
             return res.status(404).json({ success: false, message: 'Supplier not found' });
         }
