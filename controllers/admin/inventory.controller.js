@@ -106,14 +106,7 @@ const getInventoryList = async (req, res) => {
           { minSafetyStock: { $exists: false } },
         ],
       });
-    } else {
-      // Default / "All" / "Available" / "Low Stock" / "Out of Stock":
-      // STRICTLY MUST BE CONFIGURED! Unconfigured items must NEVER appear in All Configured or standard status tabs.
-      andConditions.push({
-        isConfigured: true,
-        minSafetyStock: { $ne: null, $exists: true },
-      });
-
+    } else if (statusFilter && statusFilter.toLowerCase() !== "all") {
       if (statusFilter.toLowerCase() === "out of stock") {
         andConditions.push({
           $or: [
@@ -141,8 +134,14 @@ const getInventoryList = async (req, res) => {
             ],
           },
         });
+      } else if (statusFilter.toLowerCase() === "configured") {
+        andConditions.push({
+          isConfigured: true,
+          minSafetyStock: { $ne: null, $exists: true },
+        });
       }
     }
+    // When statusFilter is "All" or empty, no condition is added: ALL products are returned
 
     const query = andConditions.length > 0 ? { $and: andConditions } : {};
 
