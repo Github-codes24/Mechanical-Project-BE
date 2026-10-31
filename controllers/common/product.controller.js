@@ -1779,13 +1779,14 @@ const transferSupplierProductToCustomer = async (req, res) => {
     const unitPrice = Number(supplierProd.price || 0);
     const withTax = Number(supplierProd.totalAmountWithTax || unitPrice);
     const withoutTax = Number(supplierProd.totalAmountWithOutTax || unitPrice);
+    const targetCategory = (req.body?.category || req.body?.targetCategory || "").trim() || supplierProd.category || "General";
 
     const newCustomerProduct = new Product({
       name: supplierProd.name,
       price: unitPrice,
       tax: Number(supplierProd.tax || 0),
       model: supplierProd.model || null,
-      category: supplierProd.category || "General",
+      category: targetCategory,
       description: supplierProd.description || "",
       image: Array.isArray(supplierProd.image) ? supplierProd.image : (supplierProd.image ? [supplierProd.image] : []),
       discount: Number(supplierProd.discount || 0),
