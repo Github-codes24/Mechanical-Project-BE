@@ -843,7 +843,374 @@ const triggerLowStockCheck = async (req, res) => {
   }
 };
 
+
+/**
+ * 11. STOCK STATEMENT API
+ * Route: GET /api/admin/inventory/statement
+ * Supports search, category filter, status filter, pagination and exportAll
+ */
+const getStockStatement = async (req, res) => {
+  try {
+    const isExport = req.query.exportAll === "true" || req.query.export === "true";
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = isExport ? 10000 : Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 10));
+    const skip = isExport ? 0 : (page - 1) * limit;
+
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const category = typeof req.query.category === "string" ? req.query.category.trim() : "";
+    const statusFilter = typeof req.query.status === "string" ? req.query.status.trim() : "";
+
+    const andConditions = [];
+
+    if (search) {
+      andConditions.push({
+        $or: [
+          { name: { $regex: search, $options: "i" } },
+          { model: { $regex: search, $options: "i" } },
+          { category: { $regex: search, $options: "i" } },
+        ],
+      });
+    }
+
+    if (category && category.toLowerCase() !== "all") {
+      andConditions.push({
+        category: { $regex: new RegExp(`^${category}$`, "i") },
+      });
+    }
+
+    if (statusFilter && statusFilter.toLowerCase() !== "all") {
+      if (statusFilter.toLowerCase() === "out of stock") {
+        andConditions.push({
+          $or: [
+            { stock: { $lte: 0 } },
+            { stock: null },
+            { stock: { $exists: false } },
+          ],
+        });
+      } else if (statusFilter.toLowerCase() === "low stock") {
+        andConditions.push({
+          $expr: {
+            $and: [
+              { $gt: [{ $ifNull: ["$stock", 0] }, 0] },
+              { $ne: ["$minSafetyStock", null] },
+              { $lte: [{ $ifNull: ["$stock", 0] }, "$minSafetyStock"] },
+            ],
+          },
+        });
+      } else if (statusFilter.toLowerCase() === "available") {
+        andConditions.push({
+          $expr: {
+            $and: [
+              { $gt: [{ $ifNull: ["$stock", 0] }, 0] },
+              { $gt: [{ $ifNull: ["$stock", 0] }, "$minSafetyStock"] },
+            ],
+          },
+        });
+      }
+    }
+
+    const query = andConditions.length > 0 ? { $and: andConditions } : {};
+
+    const [totalRecords, products] = await Promise.all([
+      Product.countDocuments(query),
+      Product.find(query)
+        .sort({ name: 1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+    ]);
+
+    const productIds = products.map((p) => p._id);
+
+    // Aggregate movement stats for these products from InventoryAdjustmentLog
+    const movementAgg = await InventoryAdjustmentLog.aggregate([
+      { $match: { productId: { $in: productIds } } },
+      {
+        $group: {
+          _id: "$productId",
+          inwardQty: {
+            $sum: {
+              $cond: [{ $eq: ["$actionType", "addition"] }, "$quantity", 0],
+            },
+          },
+          outwardQty: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ["$actionType", "reduction"] },
+                    { $eq: ["$correctionType", "Stock Out"] },
+                  ],
+                },
+                "$quantity",
+                0,
+              ],
+            },
+          },
+          damagedLogged: {
+            $sum: {
+              $cond: [
+                { $in: ["$correctionType", ["Damaged", "Broken"]] },
+                "$quantity",
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]);
+
+    const movementMap = new Map();
+    movementAgg.forEach((m) => {
+      movementMap.set(m._id.toString(), m);
+    });
+
+    const rows = products.map((p, idx) => {
+      const closingStock = Number(p.stock || 0);
+      const damagedStock = Number(p.damagedStock || 0);
+      const unitPrice = Number(p.price || 0);
+      const minSafetyStock = p.minSafetyStock !== null && p.minSafetyStock !== undefined ? Number(p.minSafetyStock) : null;
+      
+      const mov = movementMap.get(p._id.toString()) || { inwardQty: 0, outwardQty: 0, damagedLogged: 0 };
+      const inward = mov.inwardQty;
+      const outward = mov.outwardQty;
+      
+      // Opening stock calculation: Closing + Outward + Damaged - Inward
+      const calculatedOpening = closingStock + outward + damagedStock - inward;
+      const openingStock = Math.max(0, calculatedOpening);
+      const stockValuation = Number((closingStock * unitPrice).toFixed(2));
+      
+      const status = calculateStockStatus(closingStock, minSafetyStock);
+      const badge = getStatusBadge(status);
+
+      return {
+        srNo: skip + idx + 1,
+        _id: p._id,
+        productId: p._id,
+        name: p.name || "",
+        category: p.category || "",
+        model: p.model || "-",
+        unitPrice,
+        formattedUnitPrice: formatCurrency(unitPrice),
+        openingStock,
+        inward,
+        outward,
+        damagedStock,
+        closingStock,
+        minSafetyStock,
+        stockValuation,
+        formattedValuation: formatCurrency(stockValuation),
+        status,
+        badge,
+        image: Array.isArray(p.image) && p.image.length > 0 ? p.image[0] : null,
+      };
+    });
+
+    // Global summary totals across all matching products
+    const allProductsAgg = await Product.aggregate([
+      { $match: query },
+      {
+        $group: {
+          _id: null,
+          totalStock: { $sum: { $ifNull: ["$stock", 0] } },
+          totalDamaged: { $sum: { $ifNull: ["$damagedStock", 0] } },
+          totalValuation: {
+            $sum: {
+              $multiply: [
+                { $ifNull: ["$stock", 0] },
+                { $ifNull: ["$price", 0] },
+              ],
+            },
+          },
+        },
+      },
+    ]);
+
+    const summary = {
+      totalProducts: totalRecords,
+      totalClosingStock: allProductsAgg[0]?.totalStock || 0,
+      totalDamagedStock: allProductsAgg[0]?.totalDamaged || 0,
+      totalValuation: Number((allProductsAgg[0]?.totalValuation || 0).toFixed(2)),
+      formattedTotalValuation: formatCurrency(allProductsAgg[0]?.totalValuation || 0),
+    };
+
+    const totalPages = Math.ceil(totalRecords / limit) || (totalRecords === 0 ? 0 : 1);
+
+    return res.status(200).json({
+      success: true,
+      message: "Stock statement generated successfully",
+      summary,
+      pagination: {
+        totalRecords,
+        currentPage: page,
+        totalPages,
+        limit,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1,
+      },
+      data: rows,
+    });
+  } catch (error) {
+    console.error("getStockStatement Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while generating stock statement",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * 12. IN/OUT MOVEMENT HISTORY API
+ * Route: GET /api/admin/inventory/movement-history
+ * Comprehensive audit ledger tracking every stock In, Out, Damaged, Broken, Return
+ */
+const getMovementHistory = async (req, res) => {
+  try {
+    const isExport = req.query.exportAll === "true" || req.query.export === "true";
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = isExport ? 10000 : Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 15));
+    const skip = isExport ? 0 : (page - 1) * limit;
+
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const correctionType = typeof req.query.correctionType === "string" ? req.query.correctionType.trim() : "";
+    const actionType = typeof req.query.actionType === "string" ? req.query.actionType.trim() : "";
+    const startDate = req.query.startDate;
+    const endDate = req.query.endDate;
+
+    const andConditions = [];
+
+    if (search) {
+      andConditions.push({
+        $or: [
+          { productName: { $regex: search, $options: "i" } },
+          { remarks: { $regex: search, $options: "i" } },
+          { adjustedByName: { $regex: search, $options: "i" } },
+        ],
+      });
+    }
+
+    if (correctionType && correctionType.toLowerCase() !== "all") {
+      andConditions.push({
+        correctionType: { $regex: new RegExp(`^${correctionType}$`, "i") },
+      });
+    }
+
+    if (actionType && actionType.toLowerCase() !== "all") {
+      andConditions.push({
+        actionType: { $regex: new RegExp(`^${actionType}$`, "i") },
+      });
+    }
+
+    if (startDate || endDate) {
+      const dateCond = {};
+      if (startDate) {
+        dateCond.$gte = new Date(new Date(startDate).setHours(0, 0, 0, 0));
+      }
+      if (endDate) {
+        dateCond.$lte = new Date(new Date(endDate).setHours(23, 59, 59, 999));
+      }
+      andConditions.push({ createdAt: dateCond });
+    }
+
+    const query = andConditions.length > 0 ? { $and: andConditions } : {};
+
+    const [
+      totalRecords,
+      logs,
+      totalInward,
+      totalOutward,
+      totalDamaged,
+    ] = await Promise.all([
+      InventoryAdjustmentLog.countDocuments(query),
+      InventoryAdjustmentLog.find(query)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      InventoryAdjustmentLog.countDocuments({ actionType: "addition" }),
+      InventoryAdjustmentLog.countDocuments({ correctionType: "Stock Out" }),
+      InventoryAdjustmentLog.countDocuments({ correctionType: { $in: ["Damaged", "Broken"] } }),
+    ]);
+
+    const formattedLogs = logs.map((log, idx) => {
+      let badgeColor = "gray";
+      let badgeBg = "#F1F3F4";
+      let badgeText = "#5F6368";
+
+      if (log.correctionType === "Stock In" || log.correctionType === "Return") {
+        badgeColor = "green";
+        badgeBg = "#E6F4EA";
+        badgeText = "#137333";
+      } else if (log.correctionType === "Stock Out") {
+        badgeColor = "red";
+        badgeBg = "#FCE8E6";
+        badgeText = "#C5221F";
+      } else if (log.correctionType === "Damaged" || log.correctionType === "Broken") {
+        badgeColor = "orange";
+        badgeBg = "#FEF7E0";
+        badgeText = "#B06000";
+      }
+
+      return {
+        srNo: skip + idx + 1,
+        _id: log._id,
+        productId: log.productId,
+        productName: log.productName,
+        correctionType: log.correctionType,
+        actionType: log.actionType,
+        quantity: log.quantity,
+        signedQuantity: log.actionType === "addition" ? `+${log.quantity}` : `-${log.quantity}`,
+        previousStock: log.previousStock,
+        newStock: log.newStock,
+        previousDamagedStock: log.previousDamagedStock || 0,
+        newDamagedStock: log.newDamagedStock || 0,
+        remarks: log.remarks || "-",
+        adjustedByName: log.adjustedByName || "Admin",
+        createdAt: log.createdAt,
+        badge: {
+          text: log.correctionType,
+          color: badgeColor,
+          bgHex: badgeBg,
+          textHex: badgeText,
+        },
+      };
+    });
+
+    const totalPages = Math.ceil(totalRecords / limit) || (totalRecords === 0 ? 0 : 1);
+
+    return res.status(200).json({
+      success: true,
+      message: "Movement history retrieved successfully",
+      summary: {
+        totalMovements: totalRecords,
+        totalInwardCount: totalInward,
+        totalOutwardCount: totalOutward,
+        totalDamagedCount: totalDamaged,
+      },
+      pagination: {
+        totalRecords,
+        currentPage: page,
+        totalPages,
+        limit,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1,
+      },
+      data: formattedLogs,
+    });
+  } catch (error) {
+    console.error("getMovementHistory Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while fetching movement history",
+      error: error.message,
+    });
+  }
+};
+
 module.exports = {
+  getStockStatement,
+  getMovementHistory,
   getInventoryList,
   adjustStock,
   getConfigurations,

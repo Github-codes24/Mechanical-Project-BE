@@ -9,6 +9,8 @@ const Order = require("../../models/orderModel");
 const Payment = require("../../models/paymentModel");
 const generateOrderId = require("../../utils/generateOrderId");
 const generateInvoiceNo = require("../../utils/generateInvoic");
+const InventoryAdjustmentLog = require("../../models/inventoryAdjustmentLogModel");
+const { checkAndNotifyLowStock } = require("../../utils/inventoryNotificationHelper");
 
 /**
  * 1. GET ALL SALES ORDERS FOR ADMIN
@@ -433,6 +435,26 @@ const confirmSalesOrderAdmin = async (req, res) => {
         });
       }
 
+      // PRE-VALIDATE STOCK: Block approval if requested quantity exceeds available stock
+      for (const item of (salesOrder.products || [])) {
+        const qty = Number(item.quantity) || 1;
+        if (item.productId) {
+          const pDoc = await Product.findById(item.productId);
+          if (!pDoc) {
+            return res.status(404).json({
+              success: false,
+              message: `Product '${item.name || item.productId}' not found in catalog`,
+            });
+          }
+          if (Number(pDoc.stock || 0) < qty) {
+            return res.status(400).json({
+              success: false,
+              message: `Cannot approve order #${salesOrder.orderId}. Insufficient stock for '${pDoc.name}'. Available: ${pDoc.stock || 0}, Requested: ${qty}`,
+            });
+          }
+        }
+      }
+
       const isWithoutTax = Boolean(withoutTax);
       const targetTaxType = isWithoutTax ? "withoutTax" : "withTax";
 
@@ -508,11 +530,46 @@ const confirmSalesOrderAdmin = async (req, res) => {
           remark: item.remark || "",
         });
 
-        // Deduct inventory
+        // Deduct inventory safely, log adjustment & trigger low stock check
         if (item.productId) {
-          await Product.findByIdAndUpdate(item.productId, {
-            $inc: { stock: -qty, totalQuantity: -qty },
-          });
+          try {
+            const pDoc = await Product.findById(item.productId);
+            if (pDoc) {
+              const prevStock = Number(pDoc.stock || 0);
+              const newStock = Math.max(0, prevStock - qty);
+              pDoc.stock = newStock;
+              if (pDoc.totalQuantity !== undefined) {
+                pDoc.totalQuantity = Math.max(0, Number(pDoc.totalQuantity || 0) - qty);
+              }
+              await pDoc.save();
+
+              try {
+                await InventoryAdjustmentLog.create({
+                  productId: pDoc._id,
+                  productName: pDoc.name,
+                  correctionType: "Stock Out",
+                  actionType: "reduction",
+                  quantity: qty,
+                  previousStock: prevStock,
+                  newStock: newStock,
+                  previousDamagedStock: Number(pDoc.damagedStock || 0),
+                  newDamagedStock: Number(pDoc.damagedStock || 0),
+                  remarks: `Sales Executive Order Approved #${salesOrder.orderId} (Executive: ${salesOrder.salesExecutiveId?.executiveName || "Sales Executive"})`,
+                  adjustedByName: req.admin?.userName || "Admin (Sales Order Approval)",
+                });
+              } catch (logErr) {
+                console.error("Error creating adjustment log in confirmSalesOrderAdmin:", logErr);
+              }
+
+              try {
+                await checkAndNotifyLowStock(pDoc);
+              } catch (notifErr) {
+                console.error("Error in checkAndNotifyLowStock in confirmSalesOrderAdmin:", notifErr);
+              }
+            }
+          } catch (deductErr) {
+            console.error("Error deducting stock in confirmSalesOrderAdmin:", deductErr);
+          }
         }
       }
 

@@ -1734,7 +1734,103 @@ const deleteProductForSupplier = async (req, res) => {
   }
 };
  
+
+/**
+ * Transfer a Supplier Product into the Customer Product Catalog
+ * Route: POST /api/admin/products/transfer-supplier-product/:id
+ * Route Alias: POST /api/admin/products/transferSupplierProductToCustomer/:id
+ */
+const transferSupplierProductToCustomer = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid supplier product ID is required",
+      });
+    }
+
+    const supplierProd = await SupplierProduct.findById(id);
+    if (!supplierProd) {
+      return res.status(404).json({
+        success: false,
+        message: "Supplier product not found",
+      });
+    }
+
+    // Check if customer product with the exact same name already exists
+    const cleanName = (supplierProd.name || "").trim();
+    const escapedName = cleanName.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
+    const existingCustomerProd = await Product.findOne({
+      name: { $regex: new RegExp(`^${escapedName}$`, "i") },
+    });
+
+    if (existingCustomerProd) {
+      return res.status(409).json({
+        success: false,
+        alreadyExists: true,
+        message: `Product '${supplierProd.name}' already exists in customer catalog.`,
+        product: existingCustomerProd,
+      });
+    }
+
+    // Map supplier product fields to customer product
+    const unitPrice = Number(supplierProd.price || 0);
+    const withTax = Number(supplierProd.totalAmountWithTax || unitPrice);
+    const withoutTax = Number(supplierProd.totalAmountWithOutTax || unitPrice);
+
+    const newCustomerProduct = new Product({
+      name: supplierProd.name,
+      price: unitPrice,
+      tax: Number(supplierProd.tax || 0),
+      model: supplierProd.model || null,
+      category: supplierProd.category || "General",
+      description: supplierProd.description || "",
+      image: Array.isArray(supplierProd.image) ? supplierProd.image : (supplierProd.image ? [supplierProd.image] : []),
+      discount: Number(supplierProd.discount || 0),
+      totalAmountWithTax: withTax,
+      totalAmountWithOutTax: withoutTax,
+      wholesalerTaxInvoicePrice: unitPrice,
+      wholesalerTaxInvoiceDiscount: 0,
+      wholesalerTaxInvoiceAmount: withTax,
+      wholesalerDeliveryNotePrice: unitPrice,
+      wholesalerDeliveryNoteDiscount: 0,
+      wholesalerDeliveryNoteAmount: withoutTax,
+      retailerTaxInvoicePrice: unitPrice,
+      retailerTaxInvoiceDiscount: 0,
+      retailerTaxInvoiceAmount: withTax,
+      retailerDeliveryNotePrice: unitPrice,
+      retailerDeliveryNoteDiscount: 0,
+      retailerDeliveryNoteAmount: withoutTax,
+      deliveryCharge: Number(supplierProd.deliveryCharge || 0),
+      points: Number(supplierProd.points || 0),
+      stock: 0,
+      damagedStock: 0,
+      minSafetyStock: 10,
+      isConfigured: true,
+      isVisible: true,
+    });
+
+    await newCustomerProduct.save();
+
+    return res.status(201).json({
+      success: true,
+      message: `Product '${supplierProd.name}' successfully transferred to Customer Catalog!`,
+      product: newCustomerProduct,
+    });
+  } catch (error) {
+    console.error("transferSupplierProductToCustomer Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while transferring supplier product to customer catalog",
+      error: error.message,
+    });
+  }
+};
+
 module.exports = {
+  transferSupplierProductToCustomer,
   //admin functions for customer products
   addProduct,
   makeProductVisibleOrHiddenForApp,

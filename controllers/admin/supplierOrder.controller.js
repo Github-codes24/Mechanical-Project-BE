@@ -3,6 +3,8 @@ const Supplier = require('../../models/supplierModel');
 const SupplierOrder = require('../../models/supplierOrderModel');
 const SupplierPayment = require('../../models/supplierPaymentModel');
 const generateSupplierOrderId = require('../../utils/generateSupplierOrderId');
+const Product = require('../../models/productModel');
+const InventoryAdjustmentLog = require('../../models/inventoryAdjustmentLogModel');
 
 // Create a new order
 const createOrder = async (req, res) => {
@@ -120,6 +122,50 @@ const createOrder = async (req, res) => {
         });
 
         await order.save();
+
+        // Inward stock into customer Product catalog if matching product exists
+        if (validatedProducts && validatedProducts.length > 0) {
+            for (const prod of validatedProducts) {
+                try {
+                    const prodName = (prod.productName || "").trim();
+                    if (!prodName) continue;
+                    
+                    const escapedName = prodName.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
+                    const customerProduct = await Product.findOne({
+                        name: { $regex: new RegExp(`^${escapedName}$`, "i") }
+                    });
+
+                    if (customerProduct) {
+                        const inwardQty = Number(prod.quantity) || 0;
+                        if (inwardQty > 0) {
+                            const prevStock = Number(customerProduct.stock || 0);
+                            const newStock = prevStock + inwardQty;
+                            customerProduct.stock = newStock;
+                            if (customerProduct.totalQuantity !== undefined) {
+                                customerProduct.totalQuantity = (Number(customerProduct.totalQuantity || 0)) + inwardQty;
+                            }
+                            await customerProduct.save();
+
+                            await InventoryAdjustmentLog.create({
+                                productId: customerProduct._id,
+                                productName: customerProduct.name,
+                                correctionType: "Stock In",
+                                actionType: "addition",
+                                quantity: inwardQty,
+                                previousStock: prevStock,
+                                newStock: newStock,
+                                previousDamagedStock: Number(customerProduct.damagedStock || 0),
+                                newDamagedStock: Number(customerProduct.damagedStock || 0),
+                                remarks: `Supplier Inward Purchase Order #${order.orderId} (Supplier: ${supplierName})`,
+                                adjustedByName: req.admin?.userName || "Admin (Supplier Inward)",
+                            });
+                        }
+                    }
+                } catch (syncErr) {
+                    console.error("Error syncing supplier order product inward to inventory:", syncErr);
+                }
+            }
+        }
 
         // Create payment record based on amountPaid
         const paymentData = {

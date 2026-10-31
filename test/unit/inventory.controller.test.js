@@ -17,6 +17,8 @@ describe("Admin Inventory Controller - Unit Tests", () => {
     assert.strictEqual(typeof inventoryController.calculateStockStatus, "function");
     assert.strictEqual(typeof inventoryController.formatCurrency, "function");
     assert.strictEqual(typeof inventoryController.getStatusBadge, "function");
+    assert.strictEqual(typeof inventoryController.getStockStatement, "function");
+    assert.strictEqual(typeof inventoryController.getMovementHistory, "function");
   });
 
   const mockRes = () => {

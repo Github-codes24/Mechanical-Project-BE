@@ -10,6 +10,8 @@ const {
   getInventoryProductsDropdown,
   getAdjustmentLogs,
   triggerLowStockCheck,
+  getStockStatement,
+  getMovementHistory,
 } = require("../../controllers/admin/inventory.controller");
 
 const inventoryRouter = express.Router();
@@ -70,5 +72,17 @@ inventoryRouter.get("/products", getInventoryProductsDropdown);
 // GET /api/admin/inventory/logs/:productId - Product-specific logs
 inventoryRouter.get("/logs", getAdjustmentLogs);
 inventoryRouter.get("/logs/:productId", getAdjustmentLogs);
+
+
+// ==========================================
+// 7. STOCK STATEMENT & MOVEMENT HISTORY
+// ==========================================
+// GET /api/admin/inventory/statement - Comprehensive stock statement table & export
+inventoryRouter.get("/statement", getStockStatement);
+inventoryRouter.get("/stock-statement", getStockStatement);
+
+// GET /api/admin/inventory/movement-history - In/Out Audit trail ledger & export
+inventoryRouter.get("/movement-history", getMovementHistory);
+inventoryRouter.get("/movements", getMovementHistory);
 
 module.exports = inventoryRouter;

@@ -107,6 +107,7 @@ describe('Common Controllers - Unit Tests', () => {
       assert.strictEqual(typeof productController.deleteProduct, 'function');
       assert.strictEqual(typeof productController.getProducts, 'function');
       assert.strictEqual(typeof productController.getProductById, 'function');
+      assert.strictEqual(typeof productController.transferSupplierProductToCustomer, 'function');
     });
 
     it('should return 400 when adding product without required fields', async () => {
