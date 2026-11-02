@@ -395,8 +395,11 @@ const getCustomersOutstanding = async (req, res) => {
       matchConditions.push({
         $or: [
           { fullName: { $regex: search, $options: "i" } },
+          { contactPersonName: { $regex: search, $options: "i" } },
           { phone: { $regex: search, $options: "i" } },
+          { alternateNumber: { $regex: search, $options: "i" } },
           { address: { $regex: search, $options: "i" } },
+          { city: { $regex: search, $options: "i" } },
           { userId: { $regex: search, $options: "i" } },
         ],
       });
@@ -506,7 +509,10 @@ const getCustomersOutstanding = async (req, res) => {
         _id: u._id,
         userId: u.userId,
         fullName: u.fullName || "Customer",
+        contactPersonName: u.contactPersonName || null,
         phone: u.phone || "",
+        alternateNumber: u.alternateNumber || null,
+        city: u.city || "",
         address: u.address || "",
         image: u.image || null,
         customerType: u.customerType || "",
@@ -618,8 +624,11 @@ const getAllCustomers = async (req, res) => {
       andConditions.push({
         $or: [
           { fullName: { $regex: search, $options: "i" } },
+          { contactPersonName: { $regex: search, $options: "i" } },
           { phone: { $regex: search, $options: "i" } },
+          { alternateNumber: { $regex: search, $options: "i" } },
           { address: { $regex: search, $options: "i" } },
+          { city: { $regex: search, $options: "i" } },
           { userId: { $regex: search, $options: "i" } },
           { email: { $regex: search, $options: "i" } },
         ],
@@ -712,7 +721,10 @@ const getAllCustomers = async (req, res) => {
         _id: u._id,
         userId: u.userId,
         fullName: u.fullName || "Customer",
+        contactPersonName: u.contactPersonName || null,
         phone: u.phone || "",
+        alternateNumber: u.alternateNumber || null,
+        city: u.city || "",
         email: u.email || "",
         address: u.address || "",
         image: u.image || null,

@@ -326,7 +326,7 @@ exports.getUserById = async (req, res) => {
 
 exports.getAllUsersWithSpecificFields = async (req, res) => {
   try {
-      const users = await User.find({ isBlock: false }, { _id: 1, fullName: 1, address: 1, phone: 1, totalWithTaxOrdersPendingAmount: 1, totalWithoutTaxOrdersPendingAmount: 1 });
+      const users = await User.find({ isBlock: false }, { _id: 1, fullName: 1, contactPersonName: 1, address: 1, city: 1, phone: 1, totalWithTaxOrdersPendingAmount: 1, totalWithoutTaxOrdersPendingAmount: 1 });
       return res.status(200).json({ success: true, message: "Users list fetched successfully", data: users });
     
   } catch (error) {
@@ -1383,7 +1383,7 @@ exports.adminUserBlockUnblock = async (req,res)=>{
 
 exports.getAllUsersList = async (req, res) => {
   try {
-    const users = await User.find({}, { _id: 1, fullName: 1 });
+    const users = await User.find({}, { _id: 1, fullName: 1, contactPersonName: 1, city: 1, phone: 1 });
     
     return res.status(200).json({ message: "Users list fetched successfully", data: users, success: true });
 
