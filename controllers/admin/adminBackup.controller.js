@@ -385,7 +385,9 @@ const sendBackupToConfiguredEmail = async (req, res) => {
  */
 const getBackupLogs = async (req, res) => {
   try {
-    const limit = Math.min(parseInt(req.query.limit || "20", 10), 50);
+    const isExport = req.query.exportAll === "true" || req.query.isExport === "true";
+    const requestedLimit = parseInt(req.query.limit || "20", 10);
+    const limit = isExport ? 10000 : Math.min(requestedLimit, 100);
     const logs = await BackupLog.find().sort({ createdAt: -1 }).limit(limit);
 
     return res.status(200).json({

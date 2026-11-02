@@ -21,7 +21,9 @@ const { checkAndNotifyLowStock } = require("../../utils/inventoryNotificationHel
 const getAllSalesOrdersAdmin = async (req, res) => {
   try {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const limit = Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 10));
+    const isExport = req.query.exportAll === "true" || req.query.isExport === "true";
+    const requestedLimit = parseInt(req.query.limit, 10) || 10;
+    const limit = isExport || requestedLimit > 100 ? Math.min(100000, requestedLimit) : Math.max(1, Math.min(100, requestedLimit));
     const skip = (page - 1) * limit;
 
     const search = typeof req.query.searchTitle === "string" 
