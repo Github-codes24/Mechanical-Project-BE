@@ -12,6 +12,7 @@ const getDateByName = require("../../utils/getDateByName");
 const generateInvoiceNo = require("../../utils/generateInvoic");
 const generateOrderId = require("../../utils/generateOrderId");
 const Cart = require("../../models/cartModel");
+const SalesOrder = require("../../models/salesOrderModel");
 const ReferralPoints = require("../../models/refferalpointsModel");
 const Referral = require("../../models/referralModel");
 const InventoryAdjustmentLog = require("../../models/inventoryAdjustmentLogModel");
@@ -4494,11 +4495,148 @@ const getUserPayments = async (req, res) => {
       return new Date(Date.UTC(year, month, day, hours, minutes, seconds, ms)).getTime();
     };
 
-    // First, get all payments for the user to calculate running balance correctly
-    const allPayments = await Payment.find({
-      phoneNumber: user.phone,
-      taxType
+    // 1. Gather all phone variations for this user
+    const phones = new Set();
+    [user.phone, user.alternateNumber].forEach(p => {
+      if (p) {
+        const clean = p.toString().replace(/\D/g, "").slice(-10);
+        if (clean) { phones.add(clean); phones.add(p.toString().trim()); }
+      }
+    });
+
+    // 2. Gather user orders to find orderIds and delivery phone numbers
+    const userOrders = await Order.find({
+      $or: [
+        { customerId: user._id },
+        { customerId: user._id.toString() },
+        { "deliveryDetails.name": user.userId },
+        ...(user.fullName ? [{ "deliveryDetails.name": user.fullName }] : [])
+      ]
+    }).select("orderId deliveryDetails paidAmount totalAmount pendingAmount taxType paymentMode orderRemark date createdAt products status").lean();
+
+    const orderIds = userOrders.map(o => o.orderId).filter(Boolean);
+    userOrders.forEach(o => {
+      if (o?.deliveryDetails?.phone) {
+        const clean = o.deliveryDetails.phone.toString().replace(/\D/g, "").slice(-10);
+        if (clean) phones.add(clean);
+      }
+    });
+
+    // 3. Gather user sales orders to discover phones and pending sales orders
+    const userSalesOrders = await SalesOrder.find({
+      $or: [
+        { userId: user._id },
+        { userId: user._id.toString() },
+        { userId: user.userId },
+        { customerId: user._id },
+        { customerId: user._id.toString() },
+        { "deliveryDetails.name": user.userId },
+        ...(user.fullName ? [{ "deliveryDetails.name": user.fullName }] : [])
+      ]
+    }).populate("salesExecutiveId", "name fullName").lean();
+
+    userSalesOrders.forEach(s => {
+      if (s?.deliveryDetails?.phone) {
+        const clean = s.deliveryDetails.phone.toString().replace(/\D/g, "").slice(-10);
+        if (clean) phones.add(clean);
+      }
+    });
+
+    // 4. Query payments collection with comprehensive OR conditions
+    const orConditions = [
+      { customerId: user._id },
+      { customerId: user._id.toString() },
+      { userId: user.userId },
+    ];
+    if (phones.size > 0) {
+      orConditions.push({ phoneNumber: { $in: Array.from(phones) } });
+    }
+    if (orderIds.length > 0) {
+      orConditions.push({ orderId: { $in: orderIds } });
+    }
+    const escapeRegexPattern = (s) => s.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
+    if (user.fullName && user.fullName.trim()) {
+      orConditions.push({ customerName: new RegExp("^" + escapeRegexPattern(user.fullName.trim()) + "$", "i") });
+    }
+    if (user.userId && user.userId.trim()) {
+      orConditions.push({ customerName: new RegExp("^" + escapeRegexPattern(user.userId.trim()) + "$", "i") });
+    }
+
+    const existingPayments = await Payment.find({
+      taxType,
+      $or: orConditions
     }).lean();
+
+    // 5. Synthesize pending Sales Orders and Orders not yet in payments collection
+    const existingOrderIds = new Set(existingPayments.map(p => p.orderId).filter(Boolean));
+    const syntheticEntries = [];
+
+    userSalesOrders.forEach(so => {
+      const isMatchingTax = !so.taxType || so.taxType === taxType;
+      if (isMatchingTax && (!so.orderId || !existingOrderIds.has(so.orderId))) {
+        syntheticEntries.push({
+          _id: so._id,
+          orderId: so.orderId,
+          customerName: user.fullName || user.userId || so?.deliveryDetails?.name || "Customer",
+          phoneNumber: so?.deliveryDetails?.phone || user.phone || "",
+          paymentAmount: so.paidAmount || 0,
+          ordersPendingAmount: so.totalAmount || so.pendingAmount || 0,
+          taxType,
+          paymentMode: so.paymentMode || "Credit",
+          remark: so.orderRemark || "Sales Order (Pending Approval)",
+          date: so.date || so.createdAt,
+          createdAt: so.createdAt || so.date,
+          status: so.status === "Approved" ? "Approved" : "Pending",
+          createdBy: "salesExecutive",
+          salesExecutiveName: so.salesExecutiveId?.fullName || so.salesExecutiveId?.name || "Sales Executive",
+          salesExecutiveId: so.salesExecutiveId?._id || so.salesExecutiveId || null,
+          products: {
+            products: (so.products || []).map(p => ({
+              productId: p.productId || p._id,
+              name: p.name,
+              quantity: p.quantity || 1,
+              amount: p.amount || p.price || 0,
+              remark: p.remark || ""
+            }))
+          },
+          isSalesOrder: true
+        });
+        if (so.orderId) existingOrderIds.add(so.orderId);
+      }
+    });
+
+    userOrders.forEach(ord => {
+      const isMatchingTax = !ord.taxType || ord.taxType === taxType;
+      if (isMatchingTax && (!ord.orderId || !existingOrderIds.has(ord.orderId))) {
+        syntheticEntries.push({
+          _id: ord._id,
+          orderId: ord.orderId,
+          customerName: user.fullName || user.userId || ord?.deliveryDetails?.name || "Customer",
+          phoneNumber: ord?.deliveryDetails?.phone || user.phone || "",
+          paymentAmount: ord.paidAmount || 0,
+          ordersPendingAmount: ord.totalAmount || ord.pendingAmount || 0,
+          taxType,
+          paymentMode: ord.paymentMode || "Credit",
+          remark: ord.orderRemark || "Order",
+          date: ord.date || ord.createdAt,
+          createdAt: ord.createdAt || ord.date,
+          status: ord.status === "cancelled" ? "Rejected" : "Approved",
+          createdBy: "admin",
+          products: {
+            products: (ord.products || []).map(p => ({
+              productId: p.productId || p._id,
+              name: p.name,
+              quantity: p.quantity || 1,
+              amount: p.amount || 0,
+              remark: p.remark || ""
+            }))
+          }
+        });
+        if (ord.orderId) existingOrderIds.add(ord.orderId);
+      }
+    });
+
+    const allPayments = [...existingPayments, ...syntheticEntries];
 
     allPayments.sort((a, b) => {
       const diff = getEffectiveTime(a) - getEffectiveTime(b);
@@ -4611,20 +4749,23 @@ const getUserPayments = async (req, res) => {
       formattedPayments = [];
       for (const payment of payments) {
         balanceAfterPayment = payment.calculatedBalance;
-        // get product details for each payment from order Id
-        const products = await Order.findOne({ orderId: payment.orderId })
-          .select("products")
-          .lean();
-
-        // Format products to include only necessary fields
-        if (products && products.products) {
-          products.products = products.products.map(product => ({
-            productId: product._id,
-            name: product.name,
-            quantity: product.quantity || 1, // Default to 1 if quantity is not specified
-            amount: product.amount || 0, // Default to 0 if amount is not specified
-            remark: product.remark || ""
-          }));
+        // get product details for each payment from order Id or existing products
+        let products = payment.products;
+        if (!products || !products.products) {
+          const orderProducts = await Order.findOne({ orderId: payment.orderId })
+            .select("products")
+            .lean();
+          if (orderProducts && orderProducts.products) {
+            products = {
+              products: orderProducts.products.map(product => ({
+                productId: product._id,
+                name: product.name,
+                quantity: product.quantity || 1,
+                amount: product.amount || 0,
+                remark: product.remark || ""
+              }))
+            };
+          }
         }
 
         // give result with product details
@@ -4679,7 +4820,7 @@ const getUserPayments = async (req, res) => {
     res.status(200).json({
       message: "User payments retrieved successfully",
       data: {
-        userName: user.fullName,
+        userName: user.fullName || user.username || user.userId || "Customer",
         payments: formattedPayments,
         totalPendingAmount,
         totalPendingUnderReview: Number(totalPendingUnderReview.toFixed(2)),
