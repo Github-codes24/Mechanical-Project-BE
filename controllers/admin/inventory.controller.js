@@ -1120,6 +1120,7 @@ const getMovementHistory = async (req, res) => {
       totalInward,
       totalOutward,
       totalDamaged,
+      totalUnitsAgg,
     ] = await Promise.all([
       InventoryAdjustmentLog.countDocuments(query),
       InventoryAdjustmentLog.find(query)
@@ -1130,7 +1131,13 @@ const getMovementHistory = async (req, res) => {
       InventoryAdjustmentLog.countDocuments({ actionType: "addition" }),
       InventoryAdjustmentLog.countDocuments({ correctionType: "Stock Out" }),
       InventoryAdjustmentLog.countDocuments({ correctionType: { $in: ["Damaged", "Broken"] } }),
+      InventoryAdjustmentLog.aggregate([
+        { $match: query },
+        { $group: { _id: null, totalUnits: { $sum: "$quantity" } } },
+      ]),
     ]);
+
+    const totalUnits = totalUnitsAgg[0]?.totalUnits || 0;
 
     const formattedLogs = logs.map((log, idx) => {
       let badgeColor = "gray";
@@ -1186,6 +1193,7 @@ const getMovementHistory = async (req, res) => {
         totalInwardCount: totalInward,
         totalOutwardCount: totalOutward,
         totalDamagedCount: totalDamaged,
+        totalUnits,
       },
       pagination: {
         totalRecords,
