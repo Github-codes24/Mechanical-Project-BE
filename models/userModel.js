@@ -12,7 +12,7 @@ const userSchema = new mongoose.Schema({
         type: String, 
         default: null,
     }, // Deprecated / removed from forms
-    phone: { type: String, trim: true, default: null }, // Contact Person Number 1 (Optional)
+    phone: { type: String, trim: true, default: null }, // Contact Person Number (Optional)
     alternateNumber: { type: String, trim: true, default: null }, // Alternate Contact Number (Optional)
     email: { type: String, trim: true },
     bio: { type: String, default: null },

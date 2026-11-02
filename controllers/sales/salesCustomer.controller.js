@@ -190,7 +190,7 @@ const createCustomer = async (req, res) => {
       city, // City (Compulsory)
       contactPersonName, // Owner Name (Optional)
       ownerName,
-      phone, // Contact Person Number 1 (Optional)
+      phone, // Contact Person Number (Optional)
       contactNumber,
       alternateNumber, // Alternate Contact Number (Optional)
       aadhaarNumber, // Optional
@@ -301,7 +301,7 @@ const createCustomer = async (req, res) => {
       if (!/^[0-9]{10}$/.test(cleanPhone)) {
         return res.status(400).json({
           success: false,
-          message: "Contact Person Number 1 must be exactly 10 digits",
+          message: "Contact Person Number must be exactly 10 digits",
         });
       }
       const existingPhone = await User.findOne({ phone: cleanPhone });

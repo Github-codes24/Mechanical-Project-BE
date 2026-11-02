@@ -409,12 +409,12 @@ exports.adminAddUser = async (req, res) => {
       return res.status(400).json({ message: "UserId already exists", success: false });
     }
 
-    // OPTIONAL Contact Person Number 1
+    // OPTIONAL Contact Person Number
     let validatedPhone = null;
     if (cleanPhone) {
       const phoneRegex = /^[0-9]{10}$/;
       if (!phoneRegex.test(cleanPhone)) {
-        return res.status(400).json({ message: "Contact Person Number 1 must be exactly 10 digits", success: false });
+        return res.status(400).json({ message: "Contact Person Number must be exactly 10 digits", success: false });
       }
       const existingPhoneUser = await User.findOne({ phone: cleanPhone });
       if (existingPhoneUser) {
