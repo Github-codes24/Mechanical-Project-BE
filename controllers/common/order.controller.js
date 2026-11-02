@@ -1630,17 +1630,34 @@ const getAllOrders = async (req, res) => {
       matchStage.orderCreatedBy = orderCreatedBy;
     }
 
-    // Flexible date filtering (either or both)
+    // Flexible date filtering (checks date or createdAt, handles search $or conflict)
+    let dateFilter = null;
     if (startDate && endDate) {
       const end = new Date(endDate);
       end.setHours(23, 59, 59, 999);
-      matchStage.date = { $gte: startDate, $lte: end };
+      dateFilter = { $gte: startDate, $lte: end };
     } else if (startDate) {
-      matchStage.date = { $gte: startDate };
+      dateFilter = { $gte: startDate };
     } else if (endDate) {
       const end = new Date(endDate);
       end.setHours(23, 59, 59, 999);
-      matchStage.date = { $lte: end };
+      dateFilter = { $lte: end };
+    }
+
+    if (dateFilter) {
+      const dateOr = [
+        { date: dateFilter },
+        { createdAt: dateFilter }
+      ];
+      if (matchStage.$or) {
+        matchStage.$and = [
+          { $or: matchStage.$or },
+          { $or: dateOr }
+        ];
+        delete matchStage.$or;
+      } else {
+        matchStage.$or = dateOr;
+      }
     }
 
     // Clone matchStage for un-filtered status counts
@@ -1729,7 +1746,12 @@ const getAllOrders = async (req, res) => {
     });
 
     const sortDirection = sort === "asc" ? 1 : -1;
-    query.push({ $sort: { date: sortDirection, createdAt: sortDirection, _id: sortDirection } });
+    query.push({
+      $addFields: {
+        effectiveDate: { $ifNull: ["$date", "$createdAt"] }
+      }
+    });
+    query.push({ $sort: { effectiveDate: sortDirection, createdAt: sortDirection, _id: sortDirection } });
     query.push({ $skip: skip });
     query.push({ $limit: limit });
 
@@ -1794,17 +1816,34 @@ const getAllDummyOrders = async (req, res) => {
       matchStage.taxType = taxType;
     }
 
-    // Flexible date filtering (either or both)
+    // Flexible date filtering (checks date or createdAt, handles search $or conflict)
+    let dateFilter = null;
     if (startDate && endDate) {
       const end = new Date(endDate);
       end.setHours(23, 59, 59, 999);
-      matchStage.date = { $gte: startDate, $lte: end };
+      dateFilter = { $gte: startDate, $lte: end };
     } else if (startDate) {
-      matchStage.date = { $gte: startDate };
+      dateFilter = { $gte: startDate };
     } else if (endDate) {
       const end = new Date(endDate);
       end.setHours(23, 59, 59, 999);
-      matchStage.date = { $lte: end };
+      dateFilter = { $lte: end };
+    }
+
+    if (dateFilter) {
+      const dateOr = [
+        { date: dateFilter },
+        { createdAt: dateFilter }
+      ];
+      if (matchStage.$or) {
+        matchStage.$and = [
+          { $or: matchStage.$or },
+          { $or: dateOr }
+        ];
+        delete matchStage.$or;
+      } else {
+        matchStage.$or = dateOr;
+      }
     }
 
     // Clone matchStage for un-filtered status counts
@@ -1912,7 +1951,12 @@ const getAllDummyOrders = async (req, res) => {
 
     // Sort orders (default desc for newest orders first)
     const sortDirection = sort === "asc" ? 1 : -1;
-    query.push({ $sort: { date: sortDirection, createdAt: sortDirection, _id: sortDirection } });
+    query.push({
+      $addFields: {
+        effectiveDate: { $ifNull: ["$date", "$createdAt"] }
+      }
+    });
+    query.push({ $sort: { effectiveDate: sortDirection, createdAt: sortDirection, _id: sortDirection } });
     query.push({ $skip: skip });
     query.push({ $limit: limit });
 

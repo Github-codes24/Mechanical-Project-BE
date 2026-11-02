@@ -598,6 +598,8 @@ exports.getAllUsers = async (req, res) => {
     const createdBy = req.query.createdBy; // 'self', 'admin', 'salesExecutive'
     const startDate = req.query.startDate;
     const endDate = req.query.endDate;
+    const sortOrder = req.query.sortOrder || req.query.sort;
+    const sortDirection = (sortOrder === "asc" || sortOrder === "1") ? 1 : -1;
 
     const skip = (page - 1) * limit;
 
@@ -716,7 +718,7 @@ exports.getAllUsers = async (req, res) => {
       {
         $facet: {
           totalData: [
-            { $sort: { createdAt: 1, _id: 1 } },
+            { $sort: { createdAt: sortDirection, _id: sortDirection } },
             { $skip: skip },
             { $limit: limit },
             {

@@ -788,7 +788,7 @@ const getAdjustmentLogs = async (req, res) => {
     const [totalRecords, logs] = await Promise.all([
       InventoryAdjustmentLog.countDocuments(query),
       InventoryAdjustmentLog.find(query)
-        .sort({ createdAt: -1 })
+        .sort({ createdAt: (req.query.sortOrder === "asc" || req.query.sort === "asc") ? 1 : -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
@@ -1124,7 +1124,7 @@ const getMovementHistory = async (req, res) => {
     ] = await Promise.all([
       InventoryAdjustmentLog.countDocuments(query),
       InventoryAdjustmentLog.find(query)
-        .sort({ createdAt: -1 })
+        .sort({ createdAt: (req.query.sortOrder === "asc" || req.query.sort === "asc") ? 1 : -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
