@@ -50,7 +50,15 @@ const orderSchema = new mongoose.Schema(
             required: true,
             min: 0,
             default: 0,
-          
+          },
+          hsnCode: {
+            type: String,
+            default: "8708",
+          },
+          box: {
+            type: Number,
+            default: 1,
+            min: 1,
           },
           model: {
             type: String,
@@ -131,8 +139,42 @@ const orderSchema = new mongoose.Schema(
         email: {
           type:String
         },
+        city: {
+          type: String,
+          default: "",
+        },
+        pincode: {
+          type: String,
+          default: "",
+        },
+        state: {
+          type: String,
+          default: "Maharashtra",
+        },
+        gstin: {
+          type: String,
+          default: "URP",
+        },
       },
       // required: true,
+    },
+    transportDetails: {
+      transportName: {
+        type: String,
+        default: "",
+      },
+      transportMode: {
+        type: String,
+        default: "Road",
+      },
+      vehicleNo: {
+        type: String,
+        default: "",
+      },
+      reverseCharge: {
+        type: String,
+        default: "No",
+      },
     },
     status: {
       type: String,

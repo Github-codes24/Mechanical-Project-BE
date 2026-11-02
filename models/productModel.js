@@ -18,6 +18,16 @@ const productSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
+    hsnCode: {
+      type: String,
+      default: "8708",
+      trim: true,
+    },
+    unitPerBox: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
     model: {
       type: String,
       default: null,

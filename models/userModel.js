@@ -8,6 +8,10 @@ const userSchema = new mongoose.Schema({
     contactPersonName: { type: String, trim: true, default: null }, // Owner / Contact Person Name
     address: { type: String, trim: true }, // Shop Address (Compulsory)
     city: { type: String, trim: true, default: "", index: true }, // City (Compulsory)
+    pincode: { type: String, trim: true, default: "" }, // Pincode
+    state: { type: String, trim: true, default: "Maharashtra" }, // State
+    stateCode: { type: String, trim: true, default: "27" }, // State Code
+    gstin: { type: String, trim: true, uppercase: true, default: "URP" }, // Customer GSTIN (or 'URP' for unregistered)
     gender: { 
         type: String, 
         default: null,

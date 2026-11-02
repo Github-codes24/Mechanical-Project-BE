@@ -44,6 +44,7 @@ const adminSalesTrackingRouter = require('./routes/admin/adminSalesTracking.rout
 const { initAutoCheckoutCron } = require('./cron/autoCheckout.cron');
 const adminBackupRouter = require('./routes/admin/adminBackup.route');
 const { initMonthlyBackupCron } = require('./cron/monthlyBackup.cron');
+const companyInvoiceConfigRouter = require('./routes/admin/companyInvoiceConfig.route');
 
 const http = require("http");
 const { socketHandler } = require('./utils/socketHandler');
@@ -133,6 +134,10 @@ app.use('/api/admin/sales-tracking', adminSalesTrackingRouter);
 
 // Admin Database Backup Routes
 app.use('/api/admin/backup', adminBackupRouter);
+
+// Company Invoice Configuration & Billing Profile Routes
+app.use('/api/admin/company-invoice-config', companyInvoiceConfigRouter);
+app.use('/api/common/company-invoice-config', companyInvoiceConfigRouter);
 
 if (process.env.NODE_ENV !== 'test') {
   // Initialize 11:59 PM IST Midnight Auto-Checkout

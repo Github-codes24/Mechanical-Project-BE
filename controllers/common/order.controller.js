@@ -16,6 +16,8 @@ const ReferralPoints = require("../../models/refferalpointsModel");
 const Referral = require("../../models/referralModel");
 const InventoryAdjustmentLog = require("../../models/inventoryAdjustmentLogModel");
 const { checkAndNotifyLowStock } = require("../../utils/inventoryNotificationHelper");
+const CompanyInvoiceConfig = require("../../models/companyInvoiceConfigModel");
+const { DEFAULT_CONFIG } = require("../admin/companyInvoiceConfig.controller");
 
 
 
@@ -2576,6 +2578,7 @@ const invoice = async (req, res) => {
   try {
     const { orderId } = req.params; // Extract orderId from request parameters
     const { withoutTax } = req.query;
+
     // Validate MongoDB ObjectId for orderId
     if (!mongoose.Types.ObjectId.isValid(orderId)) {
       return res.status(400).json({
@@ -2584,8 +2587,8 @@ const invoice = async (req, res) => {
       });
     }
 
-    // Fetch the order details from the database
-    const order = await Order.findById(orderId);
+    // Fetch the order details with populated user
+    const order = await Order.findById(orderId).populate("userId");
 
     if (!order) {
       return res.status(404).json({
@@ -2593,122 +2596,149 @@ const invoice = async (req, res) => {
         success: false,
       });
     }
-    let producTotalAmount = 0,
-      taxAmount = 0;
 
-    let products = [];
+    // Fetch or seed Company Invoice Config
+    let companyConfig = await CompanyInvoiceConfig.findOne();
+    if (!companyConfig) {
+      companyConfig = await CompanyInvoiceConfig.create(DEFAULT_CONFIG);
+    }
 
+    let producTotalAmount = 0;
+    let taxAmount = 0;
+    let totalBoxes = 0;
+    let totalQuantity = 0;
+    const products = [];
 
-    if (withoutTax === "true") {
-      for (const product of order.products) {
+    const isNoTax =
+      withoutTax === "true" ||
+      (withoutTax !== "false" && order.withoutTax === true);
 
-        // Calculate total price for the product
-        const productFinalPrice = product.totalAmountWithOutTax * product.quantity
-        producTotalAmount += productFinalPrice;
-        taxAmount += product.price * product.quantity * (product.tax || 0) / 100;
+    for (const product of order.products) {
+      const unitRate = isNoTax
+        ? (product.totalAmountWithOutTax || product.amount || 0)
+        : (product.totalAmountWithTax || product.amount || 0);
+      const qty = product.quantity || 1;
+      const productFinalPrice = Number(product.productsTotalAmount) || (unitRate * qty);
+      const hsn = product.hsnCode || "8708";
+      const boxCount = product.box || 1;
 
-        products.push({
-          productId: product.productId ? product.productId : "productId not found",
-          productName: product.name || "Unknown Product",
-          totalAmount: productFinalPrice,
-          category: product.category || "not found",
-        });
+      producTotalAmount += productFinalPrice;
+      totalBoxes += boxCount;
+      totalQuantity += qty;
+      taxAmount += (product.price || unitRate) * qty * ((product.tax || 0) / 100);
+
+      products.push({
+        productId: product.productId || "productId not found",
+        productName: product.name || "Unknown Product",
+        description: product.description || product.model || "",
+        hsnCode: hsn,
+        box: boxCount,
+        quantity: qty,
+        rate: unitRate,
+        amount: unitRate,
+        value: productFinalPrice,
+        totalAmount: productFinalPrice,
+        category: product.category || "General",
+        tax: product.tax || 0,
+        image: product.image || [],
+      });
+    }
+
+    const userObj = order.userId || {};
+    const userDetails = {
+      name: userObj.fullName || order.deliveryDetails?.name || "Customer",
+      contactPersonName: userObj.contactPersonName || null,
+      phone: userObj.phone || order.deliveryDetails?.phone || "N/A",
+      alternateNumber: userObj.alternateNumber || "",
+      address: userObj.address || order.deliveryDetails?.address || "N/A",
+      city: userObj.city || order.deliveryDetails?.city || "",
+      pincode: userObj.pincode || order.deliveryDetails?.pincode || "",
+      state: userObj.state || order.deliveryDetails?.state || "Maharashtra",
+      stateCode: userObj.stateCode || "27",
+      gstin: userObj.gstin || order.deliveryDetails?.gstin || "URP",
+      email: userObj.email || order.deliveryDetails?.email || "",
+    };
+
+    const transportDetails = order.transportDetails || {
+      transportName: "",
+      transportMode: "Road",
+      vehicleNo: "",
+      reverseCharge: "No",
+    };
+
+    // Calculate GST Tax breakdown
+    const taxableAmount = producTotalAmount;
+    const isIntraState =
+      !userDetails.state ||
+      userDetails.state.toLowerCase() === "maharashtra" ||
+      userDetails.stateCode === "27";
+
+    let cgstRate = 0;
+    let cgstAmount = 0;
+    let sgstRate = 0;
+    let sgstAmount = 0;
+    let igstRate = 0;
+    let igstAmount = 0;
+
+    if (!isNoTax) {
+      if (isIntraState) {
+        cgstRate = 9;
+        cgstAmount = Math.round(taxableAmount * 0.09 * 100) / 100;
+        sgstRate = 9;
+        sgstAmount = Math.round(taxableAmount * 0.09 * 100) / 100;
+      } else {
+        igstRate = 18;
+        igstAmount = Math.round(taxableAmount * 0.18 * 100) / 100;
       }
     }
-    else if (withoutTax === "false") {
-      for (const product of order.products) {
 
-        // Calculate total price for the product
-        const productFinalPrice = product.totalAmountWithTax * product.quantity
-        producTotalAmount += productFinalPrice;
-        taxAmount += product.price * product.quantity * (product.tax || 0) / 100;
-        products.push({
-          productId: product.productId ? product.productId : "productId not found",
-          productName: product.name || "Unknown Product",
-          totalAmount: productFinalPrice,
-          category: product.category || "not found",
-        });
-      }
-    }
-    else {
-      for (const product of order.products) {
-        // Determine whether to calculate with or without tax
-        ;
+    const computedTaxAmount = isNoTax ? 0 : (cgstAmount + sgstAmount + igstAmount);
+    const deliveryChargeVal = order.deliveryCharge || 0;
+    const finalGrossAmount = taxableAmount + computedTaxAmount + deliveryChargeVal;
 
-        // Calculate total price for the product
-        const productFinalPrice = order.withoutTax === false
-          ? product.totalAmountWithOutTax * product.quantity
-          : product.totalAmountWithTax * product.quantity;
-        producTotalAmount += productFinalPrice;
+    const taxBreakdown = {
+      taxableAmount: taxableAmount.toFixed(2),
+      cgstRate,
+      cgstAmount: cgstAmount.toFixed(2),
+      sgstRate,
+      sgstAmount: sgstAmount.toFixed(2),
+      igstRate,
+      igstAmount: igstAmount.toFixed(2),
+      totalTaxAmount: computedTaxAmount.toFixed(2),
+      totalAmountAfterTax: finalGrossAmount.toFixed(2),
+      reverseCharge: transportDetails.reverseCharge || "No",
+      deliveryCharge: deliveryChargeVal,
+      totalBoxes,
+      totalQuantity,
+    };
 
-        // Tax Amount
-        taxAmount += product.price * product.quantity * (product.tax || 0) / 100;
-        products.push({
-          productId: product.productId ? product.productId : "productId not found",
-          productName: product.name || "Unknown Product",
-          totalAmount: productFinalPrice,
-          category: product.category || "not found",
-        });
-      }
-    }
-
-
-
-    let result = {}
-
-    if (withoutTax === "true") {
-      result = {
-        finalPrice: producTotalAmount.toFixed(2),
-        totalAmount: (producTotalAmount + order.deliveryCharge).toFixed(2),
-        amountPaid: order.payments,
-        pendingAmount: (order.pendingAmount - taxAmount).toFixed(2),
-        products,
-        userDetails: order.deliveryDetails,
-        invoiceNo: order.invoiceNo,
-        invoiceDate: order.createdAt,
-      };
-    }
-
-    else if (withoutTax === "false") {
-      result = {
-        finalPrice: producTotalAmount.toFixed(2),
-        taxAmount: taxAmount.toFixed(2),
-        totalAmount: (producTotalAmount + order.deliveryCharge).toFixed(2),
-        amountPaid: order.payments,
-        pendingAmount: order.pendingAmount.toFixed(2),
-        products,
-        userDetails: order.deliveryDetails,
-        invoiceNo: order.invoiceNo,
-        invoiceDate: order.createdAt,
-      };
-    }
-
-    else {
-      result = {
-        finalPrice: producTotalAmount.toFixed(2),
-        taxAmount: taxAmount.toFixed(2),
-        totalAmount: (producTotalAmount + order.deliveryCharge).toFixed(2),
-        amountPaid: order.payments,
-        pendingAmount: order.pendingAmount.toFixed(2),
-        products,
-        userDetails: order.deliveryDetails,
-        invoiceNo: order.invoiceNo,
-        invoiceDate: order.createdAt,
-      };
-    }
-
+    const result = {
+      finalPrice: producTotalAmount.toFixed(2),
+      taxAmount: computedTaxAmount.toFixed(2),
+      totalAmount: finalGrossAmount.toFixed(2),
+      amountPaid: order.payments || [],
+      pendingAmount: Math.max(0, finalGrossAmount - (order.paidAmount || 0)).toFixed(2),
+      deliveryCharge: deliveryChargeVal,
+      products,
+      userDetails,
+      transportDetails,
+      taxBreakdown,
+      companyConfig,
+      invoiceNo: order.invoiceNo,
+      invoiceDate: order.date || order.createdAt,
+      withoutTax: isNoTax,
+      isCompanyConfigured: Boolean(companyConfig && companyConfig.isConfigured),
+    };
 
     // Return the order details
-    res.status(200).json({
+    return res.status(200).json({
       message: "Order details retrieved successfully",
       result,
       success: true,
     });
-
-
   } catch (error) {
     console.error("Error fetching order details:", error);
-    res.status(500).json({
+    return res.status(500).json({
       message: "Internal server error",
       error: error.message,
       success: false,

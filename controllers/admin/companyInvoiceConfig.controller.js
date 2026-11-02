@@ -1,0 +1,212 @@
+const CompanyInvoiceConfig = require("../../models/companyInvoiceConfigModel");
+
+// Default initial seed data matching Bill Format.xlsx
+const DEFAULT_CONFIG = {
+  companyName: "MAHARASHTRA AUTO SALES CORPORATION",
+  worksAddress: "Work At :- KH 202, Ramkrishna Nagr ,Wadi, Nagpur- 440 023",
+  registeredAddress: "Red. Add. :- 01, Mangaldhma Society, Dattwadi, Nagpur 440034, MH",
+  gstin: "27BOMPG0499G1ZO",
+  state: "Maharashtra",
+  stateCode: "27",
+  phone: "9921118893",
+  alternatePhone: "",
+  email: "",
+  bankDetails: {
+    bankName: "Punjab National Bank",
+    accountNumber: "7458002100004252",
+    ifscCode: "PUNB0745800",
+    branch: "WADI,NAGPUR-440023",
+    place: "NAGPUR",
+  },
+  termsAndConditions: [
+    "Goods Once Sold Will Not Be Taken Back",
+    "Rate & Delivery Ex-Factory. Interest @18% P.A. Will Be Charged If Payment Not Made Within 20 Days.",
+    "Subject To NAGPUR Jurisdiction.",
+  ],
+  declaration: "Certified That The Particulars Given Above Are True And Correct",
+  isConfigured: true,
+};
+
+// Helper: Check if all compulsory fields are present
+const checkIsConfigured = (config) => {
+  if (!config) return false;
+  const cName = config.companyName && config.companyName.trim();
+  const wAddr = config.worksAddress && config.worksAddress.trim();
+  const rAddr = config.registeredAddress && config.registeredAddress.trim();
+  const gstin = config.gstin && config.gstin.trim();
+  const phone = config.phone && config.phone.trim();
+  const state = config.state && config.state.trim();
+  const bName = config.bankDetails?.bankName && config.bankDetails.bankName.trim();
+  const bAcc = config.bankDetails?.accountNumber && config.bankDetails.accountNumber.trim();
+  const bIfsc = config.bankDetails?.ifscCode && config.bankDetails.ifscCode.trim();
+  const bBranch = config.bankDetails?.branch && config.bankDetails.branch.trim();
+
+  return Boolean(
+    cName && wAddr && rAddr && gstin && phone && state && bName && bAcc && bIfsc && bBranch
+  );
+};
+
+/**
+ * 1. GET Company Invoice Configuration
+ * Pre-seeds the default Maharashtra Auto Sales Corporation config if none exists.
+ */
+const getCompanyInvoiceConfig = async (req, res) => {
+  try {
+    let config = await CompanyInvoiceConfig.findOne();
+
+    if (!config) {
+      config = await CompanyInvoiceConfig.create(DEFAULT_CONFIG);
+    }
+
+    const isConfigured = checkIsConfigured(config);
+
+    return res.status(200).json({
+      success: true,
+      message: "Company invoice configuration fetched successfully",
+      data: config,
+      isConfigured,
+    });
+  } catch (error) {
+    console.error("Error fetching company invoice config:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error while fetching company invoice configuration",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * 2. UPDATE Company Invoice Configuration
+ * Validates compulsory fields and processes optional logo/signature uploads.
+ */
+const updateCompanyInvoiceConfig = async (req, res) => {
+  try {
+    let config = await CompanyInvoiceConfig.findOne();
+
+    if (!config) {
+      config = new CompanyInvoiceConfig(DEFAULT_CONFIG);
+    }
+
+    const body = req.body || {};
+
+    // Validate Compulsory Fields
+    const companyName = body.companyName !== undefined ? body.companyName.trim() : config.companyName;
+    const worksAddress = body.worksAddress !== undefined ? body.worksAddress.trim() : config.worksAddress;
+    const registeredAddress = body.registeredAddress !== undefined ? body.registeredAddress.trim() : config.registeredAddress;
+    const gstin = body.gstin !== undefined ? body.gstin.trim().toUpperCase() : config.gstin;
+    const phone = body.phone !== undefined ? body.phone.trim() : config.phone;
+    const state = body.state !== undefined ? body.state.trim() : config.state;
+    const stateCode = body.stateCode !== undefined ? body.stateCode.trim() : config.stateCode;
+
+    // Bank Details validation
+    const bankDetails = {
+      bankName: body.bankName !== undefined ? body.bankName.trim() : (body.bankDetails?.bankName || config.bankDetails?.bankName || ""),
+      accountNumber: body.accountNumber !== undefined ? body.accountNumber.trim() : (body.bankDetails?.accountNumber || config.bankDetails?.accountNumber || ""),
+      ifscCode: body.ifscCode !== undefined ? body.ifscCode.trim().toUpperCase() : (body.bankDetails?.ifscCode || config.bankDetails?.ifscCode || ""),
+      branch: body.branch !== undefined ? body.branch.trim() : (body.bankDetails?.branch || config.bankDetails?.branch || ""),
+      place: body.place !== undefined ? body.place.trim() : (body.bankDetails?.place || config.bankDetails?.place || "NAGPUR"),
+    };
+
+    // Compulsory check
+    if (!companyName) {
+      return res.status(400).json({ success: false, message: "Company Name is compulsory." });
+    }
+    if (!worksAddress) {
+      return res.status(400).json({ success: false, message: "Works Address is compulsory." });
+    }
+    if (!registeredAddress) {
+      return res.status(400).json({ success: false, message: "Registered Office Address is compulsory." });
+    }
+    if (!gstin) {
+      return res.status(400).json({ success: false, message: "GSTIN is compulsory." });
+    }
+    if (!phone) {
+      return res.status(400).json({ success: false, message: "Contact Phone number is compulsory." });
+    }
+    if (!bankDetails.bankName) {
+      return res.status(400).json({ success: false, message: "Bank Name is compulsory." });
+    }
+    if (!bankDetails.accountNumber) {
+      return res.status(400).json({ success: false, message: "Bank Account Number is compulsory." });
+    }
+    if (!bankDetails.ifscCode) {
+      return res.status(400).json({ success: false, message: "Bank IFSC Code is compulsory." });
+    }
+    if (!bankDetails.branch) {
+      return res.status(400).json({ success: false, message: "Bank Branch is compulsory." });
+    }
+
+    // Apply updates
+    config.companyName = companyName;
+    config.worksAddress = worksAddress;
+    config.registeredAddress = registeredAddress;
+    config.gstin = gstin;
+    config.phone = phone;
+    config.state = state || "Maharashtra";
+    config.stateCode = stateCode || "27";
+    config.bankDetails = bankDetails;
+
+    if (body.alternatePhone !== undefined) config.alternatePhone = body.alternatePhone.trim();
+    if (body.email !== undefined) config.email = body.email.trim();
+    if (body.declaration !== undefined) config.declaration = body.declaration.trim();
+
+    // Process Terms & Conditions
+    if (body.termsAndConditions) {
+      let terms = body.termsAndConditions;
+      if (typeof terms === "string") {
+        try {
+          terms = JSON.parse(terms);
+        } catch {
+          terms = terms.split("\n").map((t) => t.trim()).filter(Boolean);
+        }
+      }
+      if (Array.isArray(terms) && terms.length > 0) {
+        config.termsAndConditions = terms;
+      }
+    }
+
+    // File Uploads (Logo & Signature)
+    if (req.files) {
+      if (req.files.logo && req.files.logo[0]) {
+        config.logo = req.files.logo[0].path || req.files.logo[0].secure_url;
+      }
+      if (req.files.signatureImage && req.files.signatureImage[0]) {
+        config.signatureImage = req.files.signatureImage[0].path || req.files.signatureImage[0].secure_url;
+      }
+    }
+
+    // Handle explicit image removals
+    if (body.removeLogo === "true") {
+      config.logo = null;
+    }
+    if (body.removeSignature === "true") {
+      config.signatureImage = null;
+    }
+
+    config.isConfigured = checkIsConfigured(config);
+
+    const saved = await config.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Company invoice configuration updated successfully",
+      data: saved,
+      isConfigured: saved.isConfigured,
+    });
+  } catch (error) {
+    console.error("Error updating company invoice config:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error while updating company invoice configuration",
+      error: error.message,
+    });
+  }
+};
+
+module.exports = {
+  getCompanyInvoiceConfig,
+  updateCompanyInvoiceConfig,
+  DEFAULT_CONFIG,
+};
+

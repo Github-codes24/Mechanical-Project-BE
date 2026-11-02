@@ -60,6 +60,15 @@ const salesOrderSchema = new mongoose.Schema(
           type: Number,
           default: 0,
         },
+        hsnCode: {
+          type: String,
+          default: "8708",
+        },
+        box: {
+          type: Number,
+          default: 1,
+          min: 1,
+        },
         discount: {
           type: Number,
           default: 0,
@@ -102,6 +111,40 @@ const salesOrderSchema = new mongoose.Schema(
       email: {
         type: String,
         trim: true,
+      },
+      city: {
+        type: String,
+        default: "",
+      },
+      pincode: {
+        type: String,
+        default: "",
+      },
+      state: {
+        type: String,
+        default: "Maharashtra",
+      },
+      gstin: {
+        type: String,
+        default: "URP",
+      },
+    },
+    transportDetails: {
+      transportName: {
+        type: String,
+        default: "",
+      },
+      transportMode: {
+        type: String,
+        default: "Road",
+      },
+      vehicleNo: {
+        type: String,
+        default: "",
+      },
+      reverseCharge: {
+        type: String,
+        default: "No",
       },
     },
     subTotal: {
