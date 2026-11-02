@@ -337,88 +337,115 @@ exports.getAllUsersWithSpecificFields = async (req, res) => {
 // adminAddUser
 exports.adminAddUser = async (req, res) => {
   try {
-    let { fullName, customerType, userId, mpin, address, aadhaarNumber, phone } = req.body;
+    let {
+      fullName,
+      customerType,
+      userId,
+      mpin,
+      address,
+      city,
+      contactPersonName,
+      ownerName,
+      phone,
+      contactNumber,
+      alternateNumber,
+      email,
+      aadhaarNumber,
+    } = req.body;
+
     userId = typeof userId === 'string' ? userId.trim() : '';
     mpin = typeof mpin === 'string' ? mpin.trim() : '';
-    phone = typeof phone === 'string' ? phone.trim() : '';
-    aadhaarNumber = typeof aadhaarNumber === 'string' ? aadhaarNumber.trim() : '';
+    fullName = typeof fullName === 'string' ? fullName.trim() : '';
+    customerType = typeof customerType === 'string' ? customerType.trim() : '';
+    address = typeof address === 'string' ? address.trim() : '';
+    const cleanCity = (city || req.body.city || '').toString().trim();
+    const cleanOwnerName = (contactPersonName || ownerName || '').toString().trim() || null;
+    const cleanPhone = (phone || contactNumber || '').toString().trim().replace(/^\+91/, '').replace(/\D/g, '');
+    const cleanAlt = (alternateNumber || '').toString().trim().replace(/^\+91/, '').replace(/\D/g, '');
+    aadhaarNumber = typeof aadhaarNumber === 'string' ? aadhaarNumber.trim().replace(/\s+/g, '') : '';
 
     if (userId && /\s/.test(userId)) {
       return res.status(400).json({ message: "userId cannot contain spaces", success: false });
     }
 
     const image = req.files?.image ? req.files?.image[0].path : null;
-    const aadhaarFront = req.files?.aadhaarFront
-      ? req.files.aadhaarFront[0].path
-      : null;
-    const aadhaarBack = req.files?.aadhaarBack
-      ? req.files.aadhaarBack[0].path
-      : null;
+    const aadhaarFront = req.files?.aadhaarFront ? req.files.aadhaarFront[0].path : null;
+    const aadhaarBack = req.files?.aadhaarBack ? req.files.aadhaarBack[0].path : null;
     const shopPhoto = req.files?.shopPhoto ? req.files.shopPhoto[0].path : null;
-    if (!userId || !mpin || !address || !fullName || !phone || !customerType) {
-      return res
-        .status(400)
-        .json({
-          message:
-            "userId, mpin, address, customerType, phone and fullName fields are  required",
-          success: false,
-        });
-    }
-    if (customerType && customerType !== "Retailer" && customerType !== "Wholesaler") {
-      return res
-        .status(400)
-        .json({ message: "customerType must be 'Retailer' or 'Wholesaler'", success: false });
-    }
-    const capitalizeFirstLetter = (name) => {
-      return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
-    };
 
-    const mpinRegex = /^[0-9]{4}$/; // Exactly 4 digits
-    if (!mpinRegex.test(mpin)) {
-      return res
-        .status(400)
-        .json({ message: "mpin must be exactly 4 digits", success: false });
+    // MANDATORY VALIDATIONS:
+    // 1. Shop Name (fullName)
+    if (!fullName) {
+      return res.status(400).json({ message: "Shop Name (Full Name) is required", success: false });
     }
-    const user = await User.findOne({ userId });
-    if (user) {
-      return res
-        .status(400)
-        .json({ message: "UserId already exists", success: false });
+    // 2. User ID
+    if (!userId) {
+      return res.status(400).json({ message: "User ID is required", success: false });
+    }
+    // 3. MPIN (4 digits)
+    const mpinRegex = /^[0-9]{4}$/;
+    if (!mpin || !mpinRegex.test(mpin)) {
+      return res.status(400).json({ message: "MPIN must be exactly 4 digits", success: false });
+    }
+    // 4. Customer Type
+    if (!customerType || (customerType !== "Retailer" && customerType !== "Wholesaler")) {
+      return res.status(400).json({ message: "customerType must be 'Retailer' or 'Wholesaler'", success: false });
+    }
+    // 5. Shop Address (Compulsory)
+    if (!address) {
+      return res.status(400).json({ message: "Shop Address is compulsory", success: false });
+    }
+    // 6. City (Compulsory)
+    if (!cleanCity) {
+      return res.status(400).json({ message: "City is compulsory", success: false });
+    }
+    // 7. Shop Photo (Mandatory)
+    if (!shopPhoto) {
+      return res.status(400).json({ message: "Shop Photo is mandatory for KYC", success: false });
     }
 
+    const existingUser = await User.findOne({ userId });
+    if (existingUser) {
+      return res.status(400).json({ message: "UserId already exists", success: false });
+    }
+
+    // OPTIONAL Contact Person Number 1
+    let validatedPhone = null;
+    if (cleanPhone) {
+      const phoneRegex = /^[0-9]{10}$/;
+      if (!phoneRegex.test(cleanPhone)) {
+        return res.status(400).json({ message: "Contact Person Number 1 must be exactly 10 digits", success: false });
+      }
+      const existingPhoneUser = await User.findOne({ phone: cleanPhone });
+      if (existingPhoneUser) {
+        return res.status(400).json({ message: "Phone number already exists with another customer", success: false });
+      }
+      validatedPhone = cleanPhone;
+    }
+
+    // OPTIONAL Alternate Number
+    let validatedAltNumber = null;
+    if (cleanAlt) {
+      const phoneRegex = /^[0-9]{10}$/;
+      if (!phoneRegex.test(cleanAlt)) {
+        return res.status(400).json({ message: "Alternate Number must be exactly 10 digits", success: false });
+      }
+      validatedAltNumber = cleanAlt;
+    }
+
+    // OPTIONAL Aadhaar Number
     if (aadhaarNumber) {
-      const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
-      if (!aadhaarNumber || !AadhaarNumberRegex.test(aadhaarNumber)) {
-        return res
-          .status(400)
-          .json({
-            message: "Aadhaar number must be exactly 12 digits",
-            success: false,
-          });
+      const AadhaarNumberRegex = /^[0-9]{12}$/;
+      if (!AadhaarNumberRegex.test(aadhaarNumber)) {
+        return res.status(400).json({ message: "Aadhaar number must be exactly 12 digits", success: false });
       }
       const isValidAadhaar = await KYC.findOne({ aadhaarNumber });
       if (isValidAadhaar) {
-        return res
-          .status(400)
-          .json({ message: "Aadhaar number already exists", success: false });
+        return res.status(400).json({ message: "Aadhaar number already exists", success: false });
       }
     }
-    const phoneRegex = /^[0-9]{10}$/;
-    if (!phoneRegex.test(phone)) {
-      return res
-        .status(400)
-        .json({
-          message: "Phone number must be exactly 10 digits.",
-          success: false,
-        });
-    }
-    const existingUser = await User.findOne({ phone });
-    if (existingUser) {
-      return res
-        .status(400)
-        .json({ message: "Phone number already exists", success: false });
-    }
 
+    // OPTIONAL Email
     let cleanEmail = null;
     if (req.body.email) {
       cleanEmail = req.body.email.toString().trim().toLowerCase();
@@ -431,7 +458,6 @@ exports.adminAddUser = async (req, res) => {
       }
     }
 
-    let cleanCity = req.body.city ? req.body.city.toString().trim() : "";
     let initialExecutives = [];
     if (customerType === "Wholesaler" && (req.body.salesExecutiveIds || req.body.salesExecutiveId)) {
       let rawE = req.body.salesExecutiveIds || req.body.salesExecutiveId;
@@ -452,7 +478,8 @@ exports.adminAddUser = async (req, res) => {
     }
 
     const newUser = new User({
-      fullName: fullName ? capitalizeFirstLetter(fullName) : null,
+      fullName, // Shop Name
+      contactPersonName: cleanOwnerName,
       userId,
       mpin,
       customerType,
@@ -461,7 +488,8 @@ exports.adminAddUser = async (req, res) => {
       salesExecutiveIds: initialExecutives,
       salesExecutiveId: initialExecutives[0] || null,
       image,
-      phone,
+      phone: validatedPhone,
+      alternateNumber: validatedAltNumber,
       email: cleanEmail,
       createdBy: "admin",
       isKycSubmitted: true,
@@ -579,7 +607,9 @@ exports.getAllUsers = async (req, res) => {
       matchConditions.$or = [
         { userId: { $regex: searchTitle, $options: 'i' } },
         { fullName: { $regex: searchTitle, $options: 'i' } },
+        { contactPersonName: { $regex: searchTitle, $options: 'i' } },
         { phone: { $regex: searchTitle, $options: 'i' } },
+        { alternateNumber: { $regex: searchTitle, $options: 'i' } },
         { email: { $regex: searchTitle, $options: 'i' } },
         { address: { $regex: searchTitle, $options: 'i' } },
         { city: { $regex: searchTitle, $options: 'i' } },
@@ -849,6 +879,16 @@ exports.adminUpdateUser = async (req, res) => {
       } 
 
       if (fullName !== undefined) updateFields.fullName = fullName;
+      if (req.body.contactPersonName !== undefined) {
+        updateFields.contactPersonName = req.body.contactPersonName ? req.body.contactPersonName.toString().trim() : null;
+      }
+      if (req.body.alternateNumber !== undefined) {
+        const cleanAlt = req.body.alternateNumber ? String(req.body.alternateNumber).trim().replace(/^\+91/, '').replace(/\D/g, '') : null;
+        if (cleanAlt && !/^[0-9]{10}$/.test(cleanAlt)) {
+          return res.status(400).json({ message: "Alternate number must be exactly 10 digits", success: false });
+        }
+        updateFields.alternateNumber = cleanAlt;
+      }
       if (address !== undefined) updateFields.address = address;
       if (req.body.city !== undefined) {
         updateFields.city = req.body.city ? req.body.city.toString().trim() : "";
@@ -958,17 +998,21 @@ exports.adminUpdateUser = async (req, res) => {
         updateFields.image = image;
       } 
 
-      if (phone) {
-        const phoneRegex = /^[0-9]{10}$/;
-        const cleanPhone = String(phone).trim().replace(/^\+91/, '').replace(/\D/g, '');
-        if (!phoneRegex.test(cleanPhone)) {
-          return res.status(400).json({ message: 'Phone number must be exactly 10 digits.', success: false });
+      if (phone !== undefined) {
+        const cleanPhone = phone ? String(phone).trim().replace(/^\+91/, '').replace(/\D/g, '') : null;
+        if (cleanPhone) {
+          const phoneRegex = /^[0-9]{10}$/;
+          if (!phoneRegex.test(cleanPhone)) {
+            return res.status(400).json({ message: 'Phone number must be exactly 10 digits.', success: false });
+          }
+          const existingUser = await User.findOne({ phone: cleanPhone });
+          if (existingUser && existingUser._id.toString() !== userDocId) {
+            return res.status(400).json({ message: 'Phone number already exists', success: false });
+          }
+          updateFields.phone = cleanPhone;
+        } else {
+          updateFields.phone = null;
         }
-        const existingUser = await User.findOne({ phone: cleanPhone });
-        if (existingUser && existingUser._id.toString() !== userDocId) {
-          return res.status(400).json({ message: 'Phone number already exists', success: false });
-        }
-        updateFields.phone = cleanPhone;
       }
      
       // Update user details only if at least one field is provided

@@ -4,16 +4,16 @@ const userSchema = new mongoose.Schema({
     userId: { type: String, unique: true, required: true, trim: true },
     customerType: { type: String, trim: true },
     mpin: { type: String, required: true, trim: true },
-    fullName: { type: String, trim: true },
-    address: { type: String, trim: true },
-    city: { type: String, trim: true, default: "", index: true },
+    fullName: { type: String, trim: true }, // Shop Name (Mandatory)
+    contactPersonName: { type: String, trim: true, default: null }, // Owner / Contact Person Name
+    address: { type: String, trim: true }, // Shop Address (Compulsory)
+    city: { type: String, trim: true, default: "", index: true }, // City (Compulsory)
     gender: { 
         type: String, 
-        enum: ['male', 'female', 'other', 'Male', 'Female', 'Other', null], 
         default: null,
-        set: v => (v ? v.toString().trim().toLowerCase() : null)
-    }, 
-    phone: { type: String, trim: true },
+    }, // Deprecated / removed from forms
+    phone: { type: String, trim: true, default: null }, // Contact Person Number 1 (Optional)
+    alternateNumber: { type: String, trim: true, default: null }, // Alternate Contact Number (Optional)
     email: { type: String, trim: true },
     bio: { type: String, default: null },
     image: { type: String, default: null },
