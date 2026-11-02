@@ -1601,7 +1601,7 @@ const getAllOrders = async (req, res) => {
     const taxType = req.query.taxType; // "withTax" | "withoutTax"
     const status = req.query.status; // "all" | "Pending" | "Approved" | "Delivered" etc.
     const orderCreatedBy = req.query.orderCreatedBy; // "all" | "admin" | "user" | "salesExecutive"
-    const sort = req.query.sort || "desc"; // Default desc for newest orders first
+    const sort = req.query.sort || req.query.sortOrder || "desc"; // Default desc for newest orders first
 
     // Search query
     const matchStage = {};
@@ -1776,7 +1776,7 @@ const getAllDummyOrders = async (req, res) => {
     const endDate = req.query.endDate ? new Date(req.query.endDate) : null;
     const status = req.query.status; // "all" | "pending" | "approved" | "rejected"
     const taxType = req.query.taxType; // "withTax" | "withoutTax"
-    const sort = req.query.sort || "desc"; // Default desc for newest orders first
+    const sort = req.query.sort || req.query.sortOrder || "desc"; // Default desc for newest orders first
 
     // Search query
     const matchStage = {};
@@ -2337,7 +2337,7 @@ const orderSummary = async (req, res) => {
     // Get paginated orders with detailed information
     const orders = await Order.aggregate([
       { $match: dateFilter },
-      { $sort: { date: -1, createdAt: -1 } },
+      { $sort: { date: (req.query.sortOrder === "asc" || req.query.sort === "asc") ? 1 : -1, createdAt: (req.query.sortOrder === "asc" || req.query.sort === "asc") ? 1 : -1 } },
       { $skip: skip },
       { $limit: parseInt(limit) },
       {

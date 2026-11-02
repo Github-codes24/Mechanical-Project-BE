@@ -101,7 +101,7 @@ const getAllSalesOrdersAdmin = async (req, res) => {
     ] = await Promise.all([
       SalesOrder.countDocuments(query),
       SalesOrder.find(query)
-        .sort({ date: -1, createdAt: -1 })
+        .sort({ date: (req.query.sortOrder === "asc" || req.query.sort === "asc") ? 1 : -1, createdAt: (req.query.sortOrder === "asc" || req.query.sort === "asc") ? 1 : -1 })
         .skip(skip)
         .limit(limit)
         .populate("userId", "fullName phone address userId image totalWithTaxOrdersPendingAmount totalWithoutTaxOrdersPendingAmount")

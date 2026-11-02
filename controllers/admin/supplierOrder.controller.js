@@ -1373,8 +1373,9 @@ const supplierOrderSummary = async (req, res) => {
     ]);
 
     // Get paginated orders
+    const sortDir = (req.query.sortOrder === "desc" || req.query.sort === "desc") ? -1 : 1;
     const orders = await SupplierOrder.find(dateFilter)
-      .sort({ date: 1 })
+      .sort({ date: sortDir, _id: sortDir })
       .skip(skip)
       .limit(parseInt(limit))
       .populate('supplierId', 'date supplier_name supplier_Mobile supplier_address supplier_email gstNumber');
@@ -1769,7 +1770,8 @@ const getSupplierPayments = async (req, res) => {
     }
 
     // Sort by date and _id for stable ordering
-    const sortOrder = { date: 1, _id: 1 };
+    const sortDir = (req.query.sortOrder === "desc" || req.query.sort === "desc") ? -1 : 1;
+    const sortOrder = { date: sortDir, _id: sortDir };
 
     // First, get all payments for the supplier to calculate running balance correctly
     const allPayments = await SupplierPayment.find({
@@ -2005,7 +2007,8 @@ const getAllSuppliersPayments = async (req, res) => {
     }
 
     // Sort by date and _id for stable ordering
-    const sortOrder = { date: 1, _id: 1 };
+    const sortDir = (req.query.sortOrder === "desc" || req.query.sort === "desc") ? -1 : 1;
+    const sortOrder = { date: sortDir, _id: sortDir };
 
     // Get paginated payments for the supplier
     const payments = await SupplierPayment.find({
