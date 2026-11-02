@@ -77,10 +77,13 @@ const parseDate = (dateStr) => {
 
 // Helper: Calculate exact age in years from Date of Birth
 const calculateAge = (dob) => {
+  if (!dob) return null;
+  const d = dob instanceof Date ? dob : new Date(dob);
+  if (isNaN(d.getTime())) return null;
   const today = new Date();
-  let age = today.getFullYear() - dob.getFullYear();
-  const m = today.getMonth() - dob.getMonth();
-  if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
+  let age = today.getFullYear() - d.getFullYear();
+  const m = today.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < d.getDate())) {
     age--;
   }
   return age;
@@ -841,7 +844,7 @@ const getSalesExecutiveById = async (req, res) => {
         assignedWholesalers: executive.assignedWholesalers || [],
         dobFormatted: formatDateDDMMYYYY(executive.dob),
         joiningDateFormatted: formatDateDDMMYYYY(executive.joiningDate),
-        age,
+        age: calculateAge(executive.dob),
       },
     });
   } catch (error) {
