@@ -3004,6 +3004,8 @@ const generateCustomInvoicePdf = async (req, res) => {
 /**
  * Check if an Invoice Number is Unique or Already In Use
  */
+const escapeInvoiceRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, (ch) => "\\" + ch);
+
 const checkInvoiceNumber = async (req, res) => {
   try {
     const { invoiceNo, excludeOrderId } = req.query;
@@ -3017,7 +3019,7 @@ const checkInvoiceNumber = async (req, res) => {
 
     const cleanInvoiceNo = invoiceNo.trim();
     const query = {
-      invoiceNo: { $regex: new RegExp("^" + cleanInvoiceNo.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\const paymentHistory = async") + "$", "i") },
+      invoiceNo: { $regex: new RegExp("^" + escapeInvoiceRegex(cleanInvoiceNo) + "$", "i") },
     };
 
     if (excludeOrderId && mongoose.Types.ObjectId.isValid(excludeOrderId)) {
@@ -3084,7 +3086,7 @@ const updateInvoiceDetails = async (req, res) => {
       const cleanInvoiceNo = invoiceNo.trim();
       const existing = await Order.findOne({
         _id: { $ne: order._id },
-        invoiceNo: { $regex: new RegExp("^" + cleanInvoiceNo.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\const paymentHistory = async") + "$", "i") },
+        invoiceNo: { $regex: new RegExp("^" + cleanInvoiceNo.replace(/[-[\]{}()*+?.,\\^$|String(cleanInvoiceNo).replace(/[.*+?^${}()|[\]\\]/g, (m) => "\\" + m) + "$", "i") },
       });
 
       if (existing) {
@@ -3190,7 +3192,7 @@ const createCustomInvoice = async (req, res) => {
     let invoiceNo = requestedInvoiceNo ? requestedInvoiceNo.trim() : null;
     if (invoiceNo) {
       const duplicate = await Order.findOne({
-        invoiceNo: { $regex: new RegExp("^" + invoiceNo.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\const paymentHistory = async") + "$", "i") },
+        invoiceNo: { $regex: new RegExp("^" + invoiceNo.replace(/[-[\]{}()*+?.,\\^$|String(cleanInvoiceNo).replace(/[.*+?^${}()|[\]\\]/g, (m) => "\\" + m) + "$", "i") },
       });
       if (duplicate) {
         return res.status(400).json({
