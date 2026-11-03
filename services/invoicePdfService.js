@@ -1,0 +1,564 @@
+const PDFDocument = require("pdfkit");
+const { numberToIndianWords } = require("../utils/numberToIndianWords");
+
+/**
+ * Generates an official, pixel-perfect A4 GST Tax Invoice / Delivery Memo PDF
+ * strictly conforming to the layout and calculations of Bill Format.xlsx.
+ */
+function buildInvoicePdf(invoiceData, streamOrRes) {
+  return new Promise((resolve, reject) => {
+    try {
+      const doc = new PDFDocument({
+        size: "A4",
+        margins: { top: 15, bottom: 15, left: 15, right: 15 },
+        autoFirstPage: true,
+      });
+
+      const buffers = [];
+      if (!streamOrRes || typeof streamOrRes.write !== "function") {
+        doc.on("data", (chunk) => buffers.push(chunk));
+        doc.on("end", () => resolve(Buffer.concat(buffers)));
+      } else {
+        doc.pipe(streamOrRes);
+        doc.on("end", () => resolve(true));
+      }
+
+      doc.on("error", (err) => reject(err));
+
+      const {
+        companyConfig = {},
+        orderData = {},
+        copyType = "Original",
+      } = invoiceData;
+
+      const isDeliveryMemo =
+        orderData.withoutTax === true ||
+        orderData.taxType === "withoutTax";
+
+      // Seller / Company details
+      const seller = {
+        companyName:
+          companyConfig.companyName || "MAHARASHTRA AUTO SALES CORPORATION",
+        worksAddress:
+          companyConfig.worksAddress ||
+          "Work At :- KH 202, Ramkrishna Nagr ,Wadi, Nagpur- 440 023 - Maharashtra State Code : 27",
+        registeredAddress:
+          companyConfig.registeredAddress ||
+          "Red. Add. :- 01, Mangaldhma Society, Dattwadi, Nagpur 440034, MH",
+        gstin: companyConfig.gstin || "27BOMPG0499G1ZO",
+        state: companyConfig.state || "Maharashtra",
+        stateCode: companyConfig.stateCode || "27",
+        phone: companyConfig.phone || "9921118893",
+        bankDetails: {
+          bankName:
+            companyConfig.bankDetails?.bankName || "Punjab National Bank",
+          accountNumber:
+            companyConfig.bankDetails?.accountNumber || "7458002100004252",
+          ifscCode: companyConfig.bankDetails?.ifscCode || "PUNB0745800",
+          branch: companyConfig.bankDetails?.branch || "WADI,NAGPUR-440023",
+          place: companyConfig.bankDetails?.place || "NAGPUR",
+        },
+        terms: Array.isArray(companyConfig.termsAndConditions)
+          ? companyConfig.termsAndConditions
+          : [
+              "Goods Once Sold Will Not Be Taken Back",
+              "Rate & Delivery Ex-Factory. Interest @18% P.A. Will Be Charged If Payment Not Made Within 20 Days.",
+              "Subject To NAGPUR Jurisdiction.",
+            ],
+        declaration:
+          companyConfig.declaration ||
+          "Certified That The Particulars Given Above Are True And Correct",
+      };
+
+      // Buyer details
+      const user =
+        orderData.userDetails || orderData.deliveryDetails || {};
+      const buyer = {
+        name: user.name || user.fullName || "Customer / Wholesaler",
+        address: user.address || "Shop Address",
+        phone: user.phone || "N/A",
+        city: user.city || "Nagpur",
+        pincode: user.pincode || "440001",
+        state: user.state || "Maharashtra",
+        stateCode: user.stateCode || "27",
+        gstin: user.gstin || "URP",
+      };
+
+      // Transport details
+      const transport = orderData.transportDetails || {};
+      const meta = {
+        invoiceNo:
+          orderData.invoiceNo || orderData.orderId || "INV/2026/001",
+        invoiceDate: orderData.invoiceDate
+          ? new Date(orderData.invoiceDate).toLocaleDateString("en-GB")
+          : orderData.date
+          ? new Date(orderData.date).toLocaleDateString("en-GB")
+          : new Date().toLocaleDateString("en-GB"),
+        reverseCharge: transport.reverseCharge || "No",
+        transportName: transport.transportName || "Local Transport",
+        transportMode: transport.transportMode || "Road",
+        vehicleNo: transport.vehicleNo || "—",
+      };
+
+      // Products calculation
+      const rawProducts = Array.isArray(orderData.products)
+        ? orderData.products
+        : [];
+      const MIN_ROWS = 14;
+      const rowsCount = Math.max(MIN_ROWS, rawProducts.length);
+
+      let totalBoxes = 0;
+      let totalQty = 0;
+      let totalAmountBeforeTax = 0;
+
+      const formattedProducts = [];
+      for (let i = 0; i < rowsCount; i++) {
+        const item = rawProducts[i];
+        if (item) {
+          const qty = Number(item.quantity) || 1;
+          const rate =
+            Number(item.rate) ||
+            Number(item.amount) ||
+            Number(item.price) ||
+            0;
+          const val =
+            Number(item.value) ||
+            Number(item.totalAmount) ||
+            Number(item.productsTotalAmount) ||
+            rate * qty;
+          const box = Number(item.box) || 1;
+          const hsn = item.hsnCode || "8708";
+
+          totalBoxes += box;
+          totalQty += qty;
+          totalAmountBeforeTax += val;
+
+          formattedProducts.push({
+            sr: i + 1,
+            description: item.productName || item.name || "Product Item",
+            hsn,
+            box,
+            qty,
+            rate,
+            val,
+            isEmpty: false,
+          });
+        } else {
+          formattedProducts.push({
+            sr: i + 1,
+            description: "",
+            hsn: "",
+            box: "",
+            qty: "",
+            rate: "",
+            val: 0,
+            isEmpty: true,
+          });
+        }
+      }
+
+      // Tax calculations
+      const isIntraState =
+        !buyer.state ||
+        buyer.state.toLowerCase() === "maharashtra" ||
+        buyer.stateCode === "27";
+
+      let cgstRate = 0,
+        cgstAmount = 0,
+        sgstRate = 0,
+        sgstAmount = 0,
+        igstRate = 0,
+        igstAmount = 0;
+
+      if (!isDeliveryMemo) {
+        if (isIntraState) {
+          cgstRate = 9;
+          cgstAmount = Math.round(totalAmountBeforeTax * 0.09 * 100) / 100;
+          sgstRate = 9;
+          sgstAmount = Math.round(totalAmountBeforeTax * 0.09 * 100) / 100;
+        } else {
+          igstRate = 18;
+          igstAmount = Math.round(totalAmountBeforeTax * 0.18 * 100) / 100;
+        }
+      }
+
+      const totalTaxAmount = isDeliveryMemo
+        ? 0
+        : cgstAmount + sgstAmount + igstAmount;
+      const deliveryCharge = Number(orderData.deliveryCharge) || 0;
+      const totalAmountAfterTax =
+        totalAmountBeforeTax + totalTaxAmount + deliveryCharge;
+
+      // ==========================================
+      // PAGE BOUNDARIES & COORDINATES
+      // ==========================================
+      const PAGE_LEFT = 15;
+      const PAGE_TOP = 15;
+      const PAGE_WIDTH = 565.28;
+      const PAGE_HEIGHT = 811.89;
+      const PAGE_RIGHT = PAGE_LEFT + PAGE_WIDTH;
+      const PAGE_BOTTOM = PAGE_TOP + PAGE_HEIGHT;
+
+      // Draw Main Document Outer Border
+      doc.lineWidth(1.5).rect(PAGE_LEFT, PAGE_TOP, PAGE_WIDTH, PAGE_HEIGHT).stroke("#000000");
+
+      let currentY = PAGE_TOP;
+
+      // ------------------------------------------
+      // 1. TOP HEADER: TITLE & COPY TICK MARKS
+      // ------------------------------------------
+      const HEADER_HEIGHT = 28;
+      doc.rect(PAGE_LEFT, currentY, PAGE_WIDTH, HEADER_HEIGHT).stroke("#000000");
+
+      // Title
+      doc.font("Helvetica-Bold").fontSize(13).fillColor("#000000");
+      doc.text(
+        isDeliveryMemo ? "DELIVERY MEMO" : "TAX INVOICE",
+        PAGE_LEFT,
+        currentY + 7,
+        { width: PAGE_WIDTH - 120, align: "center" }
+      );
+
+      // Copy Indicators (Original / Duplicate / Triplicate)
+      const copyBoxX = PAGE_RIGHT - 110;
+      doc.lineWidth(0.75).moveTo(copyBoxX - 5, currentY).lineTo(copyBoxX - 5, currentY + HEADER_HEIGHT).stroke();
+
+      const copies = ["Original", "Duplicate", "Triplicate"];
+      let copyY = currentY + 3;
+      doc.fontSize(6.5).font("Helvetica-Bold");
+
+      copies.forEach((c) => {
+        const isChecked = copyType.toLowerCase() === c.toLowerCase();
+        // Checkbox square
+        doc.rect(copyBoxX, copyY, 6, 6).stroke("#000000");
+        if (isChecked) {
+          doc.rect(copyBoxX + 1, copyY + 1, 4, 4).fill("#000000");
+        }
+        doc.fillColor("#000000").text(c, copyBoxX + 10, copyY);
+        copyY += 8;
+      });
+
+      currentY += HEADER_HEIGHT;
+
+      // ------------------------------------------
+      // 2. SELLER BANNER
+      // ------------------------------------------
+      const BANNER_HEIGHT = 58;
+      doc.rect(PAGE_LEFT, currentY, PAGE_WIDTH, BANNER_HEIGHT).stroke("#000000");
+
+      doc.font("Helvetica-Bold").fontSize(11).fillColor("#000000");
+      doc.text(seller.companyName, PAGE_LEFT, currentY + 4, {
+        width: PAGE_WIDTH,
+        align: "center",
+      });
+
+      doc.font("Helvetica").fontSize(7).fillColor("#333333");
+      doc.text(seller.worksAddress, PAGE_LEFT, currentY + 18, {
+        width: PAGE_WIDTH,
+        align: "center",
+      });
+      doc.text(seller.registeredAddress, PAGE_LEFT, currentY + 28, {
+        width: PAGE_WIDTH,
+        align: "center",
+      });
+
+      // Horizontal dashed line
+      doc
+        .lineWidth(0.5)
+        .dash(2, { space: 2 })
+        .moveTo(PAGE_LEFT + 10, currentY + 40)
+        .lineTo(PAGE_RIGHT - 10, currentY + 40)
+        .stroke();
+      doc.undash();
+
+      doc.font("Helvetica-Bold").fontSize(8).fillColor("#000000");
+      doc.text(`GSTIN : ${seller.gstin}`, PAGE_LEFT + 15, currentY + 44);
+      doc.text(
+        `Contact No - ${seller.phone}`,
+        PAGE_LEFT,
+        currentY + 44,
+        { width: PAGE_WIDTH - 15, align: "right" }
+      );
+
+      currentY += BANNER_HEIGHT;
+
+      // ------------------------------------------
+      // 3. INVOICE META & BUYER / TRANSPORT (TWO COLUMNS)
+      // ------------------------------------------
+      const META_HEIGHT = 100;
+      doc.rect(PAGE_LEFT, currentY, PAGE_WIDTH, META_HEIGHT).stroke("#000000");
+
+      const MID_X = PAGE_LEFT + PAGE_WIDTH / 2;
+      doc.moveTo(MID_X, currentY).lineTo(MID_X, currentY + META_HEIGHT).stroke();
+
+      // Horizontal sub-divider in meta section
+      doc.moveTo(PAGE_LEFT, currentY + 36).lineTo(PAGE_RIGHT, currentY + 36).stroke();
+
+      // TOP-LEFT: Invoice No & Date
+      doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#000000");
+      doc.text("Invoice No. :", PAGE_LEFT + 6, currentY + 4);
+      doc.font("Helvetica").text(meta.invoiceNo, PAGE_LEFT + 62, currentY + 4);
+
+      doc.font("Helvetica-Bold").text("Invoice Date :", PAGE_LEFT + 6, currentY + 15);
+      doc.font("Helvetica").text(meta.invoiceDate, PAGE_LEFT + 62, currentY + 15);
+
+      doc.font("Helvetica-Bold").text("Reverse Charge :", PAGE_LEFT + 6, currentY + 26);
+      doc.font("Helvetica").text(meta.reverseCharge, PAGE_LEFT + 74, currentY + 26);
+
+      // TOP-RIGHT: Transport Details
+      doc.font("Helvetica-Bold").text("Transport Name :", MID_X + 6, currentY + 4);
+      doc.font("Helvetica").text(meta.transportName, MID_X + 78, currentY + 4, { width: 195, lineBreak: false });
+
+      doc.font("Helvetica-Bold").text("Transport Mode :", MID_X + 6, currentY + 15);
+      doc.font("Helvetica").text(meta.transportMode, MID_X + 78, currentY + 15);
+
+      doc.font("Helvetica-Bold").text("Vehicle No. :", MID_X + 6, currentY + 26);
+      doc.font("Helvetica").text(meta.vehicleNo, MID_X + 78, currentY + 26);
+
+      // BOTTOM-LEFT: BILL TO PARTY
+      doc.font("Helvetica-Bold").fontSize(7.5).text("BILL TO PARTY", PAGE_LEFT + 6, currentY + 40);
+      doc.font("Helvetica-Bold").fontSize(7).text(`Name :`, PAGE_LEFT + 6, currentY + 50);
+      doc.font("Helvetica").text(buyer.name, PAGE_LEFT + 42, currentY + 50, { width: MID_X - PAGE_LEFT - 48, lineBreak: false });
+
+      doc.font("Helvetica-Bold").text(`Address :`, PAGE_LEFT + 6, currentY + 60);
+      doc.font("Helvetica").text(`${buyer.address}, ${buyer.city} - ${buyer.pincode}`, PAGE_LEFT + 42, currentY + 60, { width: MID_X - PAGE_LEFT - 48, height: 18, ellipsis: true });
+
+      doc.font("Helvetica-Bold").text(`Mob. No. :`, PAGE_LEFT + 6, currentY + 76);
+      doc.font("Helvetica").text(buyer.phone, PAGE_LEFT + 46, currentY + 76);
+
+      doc.font("Helvetica-Bold").text(`State :`, PAGE_LEFT + 150, currentY + 76);
+      doc.font("Helvetica").text(`${buyer.state} (${buyer.stateCode})`, PAGE_LEFT + 180, currentY + 76);
+
+      doc.font("Helvetica-Bold").text(`GSTIN :`, PAGE_LEFT + 6, currentY + 87);
+      doc.font("Helvetica").text(buyer.gstin, PAGE_LEFT + 42, currentY + 87);
+
+      // BOTTOM-RIGHT: SHIP TO PARTY
+      doc.font("Helvetica-Bold").fontSize(7.5).text("SHIP TO PARTY (Consignee)", MID_X + 6, currentY + 40);
+      doc.font("Helvetica-Bold").fontSize(7).text(`Name :`, MID_X + 6, currentY + 50);
+      doc.font("Helvetica").text(buyer.name, MID_X + 42, currentY + 50, { width: PAGE_RIGHT - MID_X - 48, lineBreak: false });
+
+      doc.font("Helvetica-Bold").text(`Address :`, MID_X + 6, currentY + 60);
+      doc.font("Helvetica").text(`${buyer.address}, ${buyer.city} - ${buyer.pincode}`, MID_X + 42, currentY + 60, { width: PAGE_RIGHT - MID_X - 48, height: 18, ellipsis: true });
+
+      doc.font("Helvetica-Bold").text(`Mob. No. :`, MID_X + 6, currentY + 76);
+      doc.font("Helvetica").text(buyer.phone, MID_X + 46, currentY + 76);
+
+      doc.font("Helvetica-Bold").text(`State :`, MID_X + 150, currentY + 76);
+      doc.font("Helvetica").text(`${buyer.state}`, MID_X + 180, currentY + 76);
+
+      doc.font("Helvetica-Bold").text(`GSTIN :`, MID_X + 6, currentY + 87);
+      doc.font("Helvetica").text(buyer.gstin, MID_X + 42, currentY + 87);
+
+      currentY += META_HEIGHT;
+
+      // ------------------------------------------
+      // 4. PRODUCTS LINE ITEMS TABLE
+      // ------------------------------------------
+      // Column Widths
+      const colSr = 26;
+      const colDesc = 240;
+      const colHsn = 54;
+      const colBox = 36;
+      const colQty = 36;
+      const colRate = 78;
+      const colVal = PAGE_WIDTH - (colSr + colDesc + colHsn + colBox + colQty + colRate); // 95.28
+
+      const xSr = PAGE_LEFT;
+      const xDesc = xSr + colSr;
+      const xHsn = xDesc + colDesc;
+      const xBox = xHsn + colHsn;
+      const xQty = xBox + colBox;
+      const xRate = xQty + colQty;
+      const xVal = xRate + colRate;
+
+      // Table Header Row
+      const TH_HEIGHT = 18;
+      doc.rect(PAGE_LEFT, currentY, PAGE_WIDTH, TH_HEIGHT).stroke("#000000");
+
+      doc.font("Helvetica-Bold").fontSize(6.5).fillColor("#000000");
+      doc.text("SR.", xSr, currentY + 5, { width: colSr, align: "center" });
+      doc.text("ITEM PRODUCT DESCRIPTION", xDesc + 4, currentY + 5, { width: colDesc - 8, align: "left" });
+      doc.text("HSN/SAC", xHsn, currentY + 5, { width: colHsn, align: "center" });
+      doc.text("BOX", xBox, currentY + 5, { width: colBox, align: "center" });
+      doc.text("QTY.", xQty, currentY + 5, { width: colQty, align: "center" });
+      doc.text("RATE", xRate, currentY + 5, { width: colRate - 4, align: "right" });
+      doc.text("VALUE (INR)", xVal, currentY + 5, { width: colVal - 6, align: "right" });
+
+      currentY += TH_HEIGHT;
+
+      // Table Data Rows
+      const ROW_HEIGHT = 17;
+      const tableRowsYStart = currentY;
+
+      formattedProducts.forEach((row) => {
+        doc.lineWidth(0.5).rect(PAGE_LEFT, currentY, PAGE_WIDTH, ROW_HEIGHT).stroke("#000000");
+
+        doc.font("Helvetica").fontSize(6.5).fillColor("#000000");
+        doc.text(row.sr.toString(), xSr, currentY + 4, { width: colSr, align: "center" });
+
+        if (!row.isEmpty) {
+          doc.text(row.description, xDesc + 4, currentY + 4, { width: colDesc - 8, lineBreak: false });
+          doc.text(row.hsn || "", xHsn, currentY + 4, { width: colHsn, align: "center" });
+          doc.text(row.box?.toString() || "", xBox, currentY + 4, { width: colBox, align: "center" });
+          doc.text(row.qty?.toString() || "", xQty, currentY + 4, { width: colQty, align: "center" });
+          doc.text(row.rate ? row.rate.toFixed(2) : "", xRate, currentY + 4, { width: colRate - 4, align: "right" });
+          doc.text(row.val ? row.val.toFixed(2) : "", xVal, currentY + 4, { width: colVal - 6, align: "right" });
+        } else {
+          doc.text("0.00", xVal, currentY + 4, { width: colVal - 6, align: "right" });
+        }
+
+        currentY += ROW_HEIGHT;
+      });
+
+      // Draw vertical column gridlines across all rows
+      const tableHeight = currentY - tableRowsYStart;
+      [xDesc, xHsn, xBox, xQty, xRate, xVal].forEach((colX) => {
+        doc.lineWidth(0.5).moveTo(colX, tableRowsYStart - TH_HEIGHT).lineTo(colX, currentY).stroke();
+      });
+
+      // Table TOTAL Row
+      const TOTAL_ROW_HEIGHT = 18;
+      doc.lineWidth(1).rect(PAGE_LEFT, currentY, PAGE_WIDTH, TOTAL_ROW_HEIGHT).stroke("#000000");
+
+      doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#000000");
+      doc.text("TOTAL", xDesc, currentY + 5, { width: colDesc + colHsn, align: "center" });
+      doc.text(totalBoxes.toString(), xBox, currentY + 5, { width: colBox, align: "center" });
+      doc.text(totalQty.toString(), xQty, currentY + 5, { width: colQty, align: "center" });
+      doc.text(totalAmountBeforeTax.toFixed(2), xVal, currentY + 5, { width: colVal - 6, align: "right" });
+
+      // Vertical lines for TOTAL row
+      [xBox, xQty, xRate, xVal].forEach((colX) => {
+        doc.lineWidth(0.5).moveTo(colX, currentY).lineTo(colX, currentY + TOTAL_ROW_HEIGHT).stroke();
+      });
+
+      currentY += TOTAL_ROW_HEIGHT;
+
+      // ------------------------------------------
+      // 5. BOTTOM SPLIT: TERMS & BANK (LEFT) vs TAX SUMMARY (RIGHT)
+      // ------------------------------------------
+      const BOTTOM_HEIGHT = 135;
+      const BOTTOM_SPLIT_X = PAGE_LEFT + 315;
+      doc.lineWidth(1).rect(PAGE_LEFT, currentY, PAGE_WIDTH, BOTTOM_HEIGHT).stroke("#000000");
+      doc.moveTo(BOTTOM_SPLIT_X, currentY).lineTo(BOTTOM_SPLIT_X, currentY + BOTTOM_HEIGHT).stroke();
+
+      // LEFT: Terms & Conditions + Bank Details
+      let termsY = currentY + 4;
+      doc.font("Helvetica-Bold").fontSize(6.5).text("TERMS & CONDITIONS", PAGE_LEFT + 6, termsY);
+      termsY += 9;
+
+      doc.font("Helvetica").fontSize(5.5).fillColor("#222222");
+      seller.terms.slice(0, 3).forEach((clause) => {
+        doc.text(`* ${clause}`, PAGE_LEFT + 6, termsY, { width: BOTTOM_SPLIT_X - PAGE_LEFT - 12 });
+        termsY += 7.5;
+      });
+
+      // Bank Details
+      const bankY = currentY + 48;
+      doc.lineWidth(0.5).moveTo(PAGE_LEFT, bankY).lineTo(BOTTOM_SPLIT_X, bankY).stroke();
+
+      doc.font("Helvetica-Bold").fontSize(6.5).fillColor("#000000").text("BANK DETAILS", PAGE_LEFT + 6, bankY + 4);
+      doc.font("Helvetica").fontSize(5.5).fillColor("#222222");
+      doc.text(`Bank Name : ${seller.bankDetails.bankName}`, PAGE_LEFT + 6, bankY + 14);
+      doc.font("Helvetica-Bold").text(`A/C. NO. :- ${seller.bankDetails.accountNumber}`, PAGE_LEFT + 6, bankY + 23);
+      doc.font("Helvetica").text(`IFSC CODE :- ${seller.bankDetails.ifscCode}`, PAGE_LEFT + 6, bankY + 32);
+      doc.text(`BRANCH :- ${seller.bankDetails.branch}`, PAGE_LEFT + 6, bankY + 41);
+      doc.text(`PLACE :- ${seller.bankDetails.place}`, PAGE_LEFT + 6, bankY + 50);
+
+      // RIGHT: Tax Computation Breakdown
+      let taxCalcY = currentY + 3;
+      const taxLabelW = 150;
+      const taxValW = PAGE_RIGHT - BOTTOM_SPLIT_X - taxLabelW - 6;
+
+      const drawTaxRow = (label, valStr, isBold = false) => {
+        doc.font(isBold ? "Helvetica-Bold" : "Helvetica").fontSize(6.5).fillColor("#000000");
+        doc.text(label, BOTTOM_SPLIT_X + 6, taxCalcY, { width: taxLabelW });
+        doc.text(valStr, BOTTOM_SPLIT_X + taxLabelW, taxCalcY, { width: taxValW, align: "right" });
+        taxCalcY += 10.5;
+      };
+
+      drawTaxRow("Total Amount Before Tax", totalAmountBeforeTax.toFixed(2));
+      drawTaxRow("Add : CGST @ 9%", cgstAmount.toFixed(2));
+      drawTaxRow("Add : SGST @ 9%", sgstAmount.toFixed(2));
+      drawTaxRow("Add : IGST @ 18%", igstAmount.toFixed(2));
+      if (deliveryCharge > 0) {
+        drawTaxRow("Delivery Charge", deliveryCharge.toFixed(2));
+      }
+      drawTaxRow("Total Tax Amount :", totalTaxAmount.toFixed(2), true);
+
+      // Emphasized Grand Total Box
+      const grandTotalBoxY = taxCalcY + 2;
+      doc.lineWidth(1).rect(BOTTOM_SPLIT_X, grandTotalBoxY, PAGE_RIGHT - BOTTOM_SPLIT_X, 22).stroke("#000000");
+      doc.font("Helvetica-Bold").fontSize(8).fillColor("#000000");
+      doc.text("Total Amount After Tax :", BOTTOM_SPLIT_X + 6, grandTotalBoxY + 6);
+      doc.fontSize(9).text(
+        `INR ${totalAmountAfterTax.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        BOTTOM_SPLIT_X + 130,
+        grandTotalBoxY + 5,
+        { width: PAGE_RIGHT - BOTTOM_SPLIT_X - 136, align: "right" }
+      );
+
+      doc.font("Helvetica").fontSize(6).text(
+        "GST On Reverse Charge :  0.00",
+        BOTTOM_SPLIT_X + 6,
+        grandTotalBoxY + 27
+      );
+
+      currentY += BOTTOM_HEIGHT;
+
+      // ------------------------------------------
+      // 6. FOOTER: AMOUNT IN WORDS & SIGNATURES
+      // ------------------------------------------
+      const FOOTER_HEIGHT = PAGE_BOTTOM - currentY;
+      doc.rect(PAGE_LEFT, currentY, PAGE_WIDTH, FOOTER_HEIGHT).stroke("#000000");
+
+      // Amount in Words Bar
+      const wordsBarH = 16;
+      doc.rect(PAGE_LEFT, currentY, PAGE_WIDTH, wordsBarH).stroke("#000000");
+      doc.font("Helvetica-Bold").fontSize(6.5).fillColor("#000000");
+      doc.text(
+        `Amount In Words :- ${numberToIndianWords(totalAmountAfterTax)}`,
+        PAGE_LEFT + 6,
+        currentY + 5,
+        { width: PAGE_WIDTH - 12 }
+      );
+
+      currentY += wordsBarH;
+
+      // Signatures Box (Two Halves)
+      const sigHeight = PAGE_BOTTOM - currentY;
+      const sigSplitX = PAGE_LEFT + 220;
+      doc.moveTo(sigSplitX, currentY).lineTo(sigSplitX, PAGE_BOTTOM).stroke();
+
+      // Left: Receiver's Signature & Stamp
+      doc.font("Helvetica-Bold").fontSize(6.5).fillColor("#000000");
+      doc.text("RECEIVER'S SIGNATURE & STAMP", PAGE_LEFT + 10, PAGE_BOTTOM - 14);
+
+      // Right: Seller Declaration & Authorised Signatory
+      doc.font("Helvetica").fontSize(6).fillColor("#333333");
+      doc.text(seller.declaration, sigSplitX + 10, currentY + 4, {
+        width: PAGE_RIGHT - sigSplitX - 20,
+        align: "right",
+      });
+
+      doc.font("Helvetica-Bold").fontSize(7).fillColor("#000000");
+      doc.text(`For, ${seller.companyName}`, sigSplitX + 10, currentY + 14, {
+        width: PAGE_RIGHT - sigSplitX - 20,
+        align: "right",
+      });
+
+      doc.font("Helvetica-Bold").fontSize(6.5);
+      doc.text("AUTHORISED SIGNATORY", sigSplitX + 10, PAGE_BOTTOM - 14, {
+        width: PAGE_RIGHT - sigSplitX - 20,
+        align: "right",
+      });
+
+      doc.end();
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+module.exports = {
+  buildInvoicePdf,
+};

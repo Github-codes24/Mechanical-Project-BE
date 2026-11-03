@@ -255,6 +255,10 @@ const orderSchema = new mongoose.Schema(
   orderRemark:{
     type: String,
   },
+  invoiceConfigSnapshot: {
+    type: mongoose.Schema.Types.Mixed,
+    default: null,
+  },
 },
   {
     timestamps: true, // Automatically manage createdAt and updatedAt fields

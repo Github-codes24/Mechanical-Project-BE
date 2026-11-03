@@ -2,7 +2,13 @@ const express = require("express");
 const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrders,
    addOrderPayment, addOrderWithTaxPayment, addOrderWithoutTaxPayment, getAllPayments, getParticularPayment, 
    approveCustomerPayment, rejectCustomerPayment,
-   deleteOrderPayment, getUserOrderIds, orderSummary, invoice, viewOrderSummaryDetails, paymentSlip, paymentHistory,
+   deleteOrderPayment, getUserOrderIds, orderSummary, invoice,
+  checkInvoiceNumber,
+  updateInvoiceDetails,
+  downloadInvoicePdf,
+  downloadSampleInvoicePdf,
+  generateCustomInvoicePdf,
+  createCustomInvoice, viewOrderSummaryDetails, paymentSlip, paymentHistory,
    paymentSummary,
    getProductFromOrderHistory, userOrderSummary, getOrderById, getAllPendingPayments, deleteOrder, getAllPaymentSlips,
    getAllOrdersOverview, getAllUsersFromPayments, getUserPayments, getAllUsersPayments, 
@@ -22,6 +28,12 @@ adminOrderRouter.get("/getAllDummyOrders",getAllDummyOrders);
 adminOrderRouter.delete("/deleteDummyOrder/:dummyOrderId",deleteDummyOrder);
 adminOrderRouter.get("/getOrderSummary",orderSummary);
 adminOrderRouter.get("/invoice/:orderId",invoice);
+adminOrderRouter.get("/invoice-pdf/:orderId", downloadInvoicePdf);
+adminOrderRouter.get("/sample-invoice-pdf", downloadSampleInvoicePdf);
+adminOrderRouter.post("/generate-custom-invoice-pdf", generateCustomInvoicePdf);
+adminOrderRouter.get("/checkInvoiceNumber", checkInvoiceNumber);
+adminOrderRouter.put("/updateInvoiceDetails/:orderId", updateInvoiceDetails);
+adminOrderRouter.post("/createCustomInvoice", createCustomInvoice);
 adminOrderRouter.get("/getOrderSummuryById/:orderId",viewOrderSummaryDetails);
 userOrderRouter.get('/paymentSlip/:orderId',paymentSlip)
 userOrderRouter.get('/paymentHistory/:userId',paymentHistory)

@@ -1,3 +1,4 @@
+const { buildInvoicePdf } = require("../../services/invoicePdfService");
 const Product = require("../../models/productModel");
 const { resolveProductPrice } = require("../../utils/productPricingHelper");
 const Order = require("../../models/orderModel");
@@ -2642,10 +2643,17 @@ const invoice = async (req, res) => {
       });
     }
 
-    // Fetch or seed Company Invoice Config
-    let companyConfig = await CompanyInvoiceConfig.findOne();
-    if (!companyConfig) {
-      companyConfig = await CompanyInvoiceConfig.create(DEFAULT_CONFIG);
+    // Fetch or use snapshotted Company Invoice Config
+    let companyConfig;
+    if (order.invoiceConfigSnapshot && order.invoiceConfigSnapshot.companyName) {
+      companyConfig = order.invoiceConfigSnapshot;
+    } else {
+      companyConfig = await CompanyInvoiceConfig.findOne().lean();
+      if (!companyConfig) {
+        companyConfig = await CompanyInvoiceConfig.create(DEFAULT_CONFIG);
+      }
+      // Snapshot company config onto order so future updates in settings NEVER mutate past invoices!
+      await Order.updateOne({ _id: order._id }, { $set: { invoiceConfigSnapshot: companyConfig } });
     }
 
     let producTotalAmount = 0;
@@ -2787,6 +2795,504 @@ const invoice = async (req, res) => {
       message: "Internal server error",
       error: error.message,
       success: false,
+    });
+  }
+};
+
+
+/**
+ * Stream/Download Generated GST Tax Invoice PDF for an existing Order
+ * Uses snapshotted company profile if available.
+ */
+const downloadInvoicePdf = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { copyType = "Original", download = "false", withoutTax } = req.query;
+
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ message: "Invalid orderId", success: false });
+    }
+
+    const order = await Order.findById(orderId).populate("userId");
+    if (!order) {
+      return res.status(404).json({ message: "Order not found", success: false });
+    }
+
+    // Resolve or snapshot company invoice config
+    let companyConfig;
+    if (order.invoiceConfigSnapshot && order.invoiceConfigSnapshot.companyName) {
+      companyConfig = order.invoiceConfigSnapshot;
+    } else {
+      companyConfig = await CompanyInvoiceConfig.findOne().lean();
+      if (!companyConfig) {
+        companyConfig = await CompanyInvoiceConfig.create(DEFAULT_CONFIG);
+      }
+      await Order.updateOne({ _id: order._id }, { $set: { invoiceConfigSnapshot: companyConfig } });
+    }
+
+    const isNoTax = withoutTax === "true" || (withoutTax !== "false" && order.withoutTax === true);
+
+    const userObj = order.userId || {};
+    const userDetails = {
+      name: userObj.fullName || order.deliveryDetails?.name || "Customer",
+      phone: userObj.phone || order.deliveryDetails?.phone || "N/A",
+      address: userObj.address || order.deliveryDetails?.address || "N/A",
+      city: userObj.city || order.deliveryDetails?.city || "Nagpur",
+      pincode: userObj.pincode || order.deliveryDetails?.pincode || "440001",
+      state: userObj.state || order.deliveryDetails?.state || "Maharashtra",
+      stateCode: userObj.stateCode || "27",
+      gstin: userObj.gstin || order.deliveryDetails?.gstin || "URP",
+    };
+
+    const products = (order.products || []).map((product) => {
+      const unitRate = isNoTax
+        ? (product.totalAmountWithOutTax || product.amount || 0)
+        : (product.totalAmountWithTax || product.amount || 0);
+      const qty = product.quantity || 1;
+      const productFinalPrice = Number(product.productsTotalAmount) || (unitRate * qty);
+
+      return {
+        name: product.name || "Product Item",
+        hsnCode: product.hsnCode || "8708",
+        box: product.box || 1,
+        quantity: qty,
+        rate: unitRate,
+        value: productFinalPrice,
+      };
+    });
+
+    const orderData = {
+      orderId: order.orderId || order._id.toString(),
+      invoiceNo: order.invoiceNo || order.orderId || "INV/2026/001",
+      date: order.date || order.createdAt,
+      invoiceDate: order.date || order.createdAt,
+      withoutTax: isNoTax,
+      deliveryCharge: order.deliveryCharge || 0,
+      transportDetails: order.transportDetails || {
+        transportName: "",
+        transportMode: "Road",
+        vehicleNo: "",
+        reverseCharge: "No",
+      },
+      userDetails,
+      deliveryDetails: userDetails,
+      products,
+    };
+
+    const disposition = download === "true" ? "attachment" : "inline";
+    const filename = "Invoice-" + (order.invoiceNo || order.orderId || orderId) + ".pdf";
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", disposition + '; filename="' + filename + '"');
+
+    await buildInvoicePdf({ companyConfig, orderData, copyType }, res);
+  } catch (error) {
+    console.error("Error generating invoice PDF:", error);
+    if (!res.headersSent) {
+      return res.status(500).json({ success: false, message: "Error generating PDF", error: error.message });
+    }
+  }
+};
+
+/**
+ * Stream/Download Sample Dummy Invoice PDF with Current Active Settings
+ */
+const downloadSampleInvoicePdf = async (req, res) => {
+  try {
+    const { copyType = "Original", download = "false" } = req.query;
+
+    let companyConfig = await CompanyInvoiceConfig.findOne().lean();
+    if (!companyConfig) {
+      companyConfig = DEFAULT_CONFIG;
+    }
+
+    const sampleOrderData = {
+      orderId: "SAMPLE-ORD-001",
+      invoiceNo: "SAMPLE-INV/2026/001",
+      date: new Date().toISOString(),
+      invoiceDate: new Date().toISOString(),
+      withoutTax: false,
+      deliveryCharge: 0,
+      transportDetails: {
+        transportName: "V-Trans India Ltd",
+        transportMode: "Road",
+        vehicleNo: "MH-31-AP-9901",
+        reverseCharge: "No",
+      },
+      userDetails: {
+        name: "SHRI BALAJI AUTOMOBILES (SAMPLE)",
+        contactPersonName: "Rajesh Sharma",
+        address: "Shop No. 12, Main Market, Itwari",
+        phone: "9823012345",
+        city: "Nagpur",
+        pincode: "440002",
+        state: "Maharashtra",
+        stateCode: "27",
+        gstin: "27AABCS1429B1ZB",
+      },
+      products: [
+        {
+          name: "Front Fork Oil 175ml (Castrol)",
+          hsnCode: "8708",
+          box: 2,
+          quantity: 50,
+          rate: 120,
+          value: 6000,
+        },
+        {
+          name: "Brake Shoe Kit - Hero Splendor",
+          hsnCode: "8714",
+          box: 5,
+          quantity: 100,
+          rate: 250,
+          value: 25000,
+        },
+        {
+          name: "Clutch Plate Assembly (Bajaj Pulsar 150)",
+          hsnCode: "8708",
+          box: 1,
+          quantity: 20,
+          rate: 380,
+          value: 7600,
+        },
+      ],
+    };
+
+    const disposition = download === "true" ? "attachment" : "inline";
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", disposition + '; filename="Sample-GST-Invoice.pdf"');
+
+    await buildInvoicePdf({ companyConfig, orderData: sampleOrderData, copyType }, res);
+  } catch (error) {
+    console.error("Error generating sample invoice PDF:", error);
+    if (!res.headersSent) {
+      return res.status(500).json({ success: false, message: "Error generating sample PDF", error: error.message });
+    }
+  }
+};
+
+/**
+ * Generate PDF On-the-Fly for Custom / Edited Data
+ */
+const generateCustomInvoicePdf = async (req, res) => {
+  try {
+    const { companyConfig: customConfig, orderData, copyType = "Original", download = "false" } = req.body;
+
+    let companyConfig = customConfig;
+    if (!companyConfig || !companyConfig.companyName) {
+      companyConfig = await CompanyInvoiceConfig.findOne().lean();
+      if (!companyConfig) {
+        companyConfig = DEFAULT_CONFIG;
+      }
+    }
+
+    const disposition = download === "true" ? "attachment" : "inline";
+    const filename = "Custom-Invoice-" + (orderData?.invoiceNo || Date.now()) + ".pdf";
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", disposition + '; filename="' + filename + '"');
+
+    await buildInvoicePdf({ companyConfig, orderData: orderData || {}, copyType }, res);
+  } catch (error) {
+    console.error("Error generating custom invoice PDF:", error);
+    if (!res.headersSent) {
+      return res.status(500).json({ success: false, message: "Error generating PDF", error: error.message });
+    }
+  }
+};
+
+/**
+ * Check if an Invoice Number is Unique or Already In Use
+ */
+const checkInvoiceNumber = async (req, res) => {
+  try {
+    const { invoiceNo, excludeOrderId } = req.query;
+
+    if (!invoiceNo || !invoiceNo.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Invoice number is required for validation",
+      });
+    }
+
+    const cleanInvoiceNo = invoiceNo.trim();
+    const query = {
+      invoiceNo: { $regex: new RegExp("^" + cleanInvoiceNo.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\const paymentHistory = async") + "$", "i") },
+    };
+
+    if (excludeOrderId && mongoose.Types.ObjectId.isValid(excludeOrderId)) {
+      query._id = { $ne: new mongoose.Types.ObjectId(excludeOrderId) };
+    }
+
+    const existingOrder = await Order.findOne(query).select("invoiceNo orderId date userId").populate("userId", "fullName phone");
+
+    if (existingOrder) {
+      return res.status(200).json({
+        success: true,
+        isAvailable: false,
+        message: "Invoice number is already assigned to Order #" + (existingOrder.orderId || existingOrder._id),
+        existingOrder: {
+          id: existingOrder._id,
+          orderId: existingOrder.orderId,
+          customer: existingOrder.userId?.fullName || "Customer",
+          date: existingOrder.date,
+        },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      isAvailable: true,
+      message: "Invoice number is available",
+    });
+  } catch (error) {
+    console.error("Error checking invoice number:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error validating invoice number",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * Update Invoice Details of an Existing Order
+ */
+const updateInvoiceDetails = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const {
+      invoiceNo,
+      invoiceDate,
+      transportDetails,
+      deliveryDetails,
+      products,
+      deliveryCharge,
+    } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ success: false, message: "Invalid orderId" });
+    }
+
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({ success: false, message: "Order not found" });
+    }
+
+    // Uniqueness check for invoice number if changed
+    if (invoiceNo && invoiceNo.trim() !== order.invoiceNo) {
+      const cleanInvoiceNo = invoiceNo.trim();
+      const existing = await Order.findOne({
+        _id: { $ne: order._id },
+        invoiceNo: { $regex: new RegExp("^" + cleanInvoiceNo.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\const paymentHistory = async") + "$", "i") },
+      });
+
+      if (existing) {
+        return res.status(400).json({
+          success: false,
+          message: "Duplicate invoice number: " + cleanInvoiceNo + " is already assigned to Order #" + (existing.orderId || existing._id),
+        });
+      }
+      order.invoiceNo = cleanInvoiceNo;
+    }
+
+    if (invoiceDate) {
+      order.date = new Date(invoiceDate);
+    }
+
+    if (transportDetails && typeof transportDetails === "object") {
+      order.transportDetails = {
+        transportName: transportDetails.transportName || "",
+        transportMode: transportDetails.transportMode || "Road",
+        vehicleNo: transportDetails.vehicleNo || "",
+        reverseCharge: transportDetails.reverseCharge || "No",
+      };
+    }
+
+    if (deliveryDetails && typeof deliveryDetails === "object") {
+      order.deliveryDetails = {
+        name: deliveryDetails.name || order.deliveryDetails?.name || "",
+        phone: deliveryDetails.phone || order.deliveryDetails?.phone || "",
+        address: deliveryDetails.address || order.deliveryDetails?.address || "",
+        city: deliveryDetails.city || order.deliveryDetails?.city || "Nagpur",
+        pincode: deliveryDetails.pincode || order.deliveryDetails?.pincode || "",
+        state: deliveryDetails.state || order.deliveryDetails?.state || "Maharashtra",
+        stateCode: deliveryDetails.stateCode || order.deliveryDetails?.stateCode || "27",
+        gstin: deliveryDetails.gstin || order.deliveryDetails?.gstin || "URP",
+      };
+    }
+
+    if (typeof deliveryCharge === "number") {
+      order.deliveryCharge = deliveryCharge;
+    }
+
+    if (Array.isArray(products) && products.length > 0) {
+      let recalcTotal = 0;
+      order.products = products.map((p) => {
+        const qty = Number(p.quantity) || 1;
+        const rate = Number(p.rate || p.amount || p.price || 0);
+        const val = Number(p.value || (qty * rate));
+        recalcTotal += val;
+
+        return {
+          productId: p.productId || (p._id ? p._id : new mongoose.Types.ObjectId()),
+          name: p.name || p.productName || "Product",
+          quantity: qty,
+          amount: rate,
+          productsTotalAmount: val,
+          tax: order.withoutTax ? 0 : (Number(p.tax) || 18),
+          hsnCode: p.hsnCode || "8708",
+          box: Number(p.box) || 1,
+        };
+      });
+
+      order.totalProductsAmount = recalcTotal;
+      const taxVal = order.withoutTax ? 0 : Math.round(recalcTotal * 0.18 * 100) / 100;
+      order.totalAmount = recalcTotal + taxVal + (order.deliveryCharge || 0);
+      order.pendingAmount = Math.max(0, order.totalAmount - (order.paidAmount || 0));
+    }
+
+    await order.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Invoice details updated successfully",
+      order,
+    });
+  } catch (error) {
+    console.error("Error updating invoice details:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error updating invoice details",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * Create Standalone / Custom GST Invoice from Scratch
+ */
+const createCustomInvoice = async (req, res) => {
+  try {
+    const {
+      customerId,
+      customerDetails,
+      invoiceNo: requestedInvoiceNo,
+      invoiceDate,
+      withoutTax = false,
+      transportDetails,
+      products = [],
+      deliveryCharge = 0,
+      note = "",
+    } = req.body;
+
+    // Generate or validate unique invoice number
+    let invoiceNo = requestedInvoiceNo ? requestedInvoiceNo.trim() : null;
+    if (invoiceNo) {
+      const duplicate = await Order.findOne({
+        invoiceNo: { $regex: new RegExp("^" + invoiceNo.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\const paymentHistory = async") + "$", "i") },
+      });
+      if (duplicate) {
+        return res.status(400).json({
+          success: false,
+          message: "Invoice number " + invoiceNo + " is already in use by Order #" + (duplicate.orderId || duplicate._id),
+        });
+      }
+    } else {
+      const year = new Date().getFullYear();
+      const count = await Order.countDocuments();
+      invoiceNo = "INV/" + year + "/" + String(count + 1).padStart(4, "0");
+    }
+
+    // Resolve or snapshot current company profile
+    let companyConfig = await CompanyInvoiceConfig.findOne().lean();
+    if (!companyConfig) {
+      companyConfig = await CompanyInvoiceConfig.create(DEFAULT_CONFIG);
+    }
+
+    let targetUserId = customerId;
+    if (!targetUserId || !mongoose.Types.ObjectId.isValid(targetUserId)) {
+      const defaultUser = await User.findOne({ accountType: "customer" });
+      if (defaultUser) {
+        targetUserId = defaultUser._id;
+      } else {
+        targetUserId = new mongoose.Types.ObjectId();
+      }
+    }
+
+    let totalProductsAmount = 0;
+    const formattedProducts = products.map((p) => {
+      const qty = Number(p.quantity) || 1;
+      const rate = Number(p.rate || p.amount || p.price || 0);
+      const val = Number(p.value || (qty * rate));
+      totalProductsAmount += val;
+      return {
+        productId: p.productId || new mongoose.Types.ObjectId(),
+        name: p.name || p.productName || "Custom Item",
+        quantity: qty,
+        amount: rate,
+        productsTotalAmount: val,
+        tax: withoutTax ? 0 : (Number(p.tax) || 18),
+        hsnCode: p.hsnCode || "8708",
+        box: Number(p.box) || 1,
+        model: p.model || "",
+      };
+    });
+
+    const isNoTax = Boolean(withoutTax);
+    const taxAmt = isNoTax ? 0 : Math.round(totalProductsAmount * 0.18 * 100) / 100;
+    const totalAmount = totalProductsAmount + taxAmt + (Number(deliveryCharge) || 0);
+
+    const generatedOrderId = "ORD-" + Date.now().toString().slice(-6);
+
+    const newOrder = new Order({
+      orderId: generatedOrderId,
+      invoiceNo,
+      date: invoiceDate ? new Date(invoiceDate) : new Date(),
+      userId: targetUserId,
+      products: formattedProducts,
+      totalProductsAmount,
+      totalAmount,
+      paidAmount: 0,
+      pendingAmount: totalAmount,
+      deliveryCharge: Number(deliveryCharge) || 0,
+      withoutTax: isNoTax,
+      taxType: isNoTax ? "withoutTax" : "withTax",
+      orderCreatedBy: "admin",
+      status: "Approved",
+      note: note || "Custom GST Invoice created by Admin",
+      invoiceConfigSnapshot: companyConfig,
+      deliveryDetails: {
+        name: customerDetails?.name || "Customer",
+        phone: customerDetails?.phone || "",
+        address: customerDetails?.address || "Address",
+        city: customerDetails?.city || "Nagpur",
+        pincode: customerDetails?.pincode || "440001",
+        state: customerDetails?.state || "Maharashtra",
+        stateCode: customerDetails?.stateCode || "27",
+        gstin: customerDetails?.gstin || "URP",
+      },
+      transportDetails: {
+        transportName: transportDetails?.transportName || "Local Transport",
+        transportMode: transportDetails?.transportMode || "Road",
+        vehicleNo: transportDetails?.vehicleNo || "",
+        reverseCharge: transportDetails?.reverseCharge || "No",
+      },
+    });
+
+    await newOrder.save();
+
+    return res.status(201).json({
+      success: true,
+      message: "Custom invoice created successfully",
+      order: newOrder,
+    });
+  } catch (error) {
+    console.error("Error creating custom invoice:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error creating custom invoice",
+      error: error.message,
     });
   }
 };
@@ -5243,6 +5749,12 @@ module.exports = {
   orderSummary,
   viewOrderSummaryDetails,
   invoice,
+  downloadInvoicePdf,
+  downloadSampleInvoicePdf,
+  generateCustomInvoicePdf,
+  checkInvoiceNumber,
+  updateInvoiceDetails,
+  createCustomInvoice,
   paymentSlip,
   paymentHistory,
   paymentSummary,
