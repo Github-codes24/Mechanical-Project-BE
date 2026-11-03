@@ -27,6 +27,8 @@ const addProduct = async (req, res) => {
       points,
       model,
       deliveryCharge,
+      hsnCode,
+      unitPerBox,
       totalAmountWithTax,
       totalAmountWithOutTax,
       wholesalerTaxInvoicePrice,
@@ -136,6 +138,8 @@ const addProduct = async (req, res) => {
       image: imageUrl,
       discount: discountNumber,
       points: pointsNumber,
+      hsnCode: hsnCode ? String(hsnCode).trim() : "8708",
+      unitPerBox: unitPerBox !== undefined && unitPerBox !== "" ? Math.max(1, parseInt(unitPerBox, 10) || 1) : 1,
     });
     await product.save();
  
@@ -295,6 +299,8 @@ const updateProduct = async (req, res) => {
       discount,
       points,
       deliveryCharge,
+      hsnCode,
+      unitPerBox,
      
     } = req.body;
   
@@ -407,6 +413,11 @@ const updateProduct = async (req, res) => {
     if(points) product.points = points
     
     if(deliveryCharge) product.deliveryCharge=deliveryCharge
+
+    if(hsnCode !== undefined) product.hsnCode = String(hsnCode).trim();
+    if(unitPerBox !== undefined && unitPerBox !== "") {
+      product.unitPerBox = Math.max(1, parseInt(unitPerBox, 10) || 1);
+    }
 
     if (imageUrl.length > 0) {
       const filteredImages = product.image.filter(
@@ -1241,6 +1252,8 @@ const addProductForSupplier = async (req, res) => {
       points,
       model,
       deliveryCharge,
+      hsnCode,
+      unitPerBox,
       totalAmountWithTax,
       totalAmountWithOutTax,
     } = req.body;
@@ -1305,6 +1318,8 @@ const addProductForSupplier = async (req, res) => {
       image: imageUrl,
       discount: discountNumber,
       points: pointsNumber,
+      hsnCode: hsnCode ? String(hsnCode).trim() : "8708",
+      unitPerBox: unitPerBox !== undefined && unitPerBox !== "" ? Math.max(1, parseInt(unitPerBox, 10) || 1) : 1,
     });
  
     await product.save();
@@ -1512,6 +1527,8 @@ const updateProductForSupplier = async (req, res) => {
       discount,
       points,
       deliveryCharge,
+      hsnCode,
+      unitPerBox,
      
     } = req.body;
   
@@ -1624,6 +1641,11 @@ const updateProductForSupplier = async (req, res) => {
     if(points) product.points = points
     
     if(deliveryCharge) product.deliveryCharge=deliveryCharge
+
+    if(hsnCode !== undefined) product.hsnCode = String(hsnCode).trim();
+    if(unitPerBox !== undefined && unitPerBox !== "") {
+      product.unitPerBox = Math.max(1, parseInt(unitPerBox, 10) || 1);
+    }
 
     if (imageUrl.length > 0) {
       const filteredImages = product.image.filter(

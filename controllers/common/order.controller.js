@@ -4350,9 +4350,12 @@ const getAllUsersFromPayments = async (req, res) => {
       };
     }));
 
-    // Overall summary metrics across the filtered query
+    // Overall summary metrics across the base query (excluding status so cards remain consistent)
+    const summaryQuery = { ...query };
+    delete summaryQuery[pendingAmountField];
+
     const summaryAgg = await User.aggregate([
-      { $match: query },
+      { $match: summaryQuery },
       {
         $group: {
           _id: null,
@@ -4366,7 +4369,8 @@ const getAllUsersFromPayments = async (req, res) => {
             $sum: {
               $cond: [{ $lte: [{ $ifNull: [`$${pendingAmountField}`, 0] }, 0] }, 1, 0]
             }
-          }
+          },
+          totalCustomersCount: { $sum: 1 }
         }
       }
     ]);
@@ -4374,8 +4378,9 @@ const getAllUsersFromPayments = async (req, res) => {
     const totalOutstandingSum = summaryAgg[0]?.totalOutstandingSum || 0;
     const customersWithDuesCount = summaryAgg[0]?.customersWithDuesCount || 0;
     const settledAccountsCount = summaryAgg[0]?.settledAccountsCount || 0;
+    const totalCustomersCount = summaryAgg[0]?.totalCustomersCount || 0;
 
-    // Get total count
+    // Get total count for paginating the filtered table
     const total = await User.countDocuments(query);
     const totalPages = Math.ceil(total / itemsPerPage) || 1;
 
@@ -4386,7 +4391,7 @@ const getAllUsersFromPayments = async (req, res) => {
         totalOutstandingSum: Math.round(totalOutstandingSum),
         customersWithDuesCount,
         settledAccountsCount,
-        totalCustomers: total
+        totalCustomers: totalCustomersCount || total
       },
       pagination: {
         total,
@@ -4507,6 +4512,9 @@ const getUserPayments = async (req, res) => {
     // 2. Gather user orders to find orderIds and delivery phone numbers
     const userOrders = await Order.find({
       $or: [
+        { userId: user._id },
+        { userId: user._id.toString() },
+        { userId: user.userId },
         { customerId: user._id },
         { customerId: user._id.toString() },
         { "deliveryDetails.name": user.userId },
@@ -4636,6 +4644,36 @@ const getUserPayments = async (req, res) => {
       }
     });
 
+    // Determine the pending amount on the user profile for the given taxType
+    const profilePendingAmount = Number(
+      (taxType === "withTax"
+        ? user.totalWithTaxOrdersPendingAmount
+        : user.totalWithoutTaxOrdersPendingAmount) || 0
+    );
+
+    // If customer has recorded outstanding balance on profile but no order/payment entries exist
+    if (existingPayments.length === 0 && syntheticEntries.length === 0 && profilePendingAmount > 0) {
+      syntheticEntries.push({
+        _id: new mongoose.Types.ObjectId(),
+        orderId: "OPENING-BAL",
+        customerName: user.fullName || user.userId || "Customer",
+        phoneNumber: user.phone || "",
+        paymentAmount: 0,
+        ordersPendingAmount: profilePendingAmount,
+        taxType,
+        paymentMode: "Balance Forward",
+        remark: "Opening Balance / Previous Outstanding",
+        date: user.createdAt || new Date(),
+        createdAt: user.createdAt || new Date(),
+        status: "Approved",
+        createdBy: "admin",
+        products: {
+          products: []
+        },
+        isOpeningBalance: true
+      });
+    }
+
     const allPayments = [...existingPayments, ...syntheticEntries];
 
     allPayments.sort((a, b) => {
@@ -4680,20 +4718,11 @@ const getUserPayments = async (req, res) => {
       });
     }
 
-    // When no date filters are applied, return only the latest 15 records (oldest→newest)
-    // so the last row = most recent payment = current outstanding balance
-    const noFilters = !startDate && !endDate;
-    if (noFilters) {
-      filteredPayments = filteredPayments.slice(-15);
-    }
-
     // Get total count after filtering
     const totalPayments = filteredPayments.length;
 
-    // Apply pagination (for no-filter case the slice above already limits to 15, skip=0)
-    const payments = noFilters
-      ? filteredPayments
-      : filteredPayments.slice(skip, skip + itemsPerPage);
+    // Apply pagination properly (no artificial slice(-15) which broke exports and pagination)
+    const payments = filteredPayments.slice(skip, skip + itemsPerPage);
     
     // For the first page, start balance is 0, otherwise get the last balance from previous page
     let balanceAfterPayment = 0;
@@ -4749,26 +4778,36 @@ const getUserPayments = async (req, res) => {
       formattedPayments = [];
       for (const payment of payments) {
         balanceAfterPayment = payment.calculatedBalance;
-        // get product details for each payment from order Id or existing products
-        let products = payment.products;
-        if (!products || !products.products) {
-          const orderProducts = await Order.findOne({ orderId: payment.orderId })
-            .select("products")
-            .lean();
-          if (orderProducts && orderProducts.products) {
-            products = {
-              products: orderProducts.products.map(product => ({
-                productId: product._id,
-                name: product.name,
-                quantity: product.quantity || 1,
-                amount: product.amount || 0,
-                remark: product.remark || ""
-              }))
-            };
+        
+        let productList = [];
+        if (Array.isArray(payment.products)) {
+          productList = payment.products;
+        } else if (Array.isArray(payment.products?.products)) {
+          productList = payment.products.products;
+        } else if (Array.isArray(payment.products?.items)) {
+          productList = payment.products.items;
+        } else if (payment.orderId) {
+          const ord = await Order.findOne({ orderId: payment.orderId }).select("products").lean();
+          if (ord && Array.isArray(ord.products)) {
+            productList = ord.products;
+          } else {
+            const so = await SalesOrder.findOne({ orderId: payment.orderId }).select("products").lean();
+            if (so && Array.isArray(so.products)) {
+              productList = so.products;
+            }
           }
         }
 
-        // give result with product details
+        const normalizedProducts = {
+          products: productList.map(p => ({
+            productId: p._id || p.productId,
+            name: p.name || p.productName || "Item",
+            quantity: p.quantity != null ? p.quantity : 1,
+            amount: p.amount != null ? p.amount : (p.price != null ? p.price : 0),
+            remark: p.remark || ""
+          }))
+        };
+
         const result = {
           paymentId: payment._id,
           transactionId: payment.transactionId || null,
@@ -4777,7 +4816,7 @@ const getUserPayments = async (req, res) => {
           remark: payment.remark || "",
           paymentAmount: payment.paymentAmount || 0,
           balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
-          products: products || [],
+          products: normalizedProducts,
           status: payment.status || "Approved",
           createdBy: payment.createdBy || "admin",
           salesExecutiveId: payment.salesExecutiveId || null,
