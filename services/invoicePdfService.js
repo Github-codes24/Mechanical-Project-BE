@@ -1,3 +1,4 @@
+const axios = require("axios");
 const PDFDocument = require("pdfkit");
 const { numberToIndianWords } = require("../utils/numberToIndianWords");
 
@@ -5,8 +6,35 @@ const { numberToIndianWords } = require("../utils/numberToIndianWords");
  * Generates an official, pixel-perfect A4 GST Tax Invoice / Delivery Memo PDF
  * strictly conforming to the layout and calculations of Bill Format.xlsx.
  */
+
+/**
+ * Helper to fetch image as a Buffer from URL or Base64 data URL
+ */
+async function getImageBuffer(source) {
+  if (!source || typeof source !== "string") return null;
+  const trimmed = source.trim();
+  if (!trimmed) return null;
+
+  try {
+    if (trimmed.startsWith("data:")) {
+      const base64Data = trimmed.replace(/^data:image\/\w+;base64,/, "");
+      return Buffer.from(base64Data, "base64");
+    }
+    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+      const res = await axios.get(trimmed, {
+        responseType: "arraybuffer",
+        timeout: 5000,
+      });
+      return Buffer.from(res.data);
+    }
+  } catch (err) {
+    console.warn("Failed to fetch image for PDFKit:", err.message);
+  }
+  return null;
+}
+
 function buildInvoicePdf(invoiceData, streamOrRes) {
-  return new Promise((resolve, reject) => {
+  return new Promise(async (resolve, reject) => {
     try {
       const doc = new PDFDocument({
         size: "A4",
@@ -30,6 +58,9 @@ function buildInvoicePdf(invoiceData, streamOrRes) {
         orderData = {},
         copyType = "Original",
       } = invoiceData;
+
+      const logoBuffer = await getImageBuffer(companyConfig.logo || companyConfig.logoUrl);
+      const stampBuffer = await getImageBuffer(companyConfig.signatureImage || companyConfig.stampUrl);
 
       const isDeliveryMemo =
         orderData.withoutTax === true ||
@@ -245,6 +276,19 @@ function buildInvoicePdf(invoiceData, streamOrRes) {
       // ------------------------------------------
       const BANNER_HEIGHT = 58;
       doc.rect(PAGE_LEFT, currentY, PAGE_WIDTH, BANNER_HEIGHT).stroke("#000000");
+
+      // Draw Logo if available
+      if (logoBuffer) {
+        try {
+          doc.image(logoBuffer, PAGE_LEFT + 6, currentY + 4, {
+            fit: [65, 48],
+            align: "center",
+            valign: "center",
+          });
+        } catch (imgErr) {
+          console.warn("PDFKit failed to draw logo:", imgErr.message);
+        }
+      }
 
       doc.font("Helvetica-Bold").fontSize(11).fillColor("#000000");
       doc.text(seller.companyName, PAGE_LEFT, currentY + 4, {
@@ -545,6 +589,17 @@ function buildInvoicePdf(invoiceData, streamOrRes) {
         width: PAGE_RIGHT - sigSplitX - 20,
         align: "right",
       });
+
+      if (stampBuffer) {
+        try {
+          doc.image(stampBuffer, PAGE_RIGHT - 110, PAGE_BOTTOM - 48, {
+            fit: [95, 30],
+            align: "right",
+          });
+        } catch (stampErr) {
+          console.warn("PDFKit failed to draw stamp:", stampErr.message);
+        }
+      }
 
       doc.font("Helvetica-Bold").fontSize(6.5);
       doc.text("AUTHORISED SIGNATORY", sigSplitX + 10, PAGE_BOTTOM - 14, {

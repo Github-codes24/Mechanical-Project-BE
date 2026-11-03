@@ -5294,12 +5294,26 @@ const getUserPayments = async (req, res) => {
           productList = payment.products.products;
         } else if (Array.isArray(payment.products?.items)) {
           productList = payment.products.items;
+        } else if (Array.isArray(payment.items)) {
+          productList = payment.items;
+        } else if (Array.isArray(payment.order?.products)) {
+          productList = payment.order.products;
         } else if (payment.orderId) {
-          const ord = await Order.findOne({ orderId: payment.orderId }).select("products").lean();
-          if (ord && Array.isArray(ord.products)) {
+          const ord = await Order.findOne({
+            $or: [
+              { orderId: payment.orderId },
+              ...(mongoose.Types.ObjectId.isValid(payment.orderId) ? [{ _id: payment.orderId }] : [])
+            ]
+          }).select("products").lean();
+          if (ord && Array.isArray(ord.products) && ord.products.length > 0) {
             productList = ord.products;
           } else {
-            const so = await SalesOrder.findOne({ orderId: payment.orderId }).select("products").lean();
+            const so = await SalesOrder.findOne({
+              $or: [
+                { orderId: payment.orderId },
+                ...(mongoose.Types.ObjectId.isValid(payment.orderId) ? [{ _id: payment.orderId }] : [])
+              ]
+            }).select("products").lean();
             if (so && Array.isArray(so.products)) {
               productList = so.products;
             }
