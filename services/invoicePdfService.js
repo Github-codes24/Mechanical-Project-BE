@@ -562,3 +562,4 @@ function buildInvoicePdf(invoiceData, streamOrRes) {
 module.exports = {
   buildInvoicePdf,
 };
+
