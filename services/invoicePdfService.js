@@ -274,14 +274,14 @@ function buildInvoicePdf(invoiceData, streamOrRes) {
       // ------------------------------------------
       // 2. SELLER BANNER
       // ------------------------------------------
-      const BANNER_HEIGHT = 58;
+      const BANNER_HEIGHT = 56;
       doc.rect(PAGE_LEFT, currentY, PAGE_WIDTH, BANNER_HEIGHT).stroke("#000000");
 
-      // Draw Logo if available
+      // Draw Logo if available (Left aligned, vertically centered in upper section)
       if (logoBuffer) {
         try {
-          doc.image(logoBuffer, PAGE_LEFT + 6, currentY + 4, {
-            fit: [65, 48],
+          doc.image(logoBuffer, PAGE_LEFT + 8, currentY + 3, {
+            fit: [75, 34],
             align: "center",
             valign: "center",
           });
@@ -290,37 +290,43 @@ function buildInvoicePdf(invoiceData, streamOrRes) {
         }
       }
 
-      doc.font("Helvetica-Bold").fontSize(11).fillColor("#000000");
-      doc.text(seller.companyName, PAGE_LEFT, currentY + 4, {
-        width: PAGE_WIDTH,
+      // Symmetrically bounded center text box so text NEVER collides with left logo
+      const sellerTextLeft = logoBuffer ? PAGE_LEFT + 85 : PAGE_LEFT + 10;
+      const sellerTextWidth = logoBuffer ? PAGE_WIDTH - 170 : PAGE_WIDTH - 20;
+
+      doc.font("Helvetica-Bold").fontSize(10.5).fillColor("#000000");
+      doc.text(seller.companyName, sellerTextLeft, currentY + 4, {
+        width: sellerTextWidth,
         align: "center",
       });
 
       doc.font("Helvetica").fontSize(7).fillColor("#333333");
-      doc.text(seller.worksAddress, PAGE_LEFT, currentY + 18, {
-        width: PAGE_WIDTH,
+      doc.text(seller.worksAddress, sellerTextLeft, currentY + 16.5, {
+        width: sellerTextWidth,
         align: "center",
       });
-      doc.text(seller.registeredAddress, PAGE_LEFT, currentY + 28, {
-        width: PAGE_WIDTH,
-        align: "center",
-      });
+      if (seller.registeredAddress) {
+        doc.text(seller.registeredAddress, sellerTextLeft, currentY + 26, {
+          width: sellerTextWidth,
+          align: "center",
+        });
+      }
 
       // Horizontal dashed line
       doc
         .lineWidth(0.5)
         .dash(2, { space: 2 })
-        .moveTo(PAGE_LEFT + 10, currentY + 40)
-        .lineTo(PAGE_RIGHT - 10, currentY + 40)
+        .moveTo(PAGE_LEFT + 10, currentY + 38)
+        .lineTo(PAGE_RIGHT - 10, currentY + 38)
         .stroke();
       doc.undash();
 
-      doc.font("Helvetica-Bold").fontSize(8).fillColor("#000000");
-      doc.text(`GSTIN : ${seller.gstin}`, PAGE_LEFT + 15, currentY + 44);
+      doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#000000");
+      doc.text(`GSTIN : ${seller.gstin}`, PAGE_LEFT + 15, currentY + 42);
       doc.text(
         `Contact No - ${seller.phone}`,
         PAGE_LEFT,
-        currentY + 44,
+        currentY + 42,
         { width: PAGE_WIDTH - 15, align: "right" }
       );
 
