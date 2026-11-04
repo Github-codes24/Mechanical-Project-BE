@@ -128,12 +128,20 @@ const createOrder = async (req, res) => {
             for (const prod of validatedProducts) {
                 try {
                     const prodName = (prod.productName || "").trim();
-                    if (!prodName) continue;
-                    
-                    const escapedName = prodName.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
-                    const customerProduct = await Product.findOne({
-                        name: { $regex: new RegExp(`^${escapedName}$`, "i") }
-                    });
+                    let customerProduct = null;
+
+                    // 1. Try finding by linked supplierProductId first (if prod.productId is valid)
+                    if (prod.productId && mongoose.Types.ObjectId.isValid(prod.productId)) {
+                        customerProduct = await Product.findOne({ supplierProductId: prod.productId });
+                    }
+
+                    // 2. Fallback to name regex matching for legacy/unlinked products
+                    if (!customerProduct && prodName) {
+                        const escapedName = prodName.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
+                        customerProduct = await Product.findOne({
+                            name: { $regex: new RegExp(`^${escapedName}$`, "i") }
+                        });
+                    }
 
                     if (customerProduct) {
                         const inwardQty = Number(prod.quantity) || 0;

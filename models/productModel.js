@@ -137,6 +137,11 @@ const productSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
+    supplierProductId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "SupplierProduct",
+      default: null,
+    },
     isVisible: {
       type: Boolean,
       default: true,

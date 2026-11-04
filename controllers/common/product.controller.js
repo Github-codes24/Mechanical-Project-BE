@@ -60,6 +60,13 @@ const addProduct = async (req, res) => {
     let imageUrl = [];
     if (req.files && req.files.image) {
       imageUrl = req.files.image.map((file) => file.path);
+    } else if (req.body.existingImages) {
+      try {
+        const parsed = typeof req.body.existingImages === "string" ? JSON.parse(req.body.existingImages) : req.body.existingImages;
+        imageUrl = Array.isArray(parsed) ? parsed : [parsed];
+      } catch (e) {
+        imageUrl = [req.body.existingImages];
+      }
     }
 
     // Convert values to numbers safely
@@ -138,6 +145,9 @@ const addProduct = async (req, res) => {
       image: imageUrl,
       discount: discountNumber,
       points: pointsNumber,
+      supplierProductId: req.body.supplierProductId && mongoose.Types.ObjectId.isValid(req.body.supplierProductId)
+        ? req.body.supplierProductId
+        : null,
       hsnCode: hsnCode ? String(hsnCode).trim() : "8708",
       unitPerBox: unitPerBox !== undefined && unitPerBox !== "" ? Math.max(1, parseInt(unitPerBox, 10) || 1) : 1,
     });
@@ -417,6 +427,11 @@ const updateProduct = async (req, res) => {
     if(hsnCode !== undefined) product.hsnCode = String(hsnCode).trim();
     if(unitPerBox !== undefined && unitPerBox !== "") {
       product.unitPerBox = Math.max(1, parseInt(unitPerBox, 10) || 1);
+    }
+    if (req.body.supplierProductId !== undefined) {
+      product.supplierProductId = req.body.supplierProductId && mongoose.Types.ObjectId.isValid(req.body.supplierProductId)
+        ? req.body.supplierProductId
+        : null;
     }
 
     if (imageUrl.length > 0) {
@@ -1056,6 +1071,9 @@ const getAdminProducts = async (req, res) => {
         stock: 1,
         damagedStock: 1,
         minSafetyStock: 1,
+        supplierProductId: 1,
+        hsnCode: 1,
+        unitPerBox: 1,
         isConfigured: 1,
         createdAt: 1,
       },
@@ -1781,11 +1799,14 @@ const transferSupplierProductToCustomer = async (req, res) => {
       });
     }
 
-    // Check if customer product with the exact same name already exists
+    // Check if customer product already exists by supplierProductId or exact same name
     const cleanName = (supplierProd.name || "").trim();
     const escapedName = cleanName.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
     const existingCustomerProd = await Product.findOne({
-      name: { $regex: new RegExp(`^${escapedName}$`, "i") },
+      $or: [
+        { supplierProductId: supplierProd._id },
+        { name: { $regex: new RegExp(`^${escapedName}$`, "i") } }
+      ]
     });
 
     if (existingCustomerProd) {
@@ -1797,37 +1818,59 @@ const transferSupplierProductToCustomer = async (req, res) => {
       });
     }
 
-    // Map supplier product fields to customer product
-    const unitPrice = Number(supplierProd.price || 0);
-    const withTax = Number(supplierProd.totalAmountWithTax || unitPrice);
-    const withoutTax = Number(supplierProd.totalAmountWithOutTax || unitPrice);
+    // Cost details from supplier
+    const unitCostPrice = Number(supplierProd.price || 0);
+    const taxNumber = Number(supplierProd.tax || 0);
+    const deliveryChargeNumber = Number(supplierProd.deliveryCharge || 0);
+
+    // Selling rates from request body (or fallback to cost price)
+    const retailerPrice = req.body?.retailerTaxInvoicePrice !== undefined && req.body?.retailerTaxInvoicePrice !== ""
+      ? Math.max(0, parseFloat(req.body.retailerTaxInvoicePrice) || 0)
+      : unitCostPrice;
+    const retailerDisc = Math.max(0, Math.min(100, parseFloat(req.body?.retailerTaxInvoiceDiscount) || 0));
+
+    const wholesalerPrice = req.body?.wholesalerTaxInvoicePrice !== undefined && req.body?.wholesalerTaxInvoicePrice !== ""
+      ? Math.max(0, parseFloat(req.body.wholesalerTaxInvoicePrice) || 0)
+      : unitCostPrice;
+    const wholesalerDisc = Math.max(0, Math.min(100, parseFloat(req.body?.wholesalerTaxInvoiceDiscount) || 0));
+
+    const rTaxAmt = calculateFinalAmount(retailerPrice, retailerDisc, taxNumber, deliveryChargeNumber, false);
+    const rDelivAmt = calculateFinalAmount(retailerPrice, retailerDisc, 0, deliveryChargeNumber, true);
+    const wTaxAmt = calculateFinalAmount(wholesalerPrice, wholesalerDisc, taxNumber, deliveryChargeNumber, false);
+    const wDelivAmt = calculateFinalAmount(wholesalerPrice, wholesalerDisc, 0, deliveryChargeNumber, true);
+
+    const hsn = (req.body?.hsnCode || "").trim() || "8708";
+    const units = Math.max(1, parseInt(req.body?.unitPerBox, 10) || 1);
     const targetCategory = (req.body?.category || req.body?.targetCategory || "").trim() || supplierProd.category || "General";
 
     const newCustomerProduct = new Product({
+      supplierProductId: supplierProd._id,
       name: supplierProd.name,
-      price: unitPrice,
-      tax: Number(supplierProd.tax || 0),
+      price: retailerPrice || unitCostPrice,
+      tax: taxNumber,
       model: supplierProd.model || null,
-      category: targetCategory,
+      category: targetCategory.toLowerCase(),
       description: supplierProd.description || "",
       image: Array.isArray(supplierProd.image) ? supplierProd.image : (supplierProd.image ? [supplierProd.image] : []),
-      discount: Number(supplierProd.discount || 0),
-      totalAmountWithTax: withTax,
-      totalAmountWithOutTax: withoutTax,
-      wholesalerTaxInvoicePrice: unitPrice,
-      wholesalerTaxInvoiceDiscount: 0,
-      wholesalerTaxInvoiceAmount: withTax,
-      wholesalerDeliveryNotePrice: unitPrice,
-      wholesalerDeliveryNoteDiscount: 0,
-      wholesalerDeliveryNoteAmount: withoutTax,
-      retailerTaxInvoicePrice: unitPrice,
-      retailerTaxInvoiceDiscount: 0,
-      retailerTaxInvoiceAmount: withTax,
-      retailerDeliveryNotePrice: unitPrice,
-      retailerDeliveryNoteDiscount: 0,
-      retailerDeliveryNoteAmount: withoutTax,
-      deliveryCharge: Number(supplierProd.deliveryCharge || 0),
+      discount: retailerDisc,
+      totalAmountWithTax: rTaxAmt,
+      totalAmountWithOutTax: rDelivAmt,
+      wholesalerTaxInvoicePrice: wholesalerPrice,
+      wholesalerTaxInvoiceDiscount: wholesalerDisc,
+      wholesalerTaxInvoiceAmount: wTaxAmt,
+      wholesalerDeliveryNotePrice: wholesalerPrice,
+      wholesalerDeliveryNoteDiscount: wholesalerDisc,
+      wholesalerDeliveryNoteAmount: wDelivAmt,
+      retailerTaxInvoicePrice: retailerPrice,
+      retailerTaxInvoiceDiscount: retailerDisc,
+      retailerTaxInvoiceAmount: rTaxAmt,
+      retailerDeliveryNotePrice: retailerPrice,
+      retailerDeliveryNoteDiscount: retailerDisc,
+      retailerDeliveryNoteAmount: rDelivAmt,
+      deliveryCharge: deliveryChargeNumber,
       points: Number(supplierProd.points || 0),
+      hsnCode: hsn,
+      unitPerBox: units,
       stock: 0,
       damagedStock: 0,
       minSafetyStock: 10,
