@@ -718,30 +718,29 @@ const orderHistory = async (req, res) => {
     }
 
     if (!userExists) {
-      return res.status(404).json({
-        message: "User not found",
-        success: false,
+      return res.status(200).json({
+        message: "Order history retrieved successfully",
+        orders: [],
+        totalOrders: 0,
+        totalPages: 0,
+        currentPage,
+        limit: pageSize,
+        hasNextPage: false,
+        hasPrevPage: false,
+        success: true,
       });
     }
 
     const resolvedUserId = userExists._id;
-    const possibleUserIds = [
-      resolvedUserId,
-      resolvedUserId.toString(),
-      userExists.userId,
-      userExists.phone,
-      userId,
-    ].filter(Boolean);
-    const userFilter = { $in: possibleUserIds };
 
     // Fetch dummy orders for this user
     const dummyOrders = await DummyOrder.find({
-      userId: userFilter,
+      userId: resolvedUserId,
     }).sort({ createdAt: -1 });
 
     // Fetch confirmed orders for this user
     const confirmedOrders = await Order.find({
-      userId: userFilter,
+      userId: resolvedUserId,
     }).sort({ createdAt: -1 });
 
     // Format confirmed orders
@@ -1100,7 +1099,7 @@ const addOrder = async (req, res) => {
 
     const newOrder = new Order({
       orderId: newOrderId,
-      userId,
+      userId: resolvedUserId,
       date: date ? new Date(date) : new Date(),
       products: items,
       deliveryDetails: finalDeliveryDetails,
