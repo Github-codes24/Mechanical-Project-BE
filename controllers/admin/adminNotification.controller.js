@@ -9,12 +9,7 @@ const getDateByName = require("../../utils/getDateByName");
 const getAllNotifications = async (req, res) => {
   try {
     const { isRead } = req.query; // Get the isRead status from query parameters
-    if (!isRead) {
-      res.status(500).json({ success: false, message: "Query required!" });
-      return;
-    }
-
-    const query = isRead === "all" ? {} : { isRead: isRead === "true" };
+    const query = (!isRead || isRead === "all") ? {} : { isRead: isRead === "true" };
     const notifications = await AdminNotification.find(query)
       .sort({ createdAt: -1 });
 

@@ -13,11 +13,13 @@ const {
 const userNotificationRouter = express.Router();
 const adminNotificationRouter = express.Router();
  
- 
 adminNotificationRouter.post("/send", upload.fields([{ name: 'image' }]), sendNotification);
 userNotificationRouter.get("/getAllNotifications/:userId", getAllNotifications);
+userNotificationRouter.get("/getAllNotifications", getAllNotifications);
 userNotificationRouter.get("/getNotificationById/:id", getNotificationById);
 userNotificationRouter.put("/mark-as-read/:userId", markAsReadNotification);
+userNotificationRouter.put("/mark-as-read", markAsReadNotification);
 userNotificationRouter.put("/markNotificationByIdAsRead/:userId/:notificationId", markNotificationByIdAsRead);
+userNotificationRouter.put("/markNotificationByIdAsRead/:notificationId", markNotificationByIdAsRead);
  
-module.exports = {adminNotificationRouter,userNotificationRouter};
+module.exports = { adminNotificationRouter, userNotificationRouter };

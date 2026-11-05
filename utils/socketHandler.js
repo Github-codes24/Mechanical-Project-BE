@@ -14,8 +14,12 @@ const socketHandler = (io) => {
  
     // user socket ID
     socket.on("registerUser", (userId) => {
-      activeUsers.set(userId, socket.id);
-      console.log(`User ${userId} registered with socket ID ${socket.id}`);
+      if (userId) {
+        const idStr = String(userId);
+        activeUsers.set(idStr, socket.id);
+        activeUsers.set(userId, socket.id);
+        console.log(`User ${userId} registered with socket ID ${socket.id}`);
+      }
     });
 
     // sales executive socket ID
@@ -58,9 +62,10 @@ const socketHandler = (io) => {
 
 //emitNotification
 const emitNotification = (userIds, notificationData) => {
-  if (!ioInstance) return;
+  if (!ioInstance || !Array.isArray(userIds)) return;
   userIds.forEach((userId) => {
-    const socketId = activeUsers.get(userId);
+    const stringId = userId?.toString ? userId.toString() : String(userId);
+    const socketId = activeUsers.get(stringId) || activeUsers.get(userId);
     if (socketId) {
       ioInstance.to(socketId).emit("newNotification", notificationData);
     }

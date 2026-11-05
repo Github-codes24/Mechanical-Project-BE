@@ -15,6 +15,16 @@ const notificationSchema = new mongoose.Schema(
       enum: ["Wholesaler", "Retailer"],
       required: true,
     }],
+    users: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
+    image: {
+      type: String,
+      default: null,
+    },
     readBy: [
       {
         type: mongoose.Schema.Types.ObjectId,
