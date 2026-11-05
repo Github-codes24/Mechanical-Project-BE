@@ -518,6 +518,7 @@ const getProducts = async (req, res) => {
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
 
+    let user = null;
     if (userId) {
       if (!mongoose.Types.ObjectId.isValid(userId)) {
         return res
@@ -525,7 +526,7 @@ const getProducts = async (req, res) => {
           .json({ success: false, message: "Invalid userId format" });
       }
 
-      const user = await User.findById(userId);
+      user = await User.findById(userId);
       if (!user) {
         return res
           .status(404)
@@ -669,6 +670,20 @@ const getProducts = async (req, res) => {
         tax: 1,
         totalAmountWithTax: 1,
         totalAmountWithOutTax: 1,
+        wholesalerTaxInvoicePrice: 1,
+        wholesalerTaxInvoiceDiscount: 1,
+        wholesalerTaxInvoiceAmount: 1,
+        wholesalerDeliveryNotePrice: 1,
+        wholesalerDeliveryNoteDiscount: 1,
+        wholesalerDeliveryNoteAmount: 1,
+        retailerTaxInvoicePrice: 1,
+        retailerTaxInvoiceDiscount: 1,
+        retailerTaxInvoiceAmount: 1,
+        retailerDeliveryNotePrice: 1,
+        retailerDeliveryNoteDiscount: 1,
+        retailerDeliveryNoteAmount: 1,
+        hsnCode: 1,
+        unitPerBox: 1,
       },
     });
 
@@ -733,18 +748,11 @@ const getProductsForUser = async (req, res) => {
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
 
-    if (userId) {
-      if (!mongoose.Types.ObjectId.isValid(userId)) {
-        return res
-          .status(400)
-          .json({ success: false, message: "Invalid userId format" });
-      }
-
-      const user = await User.findById(userId);
-      if (!user) {
-        return res
-          .status(404)
-          .json({ success: false, message: "User not found" });
+    let user = null;
+    const targetUserId = userId || req.query?.userId || req.query?.customerId || req.user?.id;
+    if (targetUserId) {
+      if (mongoose.Types.ObjectId.isValid(targetUserId)) {
+        user = await User.findById(targetUserId);
       }
     }
 
@@ -879,6 +887,20 @@ const getProductsForUser = async (req, res) => {
         tax: 1,
         totalAmountWithTax: 1,
         totalAmountWithOutTax: 1,
+        wholesalerTaxInvoicePrice: 1,
+        wholesalerTaxInvoiceDiscount: 1,
+        wholesalerTaxInvoiceAmount: 1,
+        wholesalerDeliveryNotePrice: 1,
+        wholesalerDeliveryNoteDiscount: 1,
+        wholesalerDeliveryNoteAmount: 1,
+        retailerTaxInvoicePrice: 1,
+        retailerTaxInvoiceDiscount: 1,
+        retailerTaxInvoiceAmount: 1,
+        retailerDeliveryNotePrice: 1,
+        retailerDeliveryNoteDiscount: 1,
+        retailerDeliveryNoteAmount: 1,
+        hsnCode: 1,
+        unitPerBox: 1,
       },
     });
 
