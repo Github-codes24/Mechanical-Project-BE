@@ -3,15 +3,19 @@ const User = require("../../models/userModel");
 const { emitNotification } = require("../../utils/socketHandler");
 const mongoose = require("mongoose");
 
-// Helper to resolve user from string or ObjectId
+// Helper to resolve user from string, phone, or ObjectId
 const findUserByIdentifier = async (identifier) => {
   if (!identifier) return null;
+  const cleanId = String(identifier).trim();
   let user = null;
-  if (mongoose.Types.ObjectId.isValid(identifier)) {
-    user = await User.findById(identifier);
+  if (mongoose.Types.ObjectId.isValid(cleanId)) {
+    user = await User.findById(cleanId);
   }
   if (!user) {
-    user = await User.findOne({ userId: identifier });
+    user = await User.findOne({ userId: cleanId });
+  }
+  if (!user) {
+    user = await User.findOne({ phone: cleanId });
   }
   return user;
 };
@@ -64,7 +68,23 @@ const sendNotification = async (req, res) => {
 
     // Fetch all users of the specified types
     const typeRegexes = normalizedTypes.map((t) => new RegExp(`^${t}$`, "i"));
-    const usersByType = await User.find({ customerType: { $in: typeRegexes } }).select("_id");
+
+    // If Retailer is in types, also include users who do not have an explicit customerType (default retailers)
+    let userQuery;
+    if (normalizedTypes.some((t) => t.toLowerCase() === "retailer")) {
+      userQuery = {
+        $or: [
+          { customerType: { $in: typeRegexes } },
+          { customerType: { $exists: false } },
+          { customerType: null },
+          { customerType: "" }
+        ]
+      };
+    } else {
+      userQuery = { customerType: { $in: typeRegexes } };
+    }
+
+    const usersByType = await User.find(userQuery).select("_id");
     const users = (usersByType || []).map((user) => user._id);
 
     // Optional image support (uploaded via multer or raw URL)
@@ -108,7 +128,7 @@ const sendNotification = async (req, res) => {
 // Get All Notifications
 const getAllNotifications = async (req, res) => {
   try {
-    const rawUserId = req.params.userId || req.query.userId || req.query.id || req.user?.id;
+    const rawUserId = (req.params.userId || req.query.userId || req.query.id || req.user?.id || req.user?._id || "").toString().trim();
 
     if (!rawUserId) {
       return res.status(400).json({ success: false, message: "userId is required" });
@@ -116,25 +136,21 @@ const getAllNotifications = async (req, res) => {
 
     const user = await findUserByIdentifier(rawUserId);
     const userObjectId = user ? user._id : (mongoose.Types.ObjectId.isValid(rawUserId) ? new mongoose.Types.ObjectId(rawUserId) : null);
-    const customerType = user?.customerType;
+    
+    // Default customerType to 'Retailer' if undefined or empty
+    const customerType = (user?.customerType && String(user.customerType).trim()) || "Retailer";
 
     const queryConditions = [];
-    if (userObjectId) {
+    if (userObjectId && mongoose.Types.ObjectId.isValid(userObjectId)) {
       queryConditions.push({ users: userObjectId });
     }
     if (customerType) {
       queryConditions.push({ customerTypes: new RegExp(`^${customerType}$`, "i") });
     }
-
-    // If neither user nor valid ObjectId found, return empty data
-    if (queryConditions.length === 0) {
-      return res.status(200).json({ 
-        success: true, 
-        data: [], 
-        unreadCount: 0, 
-        message: "No notifications found for this user" 
-      });
-    }
+    // Also include broadcast / empty customerTypes if any
+    queryConditions.push({ customerTypes: { $in: ["All", "all", "ALL"] } });
+    queryConditions.push({ customerTypes: { $size: 0 } });
+    queryConditions.push({ customerTypes: { $exists: false } });
 
     const matchQuery = { $or: queryConditions };
 
@@ -149,10 +165,13 @@ const getAllNotifications = async (req, res) => {
 
     const userObjStr = userObjectId ? userObjectId.toString() : "";
     const rawUserIdStr = String(rawUserId);
+    const customUserIdStr = user?.userId ? String(user.userId) : "";
 
     notifications.forEach((notification) => {
       const readByArray = (notification.readBy || []).map((id) => id.toString());
-      notification.isRead = (userObjStr && readByArray.includes(userObjStr)) || readByArray.includes(rawUserIdStr);
+      notification.isRead = (userObjStr && readByArray.includes(userObjStr)) ||
+                            (rawUserIdStr && readByArray.includes(rawUserIdStr)) ||
+                            (customUserIdStr && readByArray.includes(customUserIdStr));
     });
 
     res.status(200).json({ 
@@ -192,7 +211,7 @@ const getNotificationById = async (req, res) => {
 // Mark All Notifications as Read for User
 const markAsReadNotification = async (req, res) => {
   try {
-    const rawUserId = req.params.userId || req.query.userId || req.body?.userId || req.user?.id;
+    const rawUserId = (req.params.userId || req.query.userId || req.body?.userId || req.user?.id || req.user?._id || "").toString().trim();
 
     if (!rawUserId) {
       return res.status(400).json({ success: false, message: "userId is required" });
@@ -205,11 +224,14 @@ const markAsReadNotification = async (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    const customerType = user?.customerType;
-    const queryConditions = [{ users: userObjectId }];
-    if (customerType) {
-      queryConditions.push({ customerTypes: new RegExp(`^${customerType}$`, "i") });
-    }
+    const customerType = (user?.customerType && String(user.customerType).trim()) || "Retailer";
+    const queryConditions = [
+      { users: userObjectId },
+      { customerTypes: new RegExp(`^${customerType}$`, "i") },
+      { customerTypes: { $in: ["All", "all", "ALL"] } },
+      { customerTypes: { $size: 0 } },
+      { customerTypes: { $exists: false } }
+    ];
 
     const matchQuery = {
       $or: queryConditions,
@@ -236,7 +258,7 @@ const markAsReadNotification = async (req, res) => {
 const markNotificationByIdAsRead = async (req, res) => {
   try {
     const { notificationId } = req.params;
-    const rawUserId = req.params.userId || req.query.userId || req.body?.userId || req.user?.id;
+    const rawUserId = (req.params.userId || req.query.userId || req.body?.userId || req.user?.id || req.user?._id || "").toString().trim();
     
     if (!rawUserId) {
       return res.status(400).json({ success: false, message: "userId is required" });
