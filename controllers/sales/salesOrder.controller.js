@@ -158,8 +158,18 @@ const getFormProducts = async (req, res) => {
 
     let customerType = "retailer";
     const targetUserId = req.query.customerId || req.query.userId;
-    if (targetUserId && mongoose.Types.ObjectId.isValid(targetUserId)) {
-      const customer = await User.findById(targetUserId).select("customerType");
+    if (targetUserId) {
+      const cleanId = String(targetUserId).trim();
+      let customer = null;
+      if (mongoose.Types.ObjectId.isValid(cleanId)) {
+        customer = await User.findById(cleanId).select("customerType");
+      }
+      if (!customer) {
+        customer = await User.findOne({ userId: cleanId }).select("customerType");
+      }
+      if (!customer) {
+        customer = await User.findOne({ phone: cleanId }).select("customerType");
+      }
       if (customer && customer.customerType) {
         customerType = customer.customerType;
       }
@@ -232,7 +242,7 @@ const createSalesOrder = async (req, res) => {
     const executive = req.salesExecutive;
     const { userId, products, discountPercentage = 0, orderRemark = "" } = req.body;
 
-    // 1. Validate customer ID presence and format
+    // 1. Validate customer ID presence and resolve customer
     if (!userId) {
       return res.status(400).json({
         success: false,
@@ -240,10 +250,29 @@ const createSalesOrder = async (req, res) => {
       });
     }
 
-    if (!mongoose.Types.ObjectId.isValid(userId)) {
+    let customer = null;
+    const cleanUserId = String(userId).trim();
+    if (mongoose.Types.ObjectId.isValid(cleanUserId)) {
+      customer = await User.findById(cleanUserId);
+    }
+    if (!customer) {
+      customer = await User.findOne({ userId: cleanUserId });
+    }
+    if (!customer) {
+      customer = await User.findOne({ phone: cleanUserId });
+    }
+
+    if (!customer) {
+      return res.status(404).json({
+        success: false,
+        message: "Customer not found",
+      });
+    }
+
+    if (customer.isBlock) {
       return res.status(400).json({
         success: false,
-        message: "Invalid Customer ID",
+        message: "This customer account is blocked and cannot place orders",
       });
     }
 
@@ -273,22 +302,6 @@ const createSalesOrder = async (req, res) => {
           message: `Invalid quantity for product ${productId}. Quantity must be 1 or more.`,
         });
       }
-    }
-
-    // 4. Validate customer existence and active status in DB
-    const customer = await User.findById(userId);
-    if (!customer) {
-      return res.status(404).json({
-        success: false,
-        message: "Customer not found",
-      });
-    }
-
-    if (customer.isBlock) {
-      return res.status(400).json({
-        success: false,
-        message: "This customer account is blocked and cannot place orders",
-      });
     }
 
     // 4.1 Verify customer is accessible to this executive (Retailer in city OR assigned Wholesaler)
@@ -331,7 +344,8 @@ const createSalesOrder = async (req, res) => {
       }
 
       const targetTaxType = req.body.taxType || "withTax";
-      const resolved = resolveProductPrice(productDoc, customer.customerType, targetTaxType);
+      const customerAccountType = (customer && customer.customerType && String(customer.customerType).trim()) || "retailer";
+      const resolved = resolveProductPrice(productDoc, customerAccountType, targetTaxType);
       const unitPrice = Number(resolved.price || 0);
       const lineTotal = Number((unitPrice * parsedQty).toFixed(2));
       calculatedSubTotal += lineTotal;

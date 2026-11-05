@@ -34,6 +34,7 @@ adminProductRouter.get('/getProductsCategoriesForSupplier',getCategoriesForSuppl
 
 adminProductRouter.get('/getProductById/:id',getAdminProductById)
 userProductRouter.get('/getProducts/:userId',getProducts)
+userProductRouter.get('/getProductById/:id/:userId',getProductById)
 userProductRouter.get('/getProductById/:id',getProductById)
 userProductRouter.get('/getProducts',getProductsForUser)
  

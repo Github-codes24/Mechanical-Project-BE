@@ -3,34 +3,50 @@ const Cart = require("../../models/cartModel"); // Import the Cart model
 const Product = require("../../models/productModel"); // Import the Product model (if needed)
 const User = require("../../models/userModel"); // Import the Product model (if needed)
 const { ServerDescription } = require("mongodb");
- 
+const { resolveProductPrice } = require("../../utils/productPricingHelper");
+
+// Helper to resolve user from string, phone, or ObjectId
+const resolveCartUser = async (rawUserId) => {
+  if (!rawUserId) return null;
+  const clean = String(rawUserId).trim();
+  let user = null;
+  if (mongoose.Types.ObjectId.isValid(clean)) {
+    user = await User.findById(clean);
+  }
+  if (!user) {
+    user = await User.findOne({ userId: clean });
+  }
+  if (!user) {
+    user = await User.findOne({ phone: clean });
+  }
+  return user;
+};
+
 const addProduct = async (req, res) => {
   try {
     const { userId, productId, quantity } = req.body;
- 
+
     // Validate input
     if (!userId || !productId || !quantity || quantity < 1) {
       return res.status(400).json({ message: "Invalid input", success: false });
     }
- 
-    // Validate MongoDB ObjectId for userId and productId
-    if (
-      !mongoose.Types.ObjectId.isValid(userId) ||
-      !mongoose.Types.ObjectId.isValid(productId)
-    ) {
+
+    // Validate productId
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
       return res
         .status(400)
-        .json({ message: "Invalid userId or productId", success: false });
+        .json({ message: "Invalid productId", success: false });
     }
- 
+
     // Check if the user exists
-    const userExists = await User.findById(userId);
+    const userExists = await resolveCartUser(userId);
     if (!userExists) {
       return res
         .status(404)
         .json({ message: "User not found", success: false });
     }
- 
+    const userObjectId = userExists._id;
+
     // Check if the product exists
     const product = await Product.findById(productId);
     if (!product) {
@@ -39,12 +55,12 @@ const addProduct = async (req, res) => {
         .json({ message: "Product not found", success: false });
     }
     // Find the user's cart
-    let cart = await Cart.findOne({ userId });
- 
+    let cart = await Cart.findOne({ userId: userObjectId });
+
     if (!cart) {
       // If no cart exists, create a new one
       cart = new Cart({
-        userId,
+        userId: userObjectId,
         items: [{ productId, quantity }],
         totalItems: 1,
       });
@@ -83,105 +99,122 @@ const addProduct = async (req, res) => {
  
 const getCart = async (req, res) => {
   try {
-    const { userId } = req.params;
- 
-    // Validate MongoDB ObjectId for userId
-    if (!mongoose.Types.ObjectId.isValid(userId)) {
-      return res
-        .status(400)
-        .json({ message: "Invalid userId", success: false });
-    }
- 
-    // Check if the user exists
-    const userExists = await User.findById(userId);
-    if (!userExists) {
-      return res
-        .status(404)
-        .json({ message: "User not found", success: false });
+    const rawUserId = (req.params.userId || req.query.userId || req.query.customerId || req.user?.id || "").toString().trim();
+
+    if (!rawUserId) {
+      return res.status(400).json({ message: "userId is required", success: false });
     }
 
-    const newCart = await Cart.findOne({userId:userId})
- 
+    const userExists = await resolveCartUser(rawUserId);
+    const userObjectId = userExists ? userExists._id : (mongoose.Types.ObjectId.isValid(rawUserId) ? new mongoose.Types.ObjectId(rawUserId) : null);
+    if (!userObjectId) {
+      return res.status(404).json({ message: "User not found", success: false });
+    }
+
+    const customerType = (userExists && userExists.customerType && String(userExists.customerType).trim()) || "retailer";
+
     // Find the user's cart
     const cart = await Cart.aggregate([
-      { $match: { userId: new mongoose.Types.ObjectId(userId) } },
+      { $match: { userId: userObjectId } },
       {
-      $lookup: {
-        from: "products",
-        localField: "items.productId",
-        foreignField: "_id",
-        as: "productDetails"
-      }
+        $lookup: {
+          from: "products",
+          localField: "items.productId",
+          foreignField: "_id",
+          as: "productDetails"
+        }
       },
       {
-      $addFields: {
-        productDetails: {
-        $map: {
-          input: "$productDetails",
-          as: "product",
-          in: {
-          _id: "$$product._id",
-          name: "$$product.name",
-          totalAmountWithTax: "$$product.totalAmountWithTax",
-          discount: "$$product.discount",
-          description: "$$product.description",
-          model: "$$product.model",
-          points: "$$product.points",
-          image: "$$product.image",
-          averageRating: "$$product.averageRating",
-          reviewCount: "$$product.reviewCount",
-          oldPrice: {
-            $add: [
-              "$$product.totalAmountWithTax",
-              { $multiply: ["$$product.totalAmountWithTax", { $divide: ["$$product.discount", 100] }] },
-            ],
-          },
-          deliveryCharge: "$$product.deliveryCharge",
-          discountedPrice: "$$product.totalAmountWithTax",
-          quantity: {
-            $arrayElemAt: [
-            "$items.quantity",
-            { $indexOfArray: ["$items.productId", "$$product._id"] }
-            ]
-          }
-          }
-        }
-        }
-      }
-      },
-      {
-      $project: {
-        userId: 1,
-        totalPrice: {
-          $sum: {
+        $addFields: {
+          productDetails: {
             $map: {
               input: "$productDetails",
-              as: "prod",
-              in: { $multiply: ["$$prod.totalAmountWithTax", "$$prod.quantity"] }
+              as: "product",
+              in: {
+                _id: "$$product._id",
+                name: "$$product.name",
+                price: "$$product.price",
+                totalAmountWithTax: "$$product.totalAmountWithTax",
+                totalAmountWithOutTax: "$$product.totalAmountWithOutTax",
+                wholesalerTaxInvoicePrice: "$$product.wholesalerTaxInvoicePrice",
+                wholesalerTaxInvoiceDiscount: "$$product.wholesalerTaxInvoiceDiscount",
+                wholesalerTaxInvoiceAmount: "$$product.wholesalerTaxInvoiceAmount",
+                wholesalerDeliveryNotePrice: "$$product.wholesalerDeliveryNotePrice",
+                wholesalerDeliveryNoteDiscount: "$$product.wholesalerDeliveryNoteDiscount",
+                wholesalerDeliveryNoteAmount: "$$product.wholesalerDeliveryNoteAmount",
+                retailerTaxInvoicePrice: "$$product.retailerTaxInvoicePrice",
+                retailerTaxInvoiceDiscount: "$$product.retailerTaxInvoiceDiscount",
+                retailerTaxInvoiceAmount: "$$product.retailerTaxInvoiceAmount",
+                retailerDeliveryNotePrice: "$$product.retailerDeliveryNotePrice",
+                retailerDeliveryNoteDiscount: "$$product.retailerDeliveryNoteDiscount",
+                retailerDeliveryNoteAmount: "$$product.retailerDeliveryNoteAmount",
+                tax: "$$product.tax",
+                discount: "$$product.discount",
+                description: "$$product.description",
+                model: "$$product.model",
+                points: "$$product.points",
+                image: "$$product.image",
+                averageRating: "$$product.averageRating",
+                reviewCount: "$$product.reviewCount",
+                deliveryCharge: "$$product.deliveryCharge",
+                quantity: {
+                  $arrayElemAt: [
+                    "$items.quantity",
+                    { $indexOfArray: ["$items.productId", "$$product._id"] }
+                  ]
+                }
+              }
             }
           }
-        },
-        totalItems: 1,
-        productDetails: 1
-      }
+        }
+      },
+      {
+        $project: {
+          userId: 1,
+          totalItems: 1,
+          productDetails: 1
+        }
       }
     ]);
-    if (!cart) {
-      return res
-        .status(404)
-        .json({ message: "Cart not found", success: false });
+
+    if (!cart || cart.length === 0) {
+      return res.status(200).json({
+        message: "Cart is empty",
+        cart: [],
+        success: true,
+      });
     }
- 
+
+    // Dynamically resolve product prices and calculate total according to customerType
+    let recalculatedTotalPrice = 0;
+    cart[0].productDetails = (cart[0].productDetails || []).map((prod) => {
+      const resolved = resolveProductPrice(prod, customerType, "withTax");
+      const qty = Number(prod.quantity) || 1;
+      const itemTotal = Number((resolved.totalAmountWithTax * qty).toFixed(2));
+      recalculatedTotalPrice += itemTotal;
+      return {
+        ...prod,
+        price: resolved.price,
+        discount: resolved.discount,
+        totalAmountWithTax: resolved.totalAmountWithTax,
+        totalAmountWithOutTax: resolved.totalAmountWithOutTax,
+        discountedPrice: resolved.totalAmountWithTax,
+        oldPrice: resolved.price,
+        amount: resolved.amount,
+        itemTotal,
+        pricing: resolved.pricing,
+      };
+    });
+    cart[0].totalPrice = recalculatedTotalPrice;
+
     res.status(200).json({
       message: "Cart retrieved successfully",
       cart,
       success: true,
     });
   } catch (error) {
-    console.log('error',error)
-    res
-      .status(500)
-      .json({ message: "Internal server error", error, success: false });
+    console.error("error in getCart:", error);
+    res.status(500).json({ message: "Internal server error", error: error.message, success: false });
   }
 };
  
@@ -194,27 +227,24 @@ const deleteProduct = async (req, res) => {
     if (!userId || !productId) {
       return res.status(400).json({ message: "Invalid input", success: false });
     }
- 
-    // Validate MongoDB ObjectId for userId and productId
-    if (
-      !mongoose.Types.ObjectId.isValid(userId) ||
-      !mongoose.Types.ObjectId.isValid(productId)
-    ) {
+
+    // Validate productId
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
       return res
         .status(400)
-        .json({ message: "Invalid userId or productId", success: false });
+        .json({ message: "Invalid productId", success: false });
     }
- 
+
     // Check if the user exists
-    const userExists = await User.findById(userId);
+    const userExists = await resolveCartUser(userId);
     if (!userExists) {
       return res
         .status(404)
         .json({ message: "User not found", success: false });
     }
- 
+
     // Find the user's cart
-    let cart = await Cart.findOne({ userId });
+    let cart = await Cart.findOne({ userId: userExists._id });
  
     if (!cart) {
       return res
@@ -269,27 +299,24 @@ const updateProductQuantity = async (req, res) => {
     if (!userId || !productId || quantity === undefined) {
       return res.status(400).json({ message: "Invalid input", success: false });
     }
- 
-    // Validate MongoDB ObjectId for userId and productId
-    if (
-      !mongoose.Types.ObjectId.isValid(userId) ||
-      !mongoose.Types.ObjectId.isValid(productId)
-    ) {
+
+    // Validate productId
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
       return res
         .status(400)
-        .json({ message: "Invalid userId or productId", success: false });
+        .json({ message: "Invalid productId", success: false });
     }
- 
+
     // Check if the user exists
-    const userExists = await User.findById(userId);
+    const userExists = await resolveCartUser(userId);
     if (!userExists) {
       return res
         .status(404)
         .json({ message: "User not found", success: false });
     }
- 
+
     // Find the user's cart
-    let cart = await Cart.findOne({ userId });
+    let cart = await Cart.findOne({ userId: userExists._id });
  
     if (!cart) {
       return res

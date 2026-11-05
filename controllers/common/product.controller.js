@@ -13,6 +13,23 @@ const { categories } = require("../../constants/categories");
 const Order = require("../../models/orderModel");
 const cloudinary = require("cloudinary").v2;
 const { calculateFinalAmount, getPricingMatrix, resolveProductPrice } = require("../../utils/productPricingHelper");
+
+// Helper to resolve user from string, phone, or ObjectId
+const findUserByIdentifier = async (identifier) => {
+  if (!identifier) return null;
+  const cleanId = String(identifier).trim();
+  let user = null;
+  if (mongoose.Types.ObjectId.isValid(cleanId)) {
+    user = await User.findById(cleanId);
+  }
+  if (!user) {
+    user = await User.findOne({ userId: cleanId });
+  }
+  if (!user) {
+    user = await User.findOne({ phone: cleanId });
+  }
+  return user;
+};
  
 //Add product
 const addProduct = async (req, res) => {
@@ -286,19 +303,19 @@ const updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
 
-    if(!id){
+    if (!id) {
       return res.status(400).json({
-        message:'id is required',
-        success:false,
-      })
+        message: "id is required",
+        success: false,
+      });
     }
- 
+
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res
         .status(400)
         .json({ success: false, message: "Invalid Product ID" });
     }
- 
+
     const {
       name,
       price,
@@ -311,178 +328,228 @@ const updateProduct = async (req, res) => {
       deliveryCharge,
       hsnCode,
       unitPerBox,
-     
+      supplierProductId,
+      wholesalerTaxInvoicePrice,
+      wholesalerTaxInvoiceDiscount,
+      wholesalerTaxInvoiceAmount,
+      wholesalerDeliveryNotePrice,
+      wholesalerDeliveryNoteDiscount,
+      wholesalerDeliveryNoteAmount,
+      retailerTaxInvoicePrice,
+      retailerTaxInvoiceDiscount,
+      retailerTaxInvoiceAmount,
+      retailerDeliveryNotePrice,
+      retailerDeliveryNoteDiscount,
+      retailerDeliveryNoteAmount,
     } = req.body;
-  
-    let  existingImages = req.body.existingImages
-    
-    // Handle file uploads
+
+    let existingImages = req.body.existingImages;
     let imageUrl = req.body.image || [];
- 
+
     if (req.files?.image) {
       const uploadedImages = req.files.image.map((file) => file.path);
       imageUrl = [...imageUrl, ...uploadedImages];
     }
-     
-   if(imageUrl.length>0){
-    if(!existingImages){
+
+    if (imageUrl.length > 0) {
+      if (!existingImages) {
+        return res.status(400).json({
+          message: "existingImages is required",
+          success: false,
+        });
+      }
+      try {
+        existingImages = typeof existingImages === "string" ? JSON.parse(existingImages) : existingImages;
+      } catch (e) {
+        existingImages = [existingImages];
+      }
+
+      if (!Array.isArray(existingImages)) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Existing images must be an array" });
+      }
+    }
+
+    if (existingImages && imageUrl.length <= 0) {
+      try {
+        existingImages = typeof existingImages === "string" ? JSON.parse(existingImages) : existingImages;
+      } catch (e) {
+        existingImages = [existingImages];
+      }
+      if (!Array.isArray(existingImages)) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Existing images must be an array" });
+      }
+    }
+
+    const product = await Product.findById(id);
+
+    if (!product) {
       return res.status(400).json({
-        message:'existingImages is required',
-        success:false
-      })
-    }
-    existingImages = JSON.parse(existingImages)
-
-    if (!Array.isArray(existingImages)) {
-      return res
-      .status(400)
-      .json({ success: false, message: "Existing images must be an array" });
-    }
-   }
-
-  if(existingImages && imageUrl.length<=0){
-    existingImages = JSON.parse(existingImages)
-    if (!Array.isArray(existingImages)) {
-      return res
-      .status(400)
-      .json({ success: false, message: "Existing images must be an array" });
-    }
-  }
-    const product = await Product.findById(id)
-
-    if(!product){
-      return res.status(400).json({
-        message:'product not found',
-        success:false
-      })
+        message: "product not found",
+        success: false,
+      });
     }
 
-    if(name) product.name = name
-
-    if(price){
-        product.price = parseFloat(price);
-        // Calculate totalAmountWithTax: first add tax, then apply discount
-        const priceValue = parseFloat(price);
-        const taxValue = product.tax || 0; // tax in percentage
-        const discountValue = product.discount || 0; // discount in percentage
-
-        // Add tax first
-        let priceWithTax = priceValue + (priceValue * (taxValue / 100));
-        // Then apply discount
-        let total = priceWithTax;
-        if (discountValue > 0) {
-          total = total - (total * (discountValue / 100));
-
-        }
-        let oldTotalAmountWithTax = product.totalAmountWithTax
-        product.totalAmountWithTax = total;
-
-        product.totalAmountWithOutTax =  discountValue > 0 ? priceValue - (priceValue * (discountValue / 100)) : priceValue;
-
-    }
-
-    if(tax){
-       product.tax = parseFloat(tax)  
-        // Calculate totalAmountWithTax: first add tax, then apply discount
-          const taxValue = parseFloat(tax);
-          const discountValue = product.discount || 0; // discount in percentage
-  
-          // Add tax first
-          let priceWithTax = product.price + (product.price * (taxValue / 100));
-          // Then apply discount
-          let total = priceWithTax;
-          if (discountValue > 0) {
-            total = total - (total * (discountValue / 100));
-          }
-          product.totalAmountWithTax = total;
-    }
-    
-    if(category) product.category = category.toLowerCase()
-    
-    if(model) product.model = model
-
-    if(description) product.description=description
- 
-    if(discount) {
-     product.discount = parseFloat(discount)
-      // Calculate totalAmountWithTax: first add tax, then apply discount
-        const discountValue = parseFloat(discount); // discount in percentage
-        const taxValue = product.tax || 0; // tax in percentage
-
-        // Add tax first
-        let priceWithTax = product.price + (product.price * (taxValue / 100));
-        // Then apply discount
-        let total = priceWithTax;
-        if (discountValue > 0) {
-          total = total - (total * (discountValue / 100));
-        }
-        product.totalAmountWithTax = total;
-        product.totalAmountWithOutTax =  discountValue > 0 ? product.price - (product.price * (discountValue / 100)) : product.price;
-    }
-
-    if(points) product.points = points
-    
-    if(deliveryCharge) product.deliveryCharge=deliveryCharge
-
-    if(hsnCode !== undefined) product.hsnCode = String(hsnCode).trim();
-    if(unitPerBox !== undefined && unitPerBox !== "") {
+    if (name !== undefined) product.name = name;
+    if (category !== undefined) product.category = category ? category.toLowerCase() : null;
+    if (model !== undefined) product.model = model;
+    if (description !== undefined) product.description = description;
+    if (points !== undefined) product.points = parseFloat(points) || 0;
+    if (hsnCode !== undefined) product.hsnCode = String(hsnCode).trim();
+    if (unitPerBox !== undefined && unitPerBox !== "") {
       product.unitPerBox = Math.max(1, parseInt(unitPerBox, 10) || 1);
     }
-    if (req.body.supplierProductId !== undefined) {
-      product.supplierProductId = req.body.supplierProductId && mongoose.Types.ObjectId.isValid(req.body.supplierProductId)
-        ? req.body.supplierProductId
+    if (supplierProductId !== undefined) {
+      product.supplierProductId = (supplierProductId && mongoose.Types.ObjectId.isValid(supplierProductId))
+        ? supplierProductId
         : null;
     }
 
-    if (imageUrl.length > 0) {
-      const filteredImages = product.image.filter(
+    const currentTax = tax !== undefined ? (parseFloat(tax) || 0) : (product.tax || 0);
+    const currentDelivery = deliveryCharge !== undefined ? (parseFloat(deliveryCharge) || 0) : (product.deliveryCharge || 0);
+    product.tax = currentTax;
+    product.deliveryCharge = currentDelivery;
+
+    // 1. Wholesaler Tax Invoice
+    if (wholesalerTaxInvoicePrice !== undefined && wholesalerTaxInvoicePrice !== "") {
+      product.wholesalerTaxInvoicePrice = parseFloat(wholesalerTaxInvoicePrice) || 0;
+    }
+    if (wholesalerTaxInvoiceDiscount !== undefined && wholesalerTaxInvoiceDiscount !== "") {
+      product.wholesalerTaxInvoiceDiscount = parseFloat(wholesalerTaxInvoiceDiscount) || 0;
+    }
+    if (wholesalerTaxInvoiceAmount !== undefined && wholesalerTaxInvoiceAmount !== "") {
+      product.wholesalerTaxInvoiceAmount = parseFloat(wholesalerTaxInvoiceAmount) || 0;
+    } else if (wholesalerTaxInvoicePrice !== undefined || wholesalerTaxInvoiceDiscount !== undefined || tax !== undefined || deliveryCharge !== undefined) {
+      product.wholesalerTaxInvoiceAmount = calculateFinalAmount(
+        product.wholesalerTaxInvoicePrice,
+        product.wholesalerTaxInvoiceDiscount,
+        currentTax,
+        currentDelivery,
+        false
+      );
+    }
+
+    // 2. Wholesaler Delivery Note
+    if (wholesalerDeliveryNotePrice !== undefined && wholesalerDeliveryNotePrice !== "") {
+      product.wholesalerDeliveryNotePrice = parseFloat(wholesalerDeliveryNotePrice) || 0;
+    } else if (wholesalerTaxInvoicePrice !== undefined) {
+      product.wholesalerDeliveryNotePrice = product.wholesalerTaxInvoicePrice;
+    }
+    if (wholesalerDeliveryNoteDiscount !== undefined && wholesalerDeliveryNoteDiscount !== "") {
+      product.wholesalerDeliveryNoteDiscount = parseFloat(wholesalerDeliveryNoteDiscount) || 0;
+    }
+    if (wholesalerDeliveryNoteAmount !== undefined && wholesalerDeliveryNoteAmount !== "") {
+      product.wholesalerDeliveryNoteAmount = parseFloat(wholesalerDeliveryNoteAmount) || 0;
+    } else if (wholesalerDeliveryNotePrice !== undefined || wholesalerDeliveryNoteDiscount !== undefined || deliveryCharge !== undefined) {
+      product.wholesalerDeliveryNoteAmount = calculateFinalAmount(
+        product.wholesalerDeliveryNotePrice,
+        product.wholesalerDeliveryNoteDiscount,
+        0,
+        currentDelivery,
+        true
+      );
+    }
+
+    // 3. Retailer Tax Invoice
+    if (retailerTaxInvoicePrice !== undefined && retailerTaxInvoicePrice !== "") {
+      product.retailerTaxInvoicePrice = parseFloat(retailerTaxInvoicePrice) || 0;
+    }
+    if (retailerTaxInvoiceDiscount !== undefined && retailerTaxInvoiceDiscount !== "") {
+      product.retailerTaxInvoiceDiscount = parseFloat(retailerTaxInvoiceDiscount) || 0;
+    }
+    if (retailerTaxInvoiceAmount !== undefined && retailerTaxInvoiceAmount !== "") {
+      product.retailerTaxInvoiceAmount = parseFloat(retailerTaxInvoiceAmount) || 0;
+    } else if (retailerTaxInvoicePrice !== undefined || retailerTaxInvoiceDiscount !== undefined || tax !== undefined || deliveryCharge !== undefined) {
+      product.retailerTaxInvoiceAmount = calculateFinalAmount(
+        product.retailerTaxInvoicePrice,
+        product.retailerTaxInvoiceDiscount,
+        currentTax,
+        currentDelivery,
+        false
+      );
+    }
+
+    // 4. Retailer Delivery Note
+    if (retailerDeliveryNotePrice !== undefined && retailerDeliveryNotePrice !== "") {
+      product.retailerDeliveryNotePrice = parseFloat(retailerDeliveryNotePrice) || 0;
+    } else if (retailerTaxInvoicePrice !== undefined) {
+      product.retailerDeliveryNotePrice = product.retailerTaxInvoicePrice;
+    }
+    if (retailerDeliveryNoteDiscount !== undefined && retailerDeliveryNoteDiscount !== "") {
+      product.retailerDeliveryNoteDiscount = parseFloat(retailerDeliveryNoteDiscount) || 0;
+    }
+    if (retailerDeliveryNoteAmount !== undefined && retailerDeliveryNoteAmount !== "") {
+      product.retailerDeliveryNoteAmount = parseFloat(retailerDeliveryNoteAmount) || 0;
+    } else if (retailerDeliveryNotePrice !== undefined || retailerDeliveryNoteDiscount !== undefined || deliveryCharge !== undefined) {
+      product.retailerDeliveryNoteAmount = calculateFinalAmount(
+        product.retailerDeliveryNotePrice,
+        product.retailerDeliveryNoteDiscount,
+        0,
+        currentDelivery,
+        true
+      );
+    }
+
+    // Sync legacy fallback fields
+    if (price !== undefined && price !== "") {
+      product.price = parseFloat(price) || 0;
+    } else if (product.retailerTaxInvoicePrice > 0) {
+      product.price = product.retailerTaxInvoicePrice;
+    } else if (product.wholesalerTaxInvoicePrice > 0) {
+      product.price = product.wholesalerTaxInvoicePrice;
+    }
+
+    if (discount !== undefined && discount !== "") {
+      product.discount = parseFloat(discount) || 0;
+    } else if (product.retailerTaxInvoiceDiscount !== undefined) {
+      product.discount = product.retailerTaxInvoiceDiscount;
+    }
+
+    product.totalAmountWithTax = product.retailerTaxInvoiceAmount || calculateFinalAmount(product.price, product.discount, currentTax, currentDelivery, false);
+    product.totalAmountWithOutTax = product.retailerDeliveryNoteAmount || calculateFinalAmount(product.price, product.discount, 0, currentDelivery, true);
+
+    if (imageUrl.length > 0 && Array.isArray(existingImages)) {
+      const filteredImages = (product.image || []).filter(
         (img) => !existingImages.includes(img)
       );
-      // Delete filtered images from Cloudinary
       for (const image of filteredImages) {
-        const publicId = image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/"); // Extract public ID from the URL
-        await cloudinary.uploader.destroy(publicId, (error, result) => {
-          if (error) {
-            console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
-          } else {
-            console.log(`Image ${publicId} deleted from Cloudinary:`, result);
+        try {
+          const publicId = image.split("/upload/")[1]?.split(".")[0]?.split("/").slice(1).join("/");
+          if (publicId) {
+            await cloudinary.uploader.destroy(publicId);
           }
-        });
+        } catch (delErr) {
+          console.error("Cloudinary delete error:", delErr);
+        }
       }
-      existingImages = [...existingImages, ...imageUrl];
+      product.image = [...existingImages, ...imageUrl];
+    } else if (existingImages && imageUrl.length <= 0) {
+      const filteredImages = (product.image || []).filter(
+        (img) => !existingImages.includes(img)
+      );
+      for (const image of filteredImages) {
+        try {
+          const publicId = image.split("/upload/")[1]?.split(".")[0]?.split("/").slice(1).join("/");
+          if (publicId) {
+            await cloudinary.uploader.destroy(publicId);
+          }
+        } catch (delErr) {
+          console.error("Cloudinary delete error:", delErr);
+        }
+      }
       product.image = existingImages;
     }
 
-    // Get filteredImages that are in product.image but not in existingImages
-    
-
-    if(existingImages && imageUrl.length<=0){
-      const filteredImages = product.image.filter(
-        (img) => !existingImages.includes(img)
-      );
-      // Delete filtered images from Cloudinary
-      for (const image of filteredImages) {
-        const publicId = image.split("/upload/")[1].split(".")[0].split("/").slice(1).join("/");  // Extract public ID from the URL
-        await cloudinary.uploader.destroy(publicId, (error, result) => {
-          if (error) {
-            console.error(`Error deleting image ${publicId} from Cloudinary:`, error);
-          } else {
-            console.log(`Image ${publicId} deleted from Cloudinary:`, result);
-          }
-        });
-      }
-      product.image=existingImages
-    } 
-
-    
-
-    const updatedProduct = await product.save()
+    const updatedProduct = await product.save();
     if (!updatedProduct) {
       return res
         .status(404)
         .json({ success: false, message: "Product not found" });
     }
- 
+
     res.status(200).json({
       success: true,
       message: "Product updated successfully",
@@ -490,10 +557,10 @@ const updateProduct = async (req, res) => {
     });
   } catch (error) {
     console.error("Error updating product:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
+    res.status(500).json({ success: false, message: "Internal server error", error: error.message });
   }
 };
- 
+
 // User get all products
 const getProducts = async (req, res) => {
   try {
@@ -519,19 +586,9 @@ const getProducts = async (req, res) => {
     const pageSize = parseInt(limit) || 10;
 
     let user = null;
-    if (userId) {
-      if (!mongoose.Types.ObjectId.isValid(userId)) {
-        return res
-          .status(400)
-          .json({ success: false, message: "Invalid userId format" });
-      }
-
-      user = await User.findById(userId);
-      if (!user) {
-        return res
-          .status(404)
-          .json({ success: false, message: "User not found" });
-      }
+    const targetUserId = userId || req.query?.userId || req.query?.customerId || req.user?.id;
+    if (targetUserId) {
+      user = await findUserByIdentifier(targetUserId);
     }
 
     const matchConditions = [];
@@ -751,9 +808,7 @@ const getProductsForUser = async (req, res) => {
     let user = null;
     const targetUserId = userId || req.query?.userId || req.query?.customerId || req.user?.id;
     if (targetUserId) {
-      if (mongoose.Types.ObjectId.isValid(targetUserId)) {
-        user = await User.findById(targetUserId);
-      }
+      user = await findUserByIdentifier(targetUserId);
     }
 
     const matchConditions = [
@@ -946,66 +1001,48 @@ const getProductsForUser = async (req, res) => {
 const getProductById = async (req, res) => {
   try {
     const { id } = req.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
       return res
         .status(400)
         .json({ success: false, message: "Invalid Product ID" });
     }
- 
-    const query = [
-      { $match: { _id: new mongoose.Types.ObjectId(id) } },
-      {
-        $addFields: {
-          oldPrice: {
-            $add: [
-              "$totalAmountWithTax",
-              { $multiply: ["$totalAmountWithTax", { $divide: ["$discount", 100] }] },
-            ],
-          },
-        },
-      },
-    ];
 
-    query.push({
-      $addFields: {
-        shareableLink:`https://neargud-be.onrender.com/api/admin/products/getProductById/${id}`,
-      }
-    })
+    const rawUserId = req.query?.userId || req.query?.customerId || req.params?.userId || req.user?.id;
+    let user = null;
+    if (rawUserId) {
+      user = await findUserByIdentifier(rawUserId);
+    }
+    const customerType = (user && user.customerType && String(user.customerType).trim()) || (req.query?.customerType && String(req.query.customerType).trim()) || 'retailer';
 
-    query.push({
-      $project: {
-        _id: 1,
-        name: 1,
-        price: 1,
-        description: 1,
-        image: 1,
-        discount: 1,
-        points: 1,
-        averageRating: 1,
-        reviewCount: 1,
-        discountedPrice:"$totalAmountWithTax",
-        oldPrice:1,
-        deliveryCharge:1,
-        category: 1,
-        shareableLink:1,
-      },
-    });
- 
-    const product = await Product.aggregate(query);
- 
-    if (!product.length) {
+    const product = await Product.findById(id).lean();
+
+    if (!product) {
       return res
         .status(404)
         .json({ success: false, message: "Product not found" });
     }
- 
-    res.status(200).json({ success: true, data: product[0] });
+
+    const resolved = resolveProductPrice(product, customerType, 'withTax');
+    const mappedProduct = {
+      ...product,
+      price: resolved.price,
+      discount: resolved.discount,
+      totalAmountWithTax: resolved.totalAmountWithTax,
+      totalAmountWithOutTax: resolved.totalAmountWithOutTax,
+      discountedPrice: resolved.totalAmountWithTax,
+      oldPrice: resolved.price,
+      amount: resolved.amount,
+      pricing: resolved.pricing,
+      shareableLink: `https://neargud-be.onrender.com/api/admin/products/getProductById/${id}`,
+    };
+
+    return res.status(200).json({ success: true, data: mappedProduct });
   } catch (error) {
-    console.error("Error fetching product:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
+    console.error("Error fetching product by ID:", error);
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
- 
+
 // admin getAllProducts
 const getAdminProducts = async (req, res) => {
   try {

@@ -49,22 +49,27 @@ const createOrder = async (req, res) => {
       });
     }
 
-    // Validate MongoDB ObjectId for userId
-    if (!mongoose.Types.ObjectId.isValid(userId)) {
-      return res.status(400).json({
-        message: "Invalid userId",
-        success: false,
-      });
+    // Resolve user by ObjectId, userId, or phone
+    let userExists = null;
+    const cleanUserId = String(userId).trim();
+    if (mongoose.Types.ObjectId.isValid(cleanUserId)) {
+      userExists = await User.findById(cleanUserId);
+    }
+    if (!userExists) {
+      userExists = await User.findOne({ userId: cleanUserId });
+    }
+    if (!userExists) {
+      userExists = await User.findOne({ phone: cleanUserId });
     }
 
-    // Check if the user exists
-    const userExists = await User.findById(userId);
     if (!userExists) {
       return res.status(404).json({
         message: "User not found",
         success: false,
       });
     }
+
+    const resolvedUserId = userExists._id;
 
     // Blocked user cannot place orders
     if (userExists.isBlock) {
@@ -142,10 +147,9 @@ const createOrder = async (req, res) => {
       }
 
       // Resolve product price: dynamically resolve according to customer's account type (Wholesaler vs Retailer)
-      const resolved = resolveProductPrice(productDetails, userExists.customerType, "withTax");
-      const unitAmount = amount !== undefined && amount !== null && !isNaN(Number(amount))
-        ? Number(amount)
-        : Number(resolved.amount || productDetails.totalAmountWithTax || productDetails.price || 0);
+      const customerType = (userExists && userExists.customerType && String(userExists.customerType).trim()) || "retailer";
+      const resolved = resolveProductPrice(productDetails, customerType, "withTax");
+      const unitAmount = Number(resolved.amount || resolved.totalAmountWithTax || productDetails.totalAmountWithTax || productDetails.price || 0);
 
       const itemTotalAmount = productsTotalAmount !== undefined && productsTotalAmount !== null && !isNaN(Number(productsTotalAmount))
         ? Number(productsTotalAmount)
@@ -169,8 +173,8 @@ const createOrder = async (req, res) => {
         category: productDetails.category || null,
         description: productDetails.description || "",
         image: Array.isArray(productDetails.image) ? productDetails.image : (productDetails.image ? [productDetails.image] : []),
-        totalAmountWithTax: productDetails.totalAmountWithTax || unitAmount,
-        totalAmountWithOutTax: productDetails.totalAmountWithOutTax || unitAmount,
+        totalAmountWithTax: resolved.totalAmountWithTax || unitAmount,
+        totalAmountWithOutTax: resolved.totalAmountWithOutTax || unitAmount,
         deliveryCharge: productDetails.deliveryCharge || 0,
         withoutTax: false, // Always false for user orders
       });
@@ -199,7 +203,7 @@ const createOrder = async (req, res) => {
     const roundedPendingAmount = Number(Math.max(0, roundedTotalAmount - roundedPaidAmount).toFixed(2));
 
     const dummyOrder = new DummyOrder({
-      userId,
+      userId: resolvedUserId,
       date: date ? new Date(date) : new Date(),
       products: items,
       deliveryDetails: finalDeliveryDetails,
@@ -254,7 +258,7 @@ const createOrder = async (req, res) => {
     }
 
     // Update user's cart (clear user's cart after placing order)
-    await Cart.findOneAndDelete({ userId });
+    await Cart.findOneAndDelete({ userId: resolvedUserId });
 
     // Update user's total pending amount
     if (taxTypeForPayment === "withTax") {
@@ -700,16 +704,19 @@ const orderHistory = async (req, res) => {
     const pageSize = parseInt(limit) || 10;
     const skip = (currentPage - 1) * pageSize;
 
-    // Validate MongoDB ObjectId for userId
-    if (!mongoose.Types.ObjectId.isValid(userId)) {
-      return res.status(400).json({
-        message: "Invalid userId",
-        success: false,
-      });
+    // Resolve user by ObjectId, userId, or phone
+    let userExists = null;
+    const cleanUserId = String(userId).trim();
+    if (mongoose.Types.ObjectId.isValid(cleanUserId)) {
+      userExists = await User.findById(cleanUserId);
+    }
+    if (!userExists) {
+      userExists = await User.findOne({ userId: cleanUserId });
+    }
+    if (!userExists) {
+      userExists = await User.findOne({ phone: cleanUserId });
     }
 
-    // Check if the user exists
-    const userExists = await User.findById(userId);
     if (!userExists) {
       return res.status(404).json({
         message: "User not found",
@@ -717,8 +724,15 @@ const orderHistory = async (req, res) => {
       });
     }
 
-    const userObjId = mongoose.Types.ObjectId.isValid(userId) ? new mongoose.Types.ObjectId(userId) : null;
-    const userFilter = userObjId ? { $in: [userId, userObjId] } : userId;
+    const resolvedUserId = userExists._id;
+    const possibleUserIds = [
+      resolvedUserId,
+      resolvedUserId.toString(),
+      userExists.userId,
+      userExists.phone,
+      userId,
+    ].filter(Boolean);
+    const userFilter = { $in: possibleUserIds };
 
     // Fetch dummy orders for this user
     const dummyOrders = await DummyOrder.find({
@@ -938,22 +952,27 @@ const addOrder = async (req, res) => {
       });
     }
 
-    // Validate MongoDB ObjectId for userId
-    if (!mongoose.Types.ObjectId.isValid(userId)) {
-      return res.status(400).json({
-        message: "Invalid userId",
-        success: false,
-      });
+    // Resolve user by ObjectId, userId, or phone
+    let userExists = null;
+    const cleanUserId = String(userId).trim();
+    if (mongoose.Types.ObjectId.isValid(cleanUserId)) {
+      userExists = await User.findById(cleanUserId);
+    }
+    if (!userExists) {
+      userExists = await User.findOne({ userId: cleanUserId });
+    }
+    if (!userExists) {
+      userExists = await User.findOne({ phone: cleanUserId });
     }
 
-    // Check if the user exists
-    const userExists = await User.findById(userId);
     if (!userExists) {
       return res.status(404).json({
         message: "User not found",
         success: false,
       });
     }
+
+    const resolvedUserId = userExists._id;
 
     // Validate delivery details
     if (deliveryDetails) {
@@ -3316,22 +3335,27 @@ const paymentHistory = async (req, res) => {
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 20;
 
-    // Validate MongoDB ObjectId for userId
-    if (!mongoose.Types.ObjectId.isValid(userId)) {
-      return res.status(400).json({
-        message: "Invalid userId",
-        success: false,
-      });
+    // Resolve user by ObjectId, userId, or phone
+    let userExists = null;
+    const cleanUserId = String(userId).trim();
+    if (mongoose.Types.ObjectId.isValid(cleanUserId)) {
+      userExists = await User.findById(cleanUserId);
+    }
+    if (!userExists) {
+      userExists = await User.findOne({ userId: cleanUserId });
+    }
+    if (!userExists) {
+      userExists = await User.findOne({ phone: cleanUserId });
     }
 
-    // Check if the user exists
-    const userExists = await User.findById(userId);
     if (!userExists) {
       return res.status(404).json({
         message: "User not found",
         success: false,
       });
     }
+
+    const resolvedUserId = userExists._id;
 
     const getEffectiveTime = (p) => {
       const d = new Date(p.date || p.createdAt || Date.now());

@@ -170,6 +170,9 @@ exports.updateUser = async (req, res) => {
     if (!user) {
       user = await User.findOne({ userId });
     }
+    if (!user) {
+      user = await User.findOne({ phone: userId });
+    }
 
     if (!user) {
       return res.status(404).json({ success: false, message: "User not found" });
@@ -284,6 +287,9 @@ exports.getUserById = async (req, res) => {
       }
       if (!user) {
           user = await User.findOne({ userId }).populate("salesExecutiveId", "executiveName name email phone mobile mobileNumber employeeId profileImage image");
+      }
+      if (!user) {
+          user = await User.findOne({ phone: userId }).populate("salesExecutiveId", "executiveName name email phone mobile mobileNumber employeeId profileImage image");
       }
 
       if (!user) {
