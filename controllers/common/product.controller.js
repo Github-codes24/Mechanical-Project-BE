@@ -185,11 +185,11 @@ const makeProductVisibleOrHiddenForApp = async (req, res) => {
   try {
     const { id } = req.params;
 
-    if(!id){
+    if (!id) {
       return res.status(400).json({
-        message:'id is required',
-        success:false
-      })
+        message: "id is required",
+        success: false,
+      });
     }
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res
@@ -207,96 +207,18 @@ const makeProductVisibleOrHiddenForApp = async (req, res) => {
 
     product.isVisible = !product.isVisible; // Toggle visibility
 
-    // Multi-tier pricing updates
-    const currentTax = tax !== undefined ? (parseFloat(tax) || 0) : (product.tax || 0);
-    const currentDelivery = deliveryCharge !== undefined ? (parseFloat(deliveryCharge) || 0) : (product.deliveryCharge || 0);
-
-    if (req.body.wholesalerTaxInvoicePrice !== undefined) {
-      product.wholesalerTaxInvoicePrice = parseFloat(req.body.wholesalerTaxInvoicePrice) || 0;
-    }
-    if (req.body.wholesalerTaxInvoiceDiscount !== undefined) {
-      product.wholesalerTaxInvoiceDiscount = parseFloat(req.body.wholesalerTaxInvoiceDiscount) || 0;
-    }
-    if (req.body.wholesalerTaxInvoicePrice !== undefined || req.body.wholesalerTaxInvoiceDiscount !== undefined || tax !== undefined || deliveryCharge !== undefined) {
-      product.wholesalerTaxInvoiceAmount = calculateFinalAmount(
-        product.wholesalerTaxInvoicePrice,
-        product.wholesalerTaxInvoiceDiscount,
-        currentTax,
-        currentDelivery,
-        false
-      );
-    }
-
-    if (req.body.wholesalerDeliveryNotePrice !== undefined) {
-      product.wholesalerDeliveryNotePrice = parseFloat(req.body.wholesalerDeliveryNotePrice) || 0;
-    }
-    if (req.body.wholesalerDeliveryNoteDiscount !== undefined) {
-      product.wholesalerDeliveryNoteDiscount = parseFloat(req.body.wholesalerDeliveryNoteDiscount) || 0;
-    }
-    if (req.body.wholesalerDeliveryNotePrice !== undefined || req.body.wholesalerDeliveryNoteDiscount !== undefined || deliveryCharge !== undefined) {
-      product.wholesalerDeliveryNoteAmount = calculateFinalAmount(
-        product.wholesalerDeliveryNotePrice,
-        product.wholesalerDeliveryNoteDiscount,
-        0,
-        currentDelivery,
-        true
-      );
-    }
-
-    if (req.body.retailerTaxInvoicePrice !== undefined) {
-      product.retailerTaxInvoicePrice = parseFloat(req.body.retailerTaxInvoicePrice) || 0;
-    }
-    if (req.body.retailerTaxInvoiceDiscount !== undefined) {
-      product.retailerTaxInvoiceDiscount = parseFloat(req.body.retailerTaxInvoiceDiscount) || 0;
-    }
-    if (req.body.retailerTaxInvoicePrice !== undefined || req.body.retailerTaxInvoiceDiscount !== undefined || tax !== undefined || deliveryCharge !== undefined) {
-      product.retailerTaxInvoiceAmount = calculateFinalAmount(
-        product.retailerTaxInvoicePrice,
-        product.retailerTaxInvoiceDiscount,
-        currentTax,
-        currentDelivery,
-        false
-      );
-    }
-
-    if (req.body.retailerDeliveryNotePrice !== undefined) {
-      product.retailerDeliveryNotePrice = parseFloat(req.body.retailerDeliveryNotePrice) || 0;
-    }
-    if (req.body.retailerDeliveryNoteDiscount !== undefined) {
-      product.retailerDeliveryNoteDiscount = parseFloat(req.body.retailerDeliveryNoteDiscount) || 0;
-    }
-    if (req.body.retailerDeliveryNotePrice !== undefined || req.body.retailerDeliveryNoteDiscount !== undefined || deliveryCharge !== undefined) {
-      product.retailerDeliveryNoteAmount = calculateFinalAmount(
-        product.retailerDeliveryNotePrice,
-        product.retailerDeliveryNoteDiscount,
-        0,
-        currentDelivery,
-        true
-      );
-    }
-
-    // Keep legacy totalAmountWithTax and totalAmountWithOutTax synced
-    product.totalAmountWithTax = product.retailerTaxInvoiceAmount || product.wholesalerTaxInvoiceAmount || product.totalAmountWithTax;
-    product.totalAmountWithOutTax = product.retailerDeliveryNoteAmount || product.wholesalerDeliveryNoteAmount || product.totalAmountWithOutTax;
-    if (req.body.retailerTaxInvoicePrice !== undefined && req.body.retailerTaxInvoicePrice > 0) {
-      product.price = product.retailerTaxInvoicePrice;
-    }
-    if (req.body.retailerTaxInvoiceDiscount !== undefined) {
-      product.discount = product.retailerTaxInvoiceDiscount;
-    }
-
     const updatedProduct = await product.save();
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: `Product visibility updated to ${product.isVisible ? "visible" : "hidden"}`,
       data: updatedProduct,
     });
   } catch (error) {
     console.error("Error updating product visibility:", error);
-    res.status(500).json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error", error: error.message });
   }
-}
+};
  
 // Update product
 const updateProduct = async (req, res) => {

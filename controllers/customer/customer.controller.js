@@ -1365,8 +1365,17 @@ exports.adminUserBlockUnblock = async (req,res)=>{
       return res.status(400).json({ message: "User ID is required", success: false });
     }
  
-    // Find the user by userId
-    const user = await User.findById( userId );
+    let user = null;
+    const cleanId = String(userId).trim();
+    if (mongoose.Types.ObjectId.isValid(cleanId)) {
+      user = await User.findById(cleanId);
+    }
+    if (!user) {
+      user = await User.findOne({ userId: cleanId });
+    }
+    if (!user) {
+      user = await User.findOne({ phone: cleanId });
+    }
     
     if (!user) {
       return res.status(404).json({ message: "User not found", success: false });
@@ -1377,7 +1386,7 @@ exports.adminUserBlockUnblock = async (req,res)=>{
     await user.save();
  
     return res.status(200).json({ 
-      message: `User block status updated successfully`, 
+      message: `User ${user.isBlock ? "blocked" : "unblocked"} successfully`, 
       success: true, 
       userId: user.userId,
       isBlock: user.isBlock
