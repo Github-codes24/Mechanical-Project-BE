@@ -138,6 +138,13 @@ const createOrder = async (req, res) => {
         });
       }
 
+      if (productDetails.isVisible === false) {
+        return res.status(400).json({
+          message: `Product '${productDetails.name}' is currently unavailable`,
+          success: false,
+        });
+      }
+
       // Check product availability
       if (productDetails.stock < parsedQuantity) {
         return res.status(400).json({
@@ -1037,6 +1044,13 @@ const addOrder = async (req, res) => {
       if (!productDetails) {
         return res.status(404).json({
           message: `Product with ID ${productId} not found`,
+          success: false,
+        });
+      }
+
+      if (productDetails.isVisible === false) {
+        return res.status(400).json({
+          message: `Product '${productDetails.name}' is currently unavailable`,
           success: false,
         });
       }

@@ -78,6 +78,13 @@ const createOrder = async (req, res) => {
           success: false,
         });
       }
+
+      if (productDetails.isVisible === false) {
+        return res.status(400).json({
+          message: `Product '${productDetails.name}' is currently unavailable`,
+          success: false,
+        });
+      }
  
       // Calculate total price for the product
       const productTotal = productDetails.price * quantity;

@@ -54,6 +54,12 @@ const addProduct = async (req, res) => {
         .status(404)
         .json({ message: "Product not found", success: false });
     }
+
+    if (product.isVisible === false) {
+      return res
+        .status(400)
+        .json({ message: "Product is currently unavailable", success: false });
+    }
     // Find the user's cart
     let cart = await Cart.findOne({ userId: userObjectId });
 
@@ -157,6 +163,8 @@ const getCart = async (req, res) => {
                 averageRating: "$$product.averageRating",
                 reviewCount: "$$product.reviewCount",
                 deliveryCharge: "$$product.deliveryCharge",
+                isVisible: "$$product.isVisible",
+                isAvailable: { $ne: ["$$product.isVisible", false] },
                 quantity: {
                   $arrayElemAt: [
                     "$items.quantity",
@@ -203,6 +211,8 @@ const getCart = async (req, res) => {
         amount: resolved.amount,
         itemTotal,
         pricing: resolved.pricing,
+        isVisible: prod.isVisible !== false,
+        isAvailable: prod.isVisible !== false,
       };
     });
     cart[0].totalPrice = recalculatedTotalPrice;
@@ -341,6 +351,12 @@ const updateProductQuantity = async (req, res) => {
       return res
         .status(404)
         .json({ message: "Product not found", success: false });
+    }
+
+    if (quantity > 0 && product.isVisible === false) {
+      return res
+        .status(400)
+        .json({ message: "Product is currently unavailable", success: false });
     }
  
     // Subtract the old quantity's price from the totalPrice

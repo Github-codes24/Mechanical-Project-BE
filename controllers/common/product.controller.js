@@ -513,7 +513,9 @@ const getProducts = async (req, res) => {
       user = await findUserByIdentifier(targetUserId);
     }
 
-    const matchConditions = [];
+    const matchConditions = [
+      { isVisible: { $ne: false } },
+    ];
 
     // Filter by category or type
     const targetCategory = category !== undefined ? category : type;
@@ -734,7 +736,7 @@ const getProductsForUser = async (req, res) => {
     }
 
     const matchConditions = [
-      { isVisible: true },
+      { isVisible: { $ne: false } },
     ];
 
     // Filter by category or type
@@ -938,10 +940,10 @@ const getProductById = async (req, res) => {
 
     const product = await Product.findById(id).lean();
 
-    if (!product) {
+    if (!product || product.isVisible === false) {
       return res
         .status(404)
-        .json({ success: false, message: "Product not found" });
+        .json({ success: false, message: "Product not found or currently unavailable" });
     }
 
     const resolved = resolveProductPrice(product, customerType, 'withTax');

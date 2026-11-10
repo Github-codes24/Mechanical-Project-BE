@@ -112,7 +112,7 @@ const getFormCustomers = async (req, res) => {
 const getFormCategories = async (req, res) => {
   try {
     const search = typeof req.query.search === "string" ? req.query.search.trim().toLowerCase() : "";
-    let categories = await Product.distinct("category");
+    let categories = await Product.distinct("category", { isVisible: { $ne: false } });
 
     // Clean and filter nulls/empties
     categories = categories
@@ -333,6 +333,13 @@ const createSalesOrder = async (req, res) => {
         return res.status(404).json({
           success: false,
           message: `Product with ID ${productId} not found`,
+        });
+      }
+
+      if (productDoc.isVisible === false) {
+        return res.status(400).json({
+          success: false,
+          message: `Product '${productDoc.name}' is currently unavailable/hidden for orders`,
         });
       }
 
