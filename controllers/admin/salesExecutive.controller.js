@@ -2,6 +2,10 @@ const mongoose = require("mongoose");
 const SalesExecutive = require("../../models/salesExecutiveModel");
 const SalesAttendance = require("../../models/salesAttendanceModel");
 const User = require("../../models/userModel");
+const Order = require("../../models/orderModel");
+const SalesOrder = require("../../models/salesOrderModel");
+const Payment = require("../../models/paymentModel");
+const SalesVisit = require("../../models/salesVisitModel");
 const {
   emitExecutiveAccountStatus,
   emitAttendanceUpdate,
@@ -691,10 +695,77 @@ const deleteSalesExecutive = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid Sales Executive ID format" });
     }
 
-    const deleted = await SalesExecutive.findByIdAndDelete(id);
-    if (!deleted) {
+    const execObjectId = new mongoose.Types.ObjectId(id);
+
+    // 1. Check if sales executive exists
+    const executive = await SalesExecutive.findById(execObjectId);
+    if (!executive) {
       return res.status(404).json({ success: false, message: "Sales Executive not found" });
     }
+
+    // 2. Check for associated business records / work history across all related collections
+    const [
+      assignedCustomersCount,
+      salesOrdersCount,
+      regularOrdersCount,
+      paymentsCount,
+      visitsCount,
+      attendanceCount,
+    ] = await Promise.all([
+      User.countDocuments({
+        $or: [
+          { salesExecutiveId: execObjectId },
+          { salesExecutiveIds: execObjectId },
+        ],
+      }),
+      SalesOrder.countDocuments({
+        $or: [
+          { salesExecutiveId: execObjectId },
+          { salesExecutive: execObjectId },
+        ],
+      }),
+      Order.countDocuments({ salesExecutiveId: execObjectId }),
+      Payment.countDocuments({ salesExecutiveId: execObjectId }),
+      SalesVisit.countDocuments({
+        $or: [
+          { salesExecutiveId: execObjectId },
+          { salesExecutive: execObjectId },
+        ],
+      }),
+      SalesAttendance.countDocuments({ executiveId: execObjectId }),
+    ]);
+
+    const totalOrdersCount = salesOrdersCount + regularOrdersCount;
+    const hasWorkHistory =
+      assignedCustomersCount > 0 ||
+      totalOrdersCount > 0 ||
+      paymentsCount > 0 ||
+      visitsCount > 0 ||
+      attendanceCount > 0;
+
+    if (hasWorkHistory) {
+      const records = [];
+      if (assignedCustomersCount > 0) records.push(`${assignedCustomersCount} assigned customer(s)`);
+      if (totalOrdersCount > 0) records.push(`${totalOrdersCount} order(s)`);
+      if (paymentsCount > 0) records.push(`${paymentsCount} payment collection(s)`);
+      if (visitsCount > 0) records.push(`${visitsCount} visit record(s)`);
+      if (attendanceCount > 0) records.push(`${attendanceCount} attendance shift(s)`);
+
+      return res.status(400).json({
+        success: false,
+        hasWorkHistory: true,
+        message: `Cannot delete '${executive.executiveName}'. They have existing work records (${records.join(", ")}). You can mark their account as 'Inactive' instead of deleting.`,
+        activity: {
+          customers: assignedCustomersCount,
+          orders: totalOrdersCount,
+          payments: paymentsCount,
+          visits: visitsCount,
+          attendance: attendanceCount,
+        },
+      });
+    }
+
+    const deleted = await SalesExecutive.findByIdAndDelete(id);
 
     return res.status(200).json({
       success: true,
