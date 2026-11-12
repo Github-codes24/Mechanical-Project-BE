@@ -66,11 +66,16 @@ function buildInvoicePdf(invoiceData, streamOrRes) {
         orderData.withoutTax === true ||
         orderData.taxType === "withoutTax";
 
+      const dmc = companyConfig.deliveryMemoConfig || {};
+
       // Seller / Company details
       const seller = {
         companyName:
-          companyConfig.companyName || "MAHARASHTRA AUTO SALES CORPORATION",
+          (isDeliveryMemo && dmc.companyName) ||
+          companyConfig.companyName ||
+          "MAHARASHTRA AUTO SALES CORPORATION",
         worksAddress:
+          (isDeliveryMemo && dmc.address) ||
           companyConfig.worksAddress ||
           "Work At :- KH 202, Ramkrishna Nagr ,Wadi, Nagpur- 440 023 - Maharashtra State Code : 27",
         registeredAddress:
@@ -79,7 +84,14 @@ function buildInvoicePdf(invoiceData, streamOrRes) {
         gstin: companyConfig.gstin || "27BOMPG0499G1ZO",
         state: companyConfig.state || "Maharashtra",
         stateCode: companyConfig.stateCode || "27",
-        phone: companyConfig.phone || "9921118893",
+        phone:
+          (isDeliveryMemo && dmc.phone) ||
+          companyConfig.phone ||
+          "9921118893",
+        email:
+          (isDeliveryMemo && dmc.email) ||
+          companyConfig.email ||
+          "fortuneoil01@gmail.com",
         bankDetails: {
           bankName:
             companyConfig.bankDetails?.bankName || "Punjab National Bank",
@@ -89,16 +101,22 @@ function buildInvoicePdf(invoiceData, streamOrRes) {
           branch: companyConfig.bankDetails?.branch || "WADI,NAGPUR-440023",
           place: companyConfig.bankDetails?.place || "NAGPUR",
         },
-        terms: Array.isArray(companyConfig.termsAndConditions)
+        terms: isDeliveryMemo
+          ? [dmc.note || "Goods Once Sold will not be taken Back"]
+          : Array.isArray(companyConfig.termsAndConditions)
           ? companyConfig.termsAndConditions
           : [
               "Goods Once Sold Will Not Be Taken Back",
               "Rate & Delivery Ex-Factory. Interest @18% P.A. Will Be Charged If Payment Not Made Within 20 Days.",
               "Subject To NAGPUR Jurisdiction.",
             ],
-        declaration:
-          companyConfig.declaration ||
-          "Certified That The Particulars Given Above Are True And Correct",
+        declaration: isDeliveryMemo
+          ? ""
+          : companyConfig.declaration ||
+            "Certified That The Particulars Given Above Are True And Correct",
+        signatoryLabel:
+          (isDeliveryMemo && dmc.signatoryLabel) ||
+          `For, ${companyConfig.companyName || "Maharashtra Auto Sales Corporation"}`,
       };
 
       // Buyer details

@@ -122,6 +122,58 @@ const companyInvoiceConfigSchema = new mongoose.Schema(
       default: "Certified That The Particulars Given Above Are True And Correct",
     },
 
+    // Delivery Memo Configuration (Slip Format matching physical memo)
+    deliveryMemoConfig: {
+      memoTitle: {
+        type: String,
+        trim: true,
+        default: "Delivery Memo",
+      },
+      companyName: {
+        type: String,
+        trim: true,
+        default: "MAHARASHTRA AUTO SALES CORPORATION",
+      },
+      phone: {
+        type: String,
+        trim: true,
+        default: "+91 9921118883",
+      },
+      address: {
+        type: String,
+        trim: true,
+        default: "Near Punyai Hall, Ramkrishna Nagar, Dattawadi, Nagpur-23",
+      },
+      email: {
+        type: String,
+        trim: true,
+        default: "fortuneoil01@gmail.com",
+      },
+      website: {
+        type: String,
+        trim: true,
+        default: "www.indiamart.com/maharashtraautosalescorporation",
+      },
+      note: {
+        type: String,
+        trim: true,
+        default: "Goods Once Sold will not be taken Back",
+      },
+      signatoryLabel: {
+        type: String,
+        trim: true,
+        default: "For Maharashtra Auto Sales Corporation",
+      },
+      logo: {
+        type: String,
+        default: null,
+      },
+      signatureImage: {
+        type: String,
+        default: null,
+      },
+    },
+
     // Status flag: whether invoice configuration is complete and enabled
     isConfigured: {
       type: Boolean,

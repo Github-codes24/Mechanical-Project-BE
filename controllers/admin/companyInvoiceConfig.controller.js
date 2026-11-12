@@ -24,6 +24,18 @@ const DEFAULT_CONFIG = {
     "Subject To NAGPUR Jurisdiction.",
   ],
   declaration: "Certified That The Particulars Given Above Are True And Correct",
+  deliveryMemoConfig: {
+    memoTitle: "Delivery Memo",
+    companyName: "MAHARASHTRA AUTO SALES CORPORATION",
+    phone: "+91 9921118883",
+    address: "Near Punyai Hall, Ramkrishna Nagar, Dattawadi, Nagpur-23",
+    email: "fortuneoil01@gmail.com",
+    website: "www.indiamart.com/maharashtraautosalescorporation",
+    note: "Goods Once Sold will not be taken Back",
+    signatoryLabel: "For Maharashtra Auto Sales Corporation",
+    logo: null,
+    signatureImage: null,
+  },
   isConfigured: true,
 };
 
@@ -56,6 +68,12 @@ const getCompanyInvoiceConfig = async (req, res) => {
 
     if (!config) {
       config = await CompanyInvoiceConfig.create(DEFAULT_CONFIG);
+    } else if (!config.deliveryMemoConfig || !config.deliveryMemoConfig.memoTitle) {
+      config.deliveryMemoConfig = {
+        ...DEFAULT_CONFIG.deliveryMemoConfig,
+        ...(config.deliveryMemoConfig?.toObject ? config.deliveryMemoConfig.toObject() : config.deliveryMemoConfig || {}),
+      };
+      await config.save().catch(() => {});
     }
 
     const isConfigured = checkIsConfigured(config);
@@ -150,6 +168,32 @@ const updateCompanyInvoiceConfig = async (req, res) => {
     if (body.alternatePhone !== undefined) config.alternatePhone = body.alternatePhone.trim();
     if (body.email !== undefined) config.email = body.email.trim();
     if (body.declaration !== undefined) config.declaration = body.declaration.trim();
+
+    // Process Delivery Memo Configuration
+    if (body.deliveryMemoConfig) {
+      let dmc = body.deliveryMemoConfig;
+      if (typeof dmc === "string") {
+        try {
+          dmc = JSON.parse(dmc);
+        } catch {
+          dmc = {};
+        }
+      }
+      if (typeof dmc === "object" && dmc !== null) {
+        config.deliveryMemoConfig = {
+          memoTitle: dmc.memoTitle !== undefined ? String(dmc.memoTitle).trim() : (config.deliveryMemoConfig?.memoTitle || "Delivery Memo"),
+          companyName: dmc.companyName !== undefined ? String(dmc.companyName).trim() : (config.deliveryMemoConfig?.companyName || config.companyName || "MAHARASHTRA AUTO SALES CORPORATION"),
+          phone: dmc.phone !== undefined ? String(dmc.phone).trim() : (config.deliveryMemoConfig?.phone || config.phone || "+91 9921118883"),
+          address: dmc.address !== undefined ? String(dmc.address).trim() : (config.deliveryMemoConfig?.address || config.worksAddress || "Near Punyai Hall, Ramkrishna Nagar, Dattawadi, Nagpur-23"),
+          email: dmc.email !== undefined ? String(dmc.email).trim() : (config.deliveryMemoConfig?.email || config.email || "fortuneoil01@gmail.com"),
+          website: dmc.website !== undefined ? String(dmc.website).trim() : (config.deliveryMemoConfig?.website || "www.indiamart.com/maharashtraautosalescorporation"),
+          note: dmc.note !== undefined ? String(dmc.note).trim() : (config.deliveryMemoConfig?.note || "Goods Once Sold will not be taken Back"),
+          signatoryLabel: dmc.signatoryLabel !== undefined ? String(dmc.signatoryLabel).trim() : (config.deliveryMemoConfig?.signatoryLabel || `For ${config.companyName || "Maharashtra Auto Sales Corporation"}`),
+          logo: dmc.logo !== undefined ? dmc.logo : config.deliveryMemoConfig?.logo || null,
+          signatureImage: dmc.signatureImage !== undefined ? dmc.signatureImage : config.deliveryMemoConfig?.signatureImage || null,
+        };
+      }
+    }
 
     // Process Terms & Conditions
     if (body.termsAndConditions) {
