@@ -1503,6 +1503,134 @@ const viewSupplierOrderSummaryDetails = async (req, res) => {
   }
 };
 
+// Get Supplier Order Invoice Details for Printing & Preview
+const getSupplierOrderInvoice = async (req, res) => {
+  try {
+    const { invoiceId, orderId } = req.params;
+    const lookupId = (invoiceId || orderId || "").toString().trim();
+
+    if (!lookupId) {
+      return res.status(400).json({
+        message: "Invoice number or Order ID is required",
+        success: false,
+      });
+    }
+
+    // Lookup by invoiceNumber, orderId, or MongoDB _id
+    const query = [
+      { invoiceNumber: lookupId },
+      { orderId: lookupId },
+    ];
+    if (mongoose.Types.ObjectId.isValid(lookupId)) {
+      query.unshift({ _id: new mongoose.Types.ObjectId(lookupId) });
+    }
+
+    const order = await SupplierOrder.findOne({ $or: query })
+      .populate("supplierId", "supplier_name supplier_Mobile supplier_address supplier_email gstNumber")
+      .populate("products.productId", "category name model");
+
+    if (!order) {
+      return res.status(404).json({
+        message: `Supplier order with identifier '${lookupId}' not found`,
+        success: false,
+      });
+    }
+
+    const supplier = order.supplierId;
+    const userDetails = {
+      name: order.supplierName || supplier?.supplier_name || "N/A",
+      phone: order.supplierMobile || supplier?.supplier_Mobile || "N/A",
+      email: order.supplierEmail || supplier?.supplier_email || "N/A",
+      address: order.supplierAddress || supplier?.supplier_address || "N/A",
+      gstNumber: order.gstNumber || supplier?.gstNumber || "URP",
+    };
+
+    let calculatedSubtotal = 0;
+    let calculatedTax = 0;
+    const products = (order.products || []).map((p) => {
+      const qty = Number(p.quantity) || 1;
+      const rate = Number(p.amount) || 0;
+      const isNoTax = p.withoutTax === true;
+      const taxPct = Number(p.taxPercentage) || 0;
+      const lineTotal = Number(p.productsTotalAmount) || (qty * rate);
+
+      let lineTax = 0;
+      if (!isNoTax && taxPct > 0) {
+        lineTax = Math.round(((lineTotal * taxPct) / 100) * 100) / 100;
+      }
+
+      calculatedSubtotal += lineTotal;
+      calculatedTax += lineTax;
+
+      const productRef = p.productId;
+      const category = p.category || productRef?.category || "General";
+
+      return {
+        productId: productRef?._id || p.productId,
+        productName: p.productName || productRef?.name || "Unknown Product",
+        category,
+        quantity: qty,
+        amount: rate,
+        taxPercentage: taxPct,
+        taxAmount: lineTax,
+        withoutTax: isNoTax,
+        totalAmount: lineTotal + lineTax,
+      };
+    });
+
+    const isAllWithoutTax = products.length > 0 ? products.every((p) => p.withoutTax) : false;
+    const finalPrice = calculatedSubtotal;
+    const taxAmount = isAllWithoutTax ? 0 : calculatedTax;
+    const grandTotal = Number(order.totalAmount) || (finalPrice + taxAmount);
+    const paidAmount = Number(order.amountPaid) || 0;
+    const pendingAmount =
+      Number(order.outstandingAmount) !== undefined && !isNaN(Number(order.outstandingAmount))
+        ? Number(order.outstandingAmount)
+        : Math.max(0, grandTotal - paidAmount);
+
+    const amountPaid =
+      order.paymentInstallments && order.paymentInstallments.length > 0
+        ? order.paymentInstallments.map((inst, i) => ({
+            amount: inst.amount,
+            date: inst.date,
+            mode: inst.mode || "Payment",
+            remark: inst.remark || "",
+          }))
+        : paidAmount > 0
+        ? [{ amount: paidAmount, date: order.date || order.createdAt }]
+        : [];
+
+    const result = {
+      invoiceNo: order.invoiceNumber || order.orderId,
+      orderId: order.orderId,
+      invoiceDate: order.date || order.createdAt,
+      userDetails,
+      products,
+      finalPrice,
+      taxAmount,
+      totalAmount: grandTotal,
+      amountPaid,
+      pendingAmount,
+      withoutTax: isAllWithoutTax,
+      orderRemark: order.orderRemark || "",
+    };
+
+    return res.status(200).json({
+      message: "Supplier order invoice retrieved successfully",
+      result,
+      data: result,
+      success: true,
+    });
+  } catch (error) {
+    console.error("Error fetching supplier order invoice:", error);
+    return res.status(500).json({
+      message: "Internal server error while fetching supplier invoice",
+      error: error.message,
+      success: false,
+    });
+  }
+};
+
 // Delete Supplier Order
 const deleteOrder = async (req, res) => {
   try {
@@ -2149,6 +2277,7 @@ module.exports = {
     
     supplierOrderSummary,
     viewSupplierOrderSummaryDetails,
+    getSupplierOrderInvoice,
     deleteOrder,
     getAllSuppliersFromPayments,
     getSupplierPayments,

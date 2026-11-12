@@ -18,6 +18,7 @@ const {
     getAllSuppliersWithSpecificFields,
     supplierOrderSummary,
     viewSupplierOrderSummaryDetails,
+    getSupplierOrderInvoice,
     deleteOrder,
     getAllSuppliersFromPayments,
     getSupplierPayments,
@@ -27,8 +28,12 @@ const supplierOrderRouter = express.Router();
 
 //summary routes
 supplierOrderRouter.get('/summary', supplierOrderSummary);
+supplierOrderRouter.get('/summary/invoice/:invoiceId', getSupplierOrderInvoice);
 supplierOrderRouter.get('/summary/:orderId', viewSupplierOrderSummaryDetails);
 supplierOrderRouter.delete('/deleteSummary/:orderId', deleteOrder);
+
+// Invoice route for printing & preview
+supplierOrderRouter.get('/invoice/:invoiceId', getSupplierOrderInvoice);
 // Order routes
 
 supplierOrderRouter.post('/create', createOrder);

@@ -3,6 +3,7 @@ const Product = require("../../models/productModel");
 const { resolveProductPrice } = require("../../utils/productPricingHelper");
 const Order = require("../../models/orderModel");
 const Payment = require("../../models/paymentModel");
+const SupplierOrder = require("../../models/supplierOrderModel");
 
 const { default: mongoose } = require("mongoose");
 const User = require("../../models/userModel");
@@ -2657,18 +2658,115 @@ const invoice = async (req, res) => {
     const { orderId } = req.params; // Extract orderId from request parameters
     const { withoutTax } = req.query;
 
+    let order = null;
+
     // Validate MongoDB ObjectId for orderId
-    if (!mongoose.Types.ObjectId.isValid(orderId)) {
-      return res.status(400).json({
-        message: "Invalid orderId",
-        success: false,
-      });
+    if (mongoose.Types.ObjectId.isValid(orderId)) {
+      order = await Order.findById(orderId).populate("userId");
     }
 
-    // Fetch the order details with populated user
-    const order = await Order.findById(orderId).populate("userId");
-
     if (!order) {
+      // Check if this identifier corresponds to a Supplier Order (by invoiceNumber, orderId, or _id)
+      const query = [
+        { invoiceNumber: orderId },
+        { orderId: orderId },
+      ];
+      if (mongoose.Types.ObjectId.isValid(orderId)) {
+        query.unshift({ _id: new mongoose.Types.ObjectId(orderId) });
+      }
+
+      const supplierOrder = await SupplierOrder.findOne({ $or: query })
+        .populate("supplierId", "supplier_name supplier_Mobile supplier_address supplier_email gstNumber")
+        .populate("products.productId", "category name model");
+
+      if (supplierOrder) {
+        const supplier = supplierOrder.supplierId;
+        const userDetails = {
+          name: supplierOrder.supplierName || supplier?.supplier_name || "N/A",
+          phone: supplierOrder.supplierMobile || supplier?.supplier_Mobile || "N/A",
+          email: supplierOrder.supplierEmail || supplier?.supplier_email || "N/A",
+          address: supplierOrder.supplierAddress || supplier?.supplier_address || "N/A",
+          gstNumber: supplierOrder.gstNumber || supplier?.gstNumber || "URP",
+        };
+
+        let calculatedSubtotal = 0;
+        let calculatedTax = 0;
+        const products = (supplierOrder.products || []).map((p) => {
+          const qty = Number(p.quantity) || 1;
+          const rate = Number(p.amount) || 0;
+          const isNoTax = p.withoutTax === true;
+          const taxPct = Number(p.taxPercentage) || 0;
+          const lineTotal = Number(p.productsTotalAmount) || (qty * rate);
+
+          let lineTax = 0;
+          if (!isNoTax && taxPct > 0) {
+            lineTax = Math.round(((lineTotal * taxPct) / 100) * 100) / 100;
+          }
+
+          calculatedSubtotal += lineTotal;
+          calculatedTax += lineTax;
+
+          const productRef = p.productId;
+          const category = p.category || productRef?.category || "General";
+
+          return {
+            productId: productRef?._id || p.productId,
+            productName: p.productName || productRef?.name || "Unknown Product",
+            category,
+            quantity: qty,
+            amount: rate,
+            taxPercentage: taxPct,
+            taxAmount: lineTax,
+            withoutTax: isNoTax,
+            totalAmount: lineTotal + lineTax,
+          };
+        });
+
+        const isAllWithoutTax = products.length > 0 ? products.every((p) => p.withoutTax) : false;
+        const finalPrice = calculatedSubtotal;
+        const taxAmount = isAllWithoutTax ? 0 : calculatedTax;
+        const grandTotal = Number(supplierOrder.totalAmount) || (finalPrice + taxAmount);
+        const paidAmount = Number(supplierOrder.amountPaid) || 0;
+        const pendingAmount =
+          Number(supplierOrder.outstandingAmount) !== undefined && !isNaN(Number(supplierOrder.outstandingAmount))
+            ? Number(supplierOrder.outstandingAmount)
+            : Math.max(0, grandTotal - paidAmount);
+
+        const amountPaid =
+          supplierOrder.paymentInstallments && supplierOrder.paymentInstallments.length > 0
+            ? supplierOrder.paymentInstallments.map((inst, i) => ({
+                amount: inst.amount,
+                date: inst.date,
+                mode: inst.mode || "Payment",
+                remark: inst.remark || "",
+              }))
+            : paidAmount > 0
+            ? [{ amount: paidAmount, date: supplierOrder.date || supplierOrder.createdAt }]
+            : [];
+
+        const result = {
+          invoiceNo: supplierOrder.invoiceNumber || supplierOrder.orderId,
+          orderId: supplierOrder.orderId,
+          invoiceDate: supplierOrder.date || supplierOrder.createdAt,
+          userDetails,
+          products,
+          finalPrice,
+          taxAmount,
+          totalAmount: grandTotal,
+          amountPaid,
+          pendingAmount,
+          withoutTax: isAllWithoutTax,
+          orderRemark: supplierOrder.orderRemark || "",
+        };
+
+        return res.status(200).json({
+          message: "Supplier order invoice retrieved successfully",
+          result,
+          data: result,
+          success: true,
+        });
+      }
+
       return res.status(404).json({
         message: "Order not found",
         success: false,
