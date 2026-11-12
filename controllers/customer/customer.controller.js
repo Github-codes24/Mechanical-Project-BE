@@ -424,7 +424,7 @@ exports.adminAddUser = async (req, res) => {
       }
       const existingPhoneUser = await User.findOne({ phone: cleanPhone });
       if (existingPhoneUser) {
-        return res.status(400).json({ message: "Phone number already exists with another customer", success: false });
+        return res.status(400).json({ message: "Customer already exists with this mobile number", success: false });
       }
       validatedPhone = cleanPhone;
     }

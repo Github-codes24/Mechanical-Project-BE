@@ -235,6 +235,26 @@ describe("SalesCustomer Controller - Unit Tests", () => {
       assert.ok(jsonResponse.message.includes("gender must be 'male', 'female', or 'other'"));
     });
 
+    it("should return 400 when contact number is missing in createCustomer", async () => {
+      const req = {
+        salesExecutive: { _id: "6ace0f24f5eb1f0888cf1add" },
+        body: {
+          userId: "procare",
+          mpin: "1234",
+          fullName: "Test Customer",
+          customerType: "Retailer",
+          address: "Shop 101, Test Market",
+        },
+      };
+      const res = mockRes();
+      await salesCustomerController.createCustomer(req, res);
+      const { statusCode, jsonResponse } = res.getData();
+
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.ok(jsonResponse.message.includes("Contact Person Number (Mobile Number) is required"));
+    });
+
     it("should return 400 when email format is invalid in createCustomer", async () => {
       const req = {
         salesExecutive: { _id: "6ace0f24f5eb1f0888cf1add" },

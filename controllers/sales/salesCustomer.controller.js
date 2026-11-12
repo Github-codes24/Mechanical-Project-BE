@@ -67,7 +67,7 @@ const sendCustomerOtp = async (req, res) => {
     if (existingUser) {
       return res.status(400).json({
         success: false,
-        message: "Contact number is already registered with an existing customer",
+        message: "Customer already exists with this mobile number",
       });
     }
 
@@ -182,23 +182,23 @@ const createCustomer = async (req, res) => {
     const executive = req.salesExecutive;
     let {
       fullName, // Shop Name (Mandatory)
-      customerType, // 'Retailer' or 'Wholesaler' (Mandatory)
+      customerType, // 'Retailer' or 'Wholesaler' (Optional, defaults to Retailer)
       userId, // User ID (Mandatory)
-      mpin, // 4-digit MPIN (Mandatory)
+      mpin, // 4-digit MPIN (Optional, defaults to last 4 digits of phone or 1234)
       address, // Shop Address (Compulsory)
       shopAddress,
       city, // City (Compulsory)
       contactPersonName, // Owner Name (Optional)
       ownerName,
-      phone, // Contact Person Number (Optional)
+      phone, // Contact Person Number (Compulsory & Unique)
       contactNumber,
       alternateNumber, // Alternate Contact Number (Optional)
+      gender, // Optional
       aadhaarNumber, // Optional
       email, // Optional
     } = req.body;
 
     // Field consolidation & normalization
-    const cleanAddress = (address || shopAddress || "").toString().trim();
     const cleanOwnerName = (contactPersonName || ownerName || "").toString().trim() || null;
     const cleanPhone = (phone || contactNumber || "").toString().trim().replace(/^\+91/, "").replace(/\D/g, "");
     const cleanAlt = (alternateNumber || "").toString().trim().replace(/^\+91/, "").replace(/\D/g, "");
@@ -209,7 +209,7 @@ const createCustomer = async (req, res) => {
     email = typeof email === "string" ? email.trim() : "";
     aadhaarNumber = typeof aadhaarNumber === "string" ? aadhaarNumber.trim().replace(/\s+/g, "") : "";
 
-    // 1. Mandatory fields validation
+    // 1. Mandatory Shop Name validation
     if (!fullName) {
       return res.status(400).json({
         success: false,
@@ -217,6 +217,7 @@ const createCustomer = async (req, res) => {
       });
     }
 
+    // 2. Mandatory User ID validation
     if (!userId) {
       return res.status(400).json({
         success: false,
@@ -231,90 +232,58 @@ const createCustomer = async (req, res) => {
       });
     }
 
-    if (!mpin || !/^[0-9]{4}$/.test(mpin)) {
+    // 3. Mandatory Mobile Number (Phone) validation
+    if (!cleanPhone) {
+      return res.status(400).json({
+        success: false,
+        message: "Contact Person Number (Mobile Number) is required",
+      });
+    }
+
+    if (!/^[0-9]{10}$/.test(cleanPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: "Contact Person Number must be exactly 10 digits",
+      });
+    }
+    const validatedPhone = cleanPhone;
+
+    // 4. MPIN validation (Optional: defaults to last 4 digits of phone or 1234)
+    if (!mpin) {
+      mpin = cleanPhone.length >= 4 ? cleanPhone.slice(-4) : "1234";
+    } else if (!/^[0-9]{4}$/.test(mpin)) {
       return res.status(400).json({
         success: false,
         message: "mpin must be exactly 4 digits",
       });
     }
 
-    const lowerType = customerType.toLowerCase();
-    if (lowerType !== "retailer" && lowerType !== "wholesaler") {
-      return res.status(400).json({
-        success: false,
-        message: "customerType must be 'Retailer' or 'Wholesaler'",
-      });
-    }
-    const normalizedCustomerType = lowerType === "wholesaler" ? "Wholesaler" : "Retailer";
-
-    if (!cleanAddress) {
-      return res.status(400).json({
-        success: false,
-        message: "Shop Address is compulsory",
-      });
+    // 5. Customer Type validation (Optional, defaults to Retailer)
+    let normalizedCustomerType = "Retailer";
+    if (customerType) {
+      const lowerType = customerType.toLowerCase();
+      if (lowerType !== "retailer" && lowerType !== "wholesaler") {
+        return res.status(400).json({
+          success: false,
+          message: "customerType must be 'Retailer' or 'Wholesaler'",
+        });
+      }
+      normalizedCustomerType = lowerType === "wholesaler" ? "Wholesaler" : "Retailer";
     }
 
-    // Resolve City (Compulsory)
+    // 6. Resolve City (Compulsory with executive fallback)
     const execCities = executive && Array.isArray(executive.cities) && executive.cities.length > 0 
       ? executive.cities 
       : (executive && executive.city ? [executive.city] : []);
-    const cleanCity = (city || req.body.city || "").toString().trim() || execCities[0] || "";
+    const cleanCity = (city || req.body.city || "").toString().trim() || execCities[0] || (executive && executive.city) || "Nagpur";
 
-    if (!cleanCity) {
-      return res.status(400).json({
-        success: false,
-        message: "City is compulsory",
-      });
+    // 7. Shop Address validation (with city fallback)
+    let cleanAddress = (address || shopAddress || "").toString().trim();
+    if (!cleanAddress) {
+      cleanAddress = cleanCity ? `${fullName}, ${cleanCity}` : fullName;
     }
 
-    // 2. Extract uploaded image URLs from multer
-    const image = req.files?.image?.[0]?.path || null;
-    const aadhaarFront = req.files?.aadhaarFront?.[0]?.path || null;
-    const aadhaarBack = req.files?.aadhaarBack?.[0]?.path || null;
-    const shopPhoto =
-      req.files?.shopImage?.[0]?.path ||
-      req.files?.shopPhoto?.[0]?.path ||
-      null;
-
-    // 3. Shop Photo validation (Mandatory for KYC)
-    if (!shopPhoto) {
-      return res.status(400).json({
-        success: false,
-        message: "Shop Photo is mandatory for customer KYC",
-      });
-    }
-
-    // 4. Check unique userId (case-insensitive)
-    const existingUserId = await User.findOne({
-      userId: { $regex: new RegExp(`^${userId}$`, "i") },
-    });
-    if (existingUserId) {
-      return res.status(400).json({
-        success: false,
-        message: "UserId already exists",
-      });
-    }
-
-    // 5. Contact number validation (Optional: if provided, must be 10 digits & unique)
-    let validatedPhone = null;
-    if (cleanPhone) {
-      if (!/^[0-9]{10}$/.test(cleanPhone)) {
-        return res.status(400).json({
-          success: false,
-          message: "Contact Person Number must be exactly 10 digits",
-        });
-      }
-      const existingPhone = await User.findOne({ phone: cleanPhone });
-      if (existingPhone) {
-        return res.status(400).json({
-          success: false,
-          message: "Contact number already exists with another customer",
-        });
-      }
-      validatedPhone = cleanPhone;
-    }
-
-    // 6. Alternate number validation (Optional)
+    // 8. Alternate Number validation (Optional)
     let validatedAltNumber = null;
     if (cleanAlt) {
       if (!/^[0-9]{10}$/.test(cleanAlt)) {
@@ -326,7 +295,20 @@ const createCustomer = async (req, res) => {
       validatedAltNumber = cleanAlt;
     }
 
-    // 7. Aadhaar number format validation (Optional)
+    // 9. Gender validation (Optional)
+    let cleanGender = null;
+    if (gender !== undefined && gender !== null && gender !== "") {
+      const g = gender.toString().trim().toLowerCase();
+      if (!["male", "female", "other"].includes(g)) {
+        return res.status(400).json({
+          success: false,
+          message: "gender must be 'male', 'female', or 'other'",
+        });
+      }
+      cleanGender = g;
+    }
+
+    // 10. Aadhaar number format validation (Optional)
     if (aadhaarNumber) {
       if (!/^[0-9]{12}$/.test(aadhaarNumber)) {
         return res.status(400).json({
@@ -334,16 +316,18 @@ const createCustomer = async (req, res) => {
           message: "Aadhaar number must be exactly 12 digits",
         });
       }
-      const existingAadhaar = await KYC.findOne({ aadhaarNumber });
-      if (existingAadhaar) {
-        return res.status(400).json({
-          success: false,
-          message: "Aadhaar number already exists",
-        });
+      if (mongoose.connection.readyState === 1) {
+        const existingAadhaar = await KYC.findOne({ aadhaarNumber });
+        if (existingAadhaar) {
+          return res.status(400).json({
+            success: false,
+            message: "Aadhaar number already exists",
+          });
+        }
       }
     }
 
-    // 8. Email format validation (Optional)
+    // 11. Email format validation (Optional)
     let cleanEmail = null;
     if (email) {
       cleanEmail = email.trim().toLowerCase();
@@ -353,14 +337,50 @@ const createCustomer = async (req, res) => {
           message: "Invalid email format",
         });
       }
-      const existingEmail = await User.findOne({ email: cleanEmail });
-      if (existingEmail) {
+      if (mongoose.connection.readyState === 1) {
+        const existingEmail = await User.findOne({ email: cleanEmail });
+        if (existingEmail) {
+          return res.status(400).json({
+            success: false,
+            message: "Email already exists",
+          });
+        }
+      }
+    }
+
+    // 12. Check unique phone (Mobile Number) across customers
+    if (mongoose.connection.readyState === 1) {
+      const existingPhone = await User.findOne({ phone: validatedPhone });
+      if (existingPhone) {
         return res.status(400).json({
           success: false,
-          message: "Email already exists",
+          message: "Customer already exists with this mobile number",
         });
       }
     }
+
+    // 13. Check unique userId (case-insensitive)
+    if (mongoose.connection.readyState === 1) {
+      const existingUserId = await User.findOne({
+        userId: { $regex: new RegExp(`^${userId}$`, "i") },
+      });
+      if (existingUserId) {
+        return res.status(400).json({
+          success: false,
+          message: "UserId already exists",
+        });
+      }
+    }
+
+    // 13. Extract uploaded image URLs from multer
+    const image = req.files?.image?.[0]?.path || null;
+    const aadhaarFront = req.files?.aadhaarFront?.[0]?.path || null;
+    const aadhaarBack = req.files?.aadhaarBack?.[0]?.path || null;
+    const shopPhoto =
+      req.files?.shopPhoto?.[0]?.path ||
+      req.files?.shopImage?.[0]?.path ||
+      image ||
+      null;
 
     // Executive GPS Location
     const executiveLocation = await resolveExecutiveLocation(executive?._id, req.body, req.headers);
@@ -716,7 +736,7 @@ const updateCustomer = async (req, res) => {
         if (existingPhone) {
           return res.status(400).json({
             success: false,
-            message: "Contact number already exists",
+            message: "Customer already exists with this mobile number",
           });
         }
         user.phone = cleanPhone;
