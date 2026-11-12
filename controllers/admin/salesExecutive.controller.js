@@ -351,9 +351,17 @@ const createSalesExecutive = async (req, res) => {
     console.error("Error creating sales executive:", error);
     if (error.code === 11000) {
       const duplicateField = Object.keys(error.keyPattern || {})[0] || "field";
+      let friendlyMessage = `Duplicate entry: ${duplicateField} already exists`;
+      if (duplicateField === "mobileNumber") {
+        friendlyMessage = "Mobile number already registered with another sales executive";
+      } else if (duplicateField === "email") {
+        friendlyMessage = "Email already registered with another sales executive";
+      } else if (duplicateField === "password") {
+        friendlyMessage = "Password already in use. Please choose a unique password";
+      }
       return res.status(400).json({
         success: false,
-        message: `Duplicate entry: ${duplicateField} already exists`,
+        message: friendlyMessage,
       });
     }
     return res.status(500).json({
@@ -651,9 +659,17 @@ const updateSalesExecutive = async (req, res) => {
     console.error("Error updating sales executive:", error);
     if (error.code === 11000) {
       const duplicateField = Object.keys(error.keyPattern || {})[0] || "field";
+      let friendlyMessage = `Duplicate entry: ${duplicateField} already exists`;
+      if (duplicateField === "mobileNumber") {
+        friendlyMessage = "Mobile number already registered with another sales executive";
+      } else if (duplicateField === "email") {
+        friendlyMessage = "Email already registered with another sales executive";
+      } else if (duplicateField === "password") {
+        friendlyMessage = "Password already in use. Please choose a unique password";
+      }
       return res.status(400).json({
         success: false,
-        message: `Duplicate entry: ${duplicateField} already exists`,
+        message: friendlyMessage,
       });
     }
     return res.status(500).json({

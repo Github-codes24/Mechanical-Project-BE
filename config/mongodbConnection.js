@@ -1,6 +1,21 @@
 const mongoose = require('mongoose');
 require('dotenv').config();
 
+const dropLegacyIndexes = async () => {
+    try {
+        const salesExecCol = mongoose.connection.collection('salesexecutives');
+        const indexes = await salesExecCol.indexes();
+        for (const idx of indexes) {
+            if (idx.name === 'executiveId_1') {
+                await salesExecCol.dropIndex('executiveId_1');
+                console.log('✅ Automatically dropped stale unique index: executiveId_1 from salesexecutives');
+            }
+        }
+    } catch (err) {
+        // Safe ignore if index does not exist or collection is not ready
+    }
+};
+
 const mongoDbConnection = async () => {
     const mongoUrl = process.env.MONODB_URL || process.env.MONGODB_URL || process.env.MONGO_URI;
 
@@ -12,6 +27,7 @@ const mongoDbConnection = async () => {
     try {
         mongoose.connection.on('connected', () => {
             console.log('✅ Connected to MongoDB database successfully');
+            dropLegacyIndexes();
         });
 
         mongoose.connection.on('error', (err) => {
