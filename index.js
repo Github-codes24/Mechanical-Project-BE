@@ -17,6 +17,7 @@ const { userRouter, adminUserRouter } = require('./routes/customer/customer.rout
 const cartRouter = require('./routes/customer/cart.route');
 const { adminRedeemedRouter, referralRouter } = require('./routes/customer/referral.route');
 const paymentRouter = require('./routes/customer/payment.route');
+const { publicCatalogRouter } = require('./routes/common/catalog.route');
 
 // Admin Routes
 const adminRouter = require('./routes/admin/admin.route');
@@ -24,6 +25,8 @@ const refferalPointsRouter = require('./routes/admin/referralPoints.route');
 const { adminNotificationsRouter } = require('./routes/admin/adminNotification.route');
 const supplierRouter = require('./routes/admin/supplier.route');
 const customerCategoryRouter = require('./routes/admin/customerCategory.route');
+const customerBrandRouter = require('./routes/admin/customerBrand.route');
+const customerSubCategoryRouter = require('./routes/admin/customerSubCategory.route');
 const supplierCategoryRouter = require('./routes/admin/supplierCategory.route');
 const supplierOrderRouter = require('./routes/admin/supplierOrder.route');
 const salesExecutiveRouter = require('./routes/admin/salesExecutive.route');
@@ -79,6 +82,9 @@ app.get('/', (req,res)=>{
     </html>
   `);
 })
+app.get('/health', (req, res) => {
+  res.status(200).json({ status: 'ok', uptime: process.uptime() });
+});
 app.use('/api/user',userRouter);
 app.use('/api/user/products',userProductRouter);
 app.use('/api/user/productReview',productReviewRouter);
@@ -109,8 +115,19 @@ app.use('/api/admin/refferalPoints', refferalPointsRouter)
 app.use('/api/admin/notifications',adminNotificationsRouter)
 app.use('/api/admin/supplier',supplierRouter);
 
-app.use('/api/admin/customerCategory',customerCategoryRouter)
+app.use('/api/admin/customerCategory',customerCategoryRouter);
+app.use('/api/user/categories', customerCategoryRouter);
+app.use('/api/admin/customerBrand', customerBrandRouter);
+app.use('/api/user/brands', customerBrandRouter);
+app.use('/api/admin/customerSubCategory', customerSubCategoryRouter);
+app.use('/api/user/subCategories', customerSubCategoryRouter);
 app.use('/api/admin/supplierCategory',supplierCategoryRouter);
+
+// Public Catalog Routes
+app.use('/api/public/catalog', publicCatalogRouter);
+app.use('/api/public', publicCatalogRouter);
+app.use('/api/catalog', publicCatalogRouter);
+app.use('/api/user/catalog', publicCatalogRouter);
 
 app.use('/api/admin/supplierOrder',supplierOrderRouter);
 app.use('/api/admin/salesExecutive', salesExecutiveRouter);

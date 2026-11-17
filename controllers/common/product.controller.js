@@ -39,6 +39,10 @@ const addProduct = async (req, res) => {
       price,
       tax,
       category,
+      brand,
+      brandId,
+      subCategory,
+      subCategoryId,
       description,
       discount,
       points,
@@ -142,6 +146,11 @@ const addProduct = async (req, res) => {
       price: priceNumber,
       tax: taxNumber,
       category: category ? category.toLowerCase() : null,
+      categoryId: req.body.categoryId && mongoose.Types.ObjectId.isValid(req.body.categoryId) ? req.body.categoryId : null,
+      brand: brand ? brand.trim() : null,
+      brandId: brandId && mongoose.Types.ObjectId.isValid(brandId) ? brandId : null,
+      subCategory: subCategory ? subCategory.trim() : null,
+      subCategoryId: subCategoryId && mongoose.Types.ObjectId.isValid(subCategoryId) ? subCategoryId : null,
       model: model,
       totalAmountWithOutTax: totalAmountWithOutTaxNumber,
       totalAmountWithTax: totalAmountWithTaxNumber,
@@ -243,6 +252,11 @@ const updateProduct = async (req, res) => {
       price,
       tax,
       category,
+      categoryId,
+      brand,
+      brandId,
+      subCategory,
+      subCategoryId,
       model,
       description,
       discount,
@@ -317,6 +331,23 @@ const updateProduct = async (req, res) => {
 
     if (name !== undefined) product.name = name;
     if (category !== undefined) product.category = category ? category.toLowerCase() : null;
+    if (req.body.categoryId !== undefined) {
+      product.categoryId = req.body.categoryId && mongoose.Types.ObjectId.isValid(req.body.categoryId)
+        ? req.body.categoryId
+        : null;
+    }
+    if (brand !== undefined) product.brand = brand ? brand.trim() : null;
+    if (brandId !== undefined) {
+      product.brandId = (brandId && mongoose.Types.ObjectId.isValid(brandId))
+        ? brandId
+        : null;
+    }
+    if (subCategory !== undefined) product.subCategory = subCategory ? subCategory.trim() : null;
+    if (subCategoryId !== undefined) {
+      product.subCategoryId = (subCategoryId && mongoose.Types.ObjectId.isValid(subCategoryId))
+        ? subCategoryId
+        : null;
+    }
     if (model !== undefined) product.model = model;
     if (description !== undefined) product.description = description;
     if (points !== undefined) product.points = parseFloat(points) || 0;
@@ -489,6 +520,11 @@ const getProducts = async (req, res) => {
     const { userId } = req.params;
     const {
       category,
+      categoryId,
+      brand,
+      brandId,
+      subCategory,
+      subCategoryId,
       type,
       sort,
       searchTitle,
@@ -500,6 +536,8 @@ const getProducts = async (req, res) => {
       model,
       minPrice,
       maxPrice,
+      startDate,
+      endDate,
       limit = 10,
       page = 1,
     } = req.query;
@@ -517,13 +555,72 @@ const getProducts = async (req, res) => {
       { isVisible: { $ne: false } },
     ];
 
-    // Filter by category or type
-    const targetCategory = category !== undefined ? category : type;
-    if (targetCategory !== undefined && targetCategory !== "") {
+    // Filter by Brand / BrandId
+    const targetBrand = brandId || brand;
+    if (targetBrand !== undefined && targetBrand !== "" && targetBrand !== "null" && targetBrand !== null) {
+      if (mongoose.Types.ObjectId.isValid(targetBrand)) {
+        matchConditions.push({
+          $or: [
+            { brandId: new mongoose.Types.ObjectId(targetBrand) },
+            { brand: targetBrand },
+          ],
+        });
+      } else {
+        matchConditions.push({ brand: { $regex: new RegExp(`^${targetBrand}$`, "i") } });
+      }
+    }
+
+    // Filter by Category / CategoryId / Type
+    const targetCategory = categoryId || (category !== undefined ? category : type);
+    if (targetCategory !== undefined && targetCategory !== "" && targetCategory !== "null" && targetCategory !== null) {
       if (targetCategory === "null" || targetCategory === null) {
         matchConditions.push({ category: null });
+      } else if (mongoose.Types.ObjectId.isValid(targetCategory)) {
+        matchConditions.push({
+          $or: [
+            { categoryId: new mongoose.Types.ObjectId(targetCategory) },
+            { category: targetCategory },
+          ],
+        });
       } else {
-        matchConditions.push({ category: targetCategory });
+        matchConditions.push({ category: { $regex: new RegExp(`^${targetCategory}$`, "i") } });
+      }
+    }
+
+    // Filter by SubCategory / SubCategoryId
+    const targetSubCategory = subCategoryId || subCategory;
+    if (targetSubCategory !== undefined && targetSubCategory !== "" && targetSubCategory !== "null" && targetSubCategory !== null) {
+      if (mongoose.Types.ObjectId.isValid(targetSubCategory)) {
+        matchConditions.push({
+          $or: [
+            { subCategoryId: new mongoose.Types.ObjectId(targetSubCategory) },
+            { subCategory: targetSubCategory },
+          ],
+        });
+      } else {
+        matchConditions.push({ subCategory: { $regex: new RegExp(`^${targetSubCategory}$`, "i") } });
+      }
+    }
+
+    // Filter by Date Range (startDate, endDate)
+    if (startDate || endDate) {
+      const dateFilter = {};
+      if (startDate) {
+        const start = new Date(startDate);
+        if (!isNaN(start.getTime())) {
+          start.setHours(0, 0, 0, 0);
+          dateFilter.$gte = start;
+        }
+      }
+      if (endDate) {
+        const end = new Date(endDate);
+        if (!isNaN(end.getTime())) {
+          end.setHours(23, 59, 59, 999);
+          dateFilter.$lte = end;
+        }
+      }
+      if (Object.keys(dateFilter).length > 0) {
+        matchConditions.push({ createdAt: dateFilter });
       }
     }
 
@@ -547,12 +644,14 @@ const getProducts = async (req, res) => {
       matchConditions.push({ model: { $regex: model.trim(), $options: "i" } });
     }
 
-    // General search across name, category, model, description, and ID
+    // General search across name, category, brand, subCategory, model, description, and ID
     const searchTerm = (searchTitle || search || q || "").toString().trim();
     if (searchTerm) {
       const orConditions = [
         { name: { $regex: searchTerm, $options: "i" } },
         { category: { $regex: searchTerm, $options: "i" } },
+        { brand: { $regex: searchTerm, $options: "i" } },
+        { subCategory: { $regex: searchTerm, $options: "i" } },
         { model: { $regex: searchTerm, $options: "i" } },
         { description: { $regex: searchTerm, $options: "i" } },
       ];
@@ -643,6 +742,11 @@ const getProducts = async (req, res) => {
         averageRating: 1,
         reviewCount: 1,
         category: 1,
+        categoryId: 1,
+        brand: 1,
+        brandId: 1,
+        subCategory: 1,
+        subCategoryId: 1,
         model: 1,
         deliveryCharge: 1,
         oldPrice: 1,
@@ -665,6 +769,8 @@ const getProducts = async (req, res) => {
         retailerDeliveryNoteAmount: 1,
         hsnCode: 1,
         unitPerBox: 1,
+        createdAt: 1,
+        updatedAt: 1,
       },
     });
 
@@ -859,6 +965,11 @@ const getProductsForUser = async (req, res) => {
         averageRating: 1,
         reviewCount: 1,
         category: 1,
+        categoryId: 1,
+        brand: 1,
+        brandId: 1,
+        subCategory: 1,
+        subCategoryId: 1,
         model: 1,
         deliveryCharge: 1,
         oldPrice: 1,
@@ -970,12 +1081,96 @@ const getProductById = async (req, res) => {
 // admin getAllProducts
 const getAdminProducts = async (req, res) => {
   try {
-    const { searchTitle, search, limit, page, productId, startDate, endDate } = req.query;
+    const {
+      searchTitle,
+      search,
+      limit,
+      page,
+      productId,
+      startDate,
+      endDate,
+      brand,
+      brandId,
+      category,
+      categoryId,
+      subCategory,
+      subCategoryId,
+    } = req.query;
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
     const rawSearch = (searchTitle || search || "").trim();
 
     const query = [];
+    const countMatchConditions = [];
+
+    // Filter by Brand
+    const targetBrand = (brandId || brand || "").trim();
+    if (targetBrand && targetBrand !== "null" && targetBrand !== "all") {
+      let brandFilter;
+      if (mongoose.Types.ObjectId.isValid(targetBrand)) {
+        brandFilter = {
+          $or: [
+            { brandId: new mongoose.Types.ObjectId(targetBrand) },
+            { brand: targetBrand },
+          ],
+        };
+      } else {
+        brandFilter = { brand: { $regex: new RegExp(`^${targetBrand}$`, "i") } };
+      }
+      query.push({ $match: brandFilter });
+      countMatchConditions.push(brandFilter);
+    }
+
+    // Filter by Category
+    const targetCategory = (categoryId || category || "").trim();
+    if (targetCategory && targetCategory !== "null" && targetCategory !== "all") {
+      let categoryFilter;
+      if (mongoose.Types.ObjectId.isValid(targetCategory)) {
+        categoryFilter = {
+          $or: [
+            { categoryId: new mongoose.Types.ObjectId(targetCategory) },
+            { category: targetCategory },
+          ],
+        };
+      } else {
+        categoryFilter = { category: { $regex: new RegExp(`^${targetCategory}$`, "i") } };
+      }
+      query.push({ $match: categoryFilter });
+      countMatchConditions.push(categoryFilter);
+    }
+
+    // Filter by SubCategory
+    const targetSubCategory = (subCategoryId || subCategory || "").trim();
+    if (targetSubCategory && targetSubCategory !== "null" && targetSubCategory !== "all") {
+      let subCategoryFilter;
+      if (mongoose.Types.ObjectId.isValid(targetSubCategory)) {
+        subCategoryFilter = {
+          $or: [
+            { subCategoryId: new mongoose.Types.ObjectId(targetSubCategory) },
+            { subCategory: targetSubCategory },
+          ],
+        };
+      } else {
+        subCategoryFilter = { subCategory: { $regex: new RegExp(`^${targetSubCategory}$`, "i") } };
+      }
+      query.push({ $match: subCategoryFilter });
+      countMatchConditions.push(subCategoryFilter);
+    }
+
+    // Filter by searchTitle / search
+    if (rawSearch) {
+      const searchMatch = {
+        $or: [
+          { name: { $regex: rawSearch, $options: "i" } },
+          { category: { $regex: rawSearch, $options: "i" } },
+          { brand: { $regex: rawSearch, $options: "i" } },
+          { subCategory: { $regex: rawSearch, $options: "i" } },
+          { model: { $regex: rawSearch, $options: "i" } },
+        ],
+      };
+      query.push({ $match: searchMatch });
+      countMatchConditions.push(searchMatch);
+    }
 
     // Prepare productIdsArray from query param
     let productIdsArray = [];
@@ -987,23 +1182,12 @@ const getAdminProducts = async (req, res) => {
         : [productId];
     }
 
-    // Filter by searchTitle / search
-    if (rawSearch) {
-      query.push({
-        $match: {
-          $or: [
-            { name: { $regex: rawSearch, $options: "i" } },
-            { category: { $regex: rawSearch, $options: "i" } },
-            { model: { $regex: rawSearch, $options: "i" } },
-          ],
-        },
-      });
-    }
-
     // Exclude specific productIds
     if (productIdsArray.length > 0) {
       const objectIdArray = productIdsArray.map(id => new mongoose.Types.ObjectId(id));
-      query.push({ $match: { _id: { $nin: objectIdArray } } });
+      const ninFilter = { _id: { $nin: objectIdArray } };
+      query.push({ $match: ninFilter });
+      countMatchConditions.push(ninFilter);
     }
 
     // Date range filter
@@ -1011,15 +1195,22 @@ const getAdminProducts = async (req, res) => {
       const dateMatch = {};
       if (startDate) {
         const s = new Date(startDate);
-        s.setHours(0, 0, 0, 0);
-        dateMatch.$gte = s;
+        if (!isNaN(s.getTime())) {
+          s.setHours(0, 0, 0, 0);
+          dateMatch.$gte = s;
+        }
       }
       if (endDate) {
         const e = new Date(endDate);
-        e.setHours(23, 59, 59, 999);
-        dateMatch.$lte = e;
+        if (!isNaN(e.getTime())) {
+          e.setHours(23, 59, 59, 999);
+          dateMatch.$lte = e;
+        }
       }
-      query.push({ $match: { createdAt: dateMatch } });
+      if (Object.keys(dateMatch).length > 0) {
+        query.push({ $match: { createdAt: dateMatch } });
+        countMatchConditions.push({ createdAt: dateMatch });
+      }
     }
 
     // Projection
@@ -1032,6 +1223,11 @@ const getAdminProducts = async (req, res) => {
         price: 1,
         tax: 1,
         category: 1,
+        categoryId: 1,
+        brand: 1,
+        brandId: 1,
+        subCategory: 1,
+        subCategoryId: 1,
         model: 1,
         deliveryCharge: 1,
         image: 1,
@@ -1073,32 +1269,14 @@ const getAdminProducts = async (req, res) => {
     const products = await Product.aggregate(query);
 
     // Count query
-    const countQuery = {};
-    if (rawSearch) {
-      countQuery.$or = [
-        { name: { $regex: rawSearch, $options: "i" } },
-        { category: { $regex: rawSearch, $options: "i" } },
-        { model: { $regex: rawSearch, $options: "i" } },
-      ];
-    }
-    if (productIdsArray.length > 0) {
-      countQuery._id = { $nin: productIdsArray.map(id => new mongoose.Types.ObjectId(id)) };
-    }
-    if (startDate || endDate) {
-      countQuery.createdAt = {};
-      if (startDate) {
-        const s = new Date(startDate);
-        s.setHours(0, 0, 0, 0);
-        countQuery.createdAt.$gte = s;
-      }
-      if (endDate) {
-        const e = new Date(endDate);
-        e.setHours(23, 59, 59, 999);
-        countQuery.createdAt.$lte = e;
-      }
-    }
+    const finalCountQuery =
+      countMatchConditions.length === 0
+        ? {}
+        : countMatchConditions.length === 1
+        ? countMatchConditions[0]
+        : { $and: countMatchConditions };
 
-    const totalProducts = await Product.countDocuments(countQuery);
+    const totalProducts = await Product.countDocuments(finalCountQuery);
     const totalPages = Math.ceil(totalProducts / pageSize);
 
     res.status(200).json({
@@ -1248,6 +1426,10 @@ const addProductForSupplier = async (req, res) => {
       price,
       tax,
       category,
+      brand,
+      brandId,
+      subCategory,
+      subCategoryId,
       description,
       discount,
       points,
