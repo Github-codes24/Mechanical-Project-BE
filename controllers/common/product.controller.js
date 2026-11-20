@@ -104,7 +104,7 @@ const addProduct = async (req, res) => {
     const wTaxDisc = wholesalerTaxInvoiceDiscount !== undefined && wholesalerTaxInvoiceDiscount !== ""
       ? (parseFloat(wholesalerTaxInvoiceDiscount) || 0)
       : discountNumber;
-    const wTaxAmt = wholesalerTaxInvoiceAmount
+    const wTaxAmt = wholesalerTaxInvoiceAmount !== undefined && wholesalerTaxInvoiceAmount !== ""
       ? (parseFloat(wholesalerTaxInvoiceAmount) || 0)
       : calculateFinalAmount(wTaxPrice, wTaxDisc, taxNumber, deliveryChargeNumber, false);
 
@@ -114,7 +114,7 @@ const addProduct = async (req, res) => {
     const wDelivDisc = wholesalerDeliveryNoteDiscount !== undefined && wholesalerDeliveryNoteDiscount !== ""
       ? (parseFloat(wholesalerDeliveryNoteDiscount) || 0)
       : 0;
-    const wDelivAmt = wholesalerDeliveryNoteAmount
+    const wDelivAmt = wholesalerDeliveryNoteAmount !== undefined && wholesalerDeliveryNoteAmount !== ""
       ? (parseFloat(wholesalerDeliveryNoteAmount) || 0)
       : calculateFinalAmount(wDelivPrice, wDelivDisc, 0, deliveryChargeNumber, true);
 
@@ -124,7 +124,7 @@ const addProduct = async (req, res) => {
     const rTaxDisc = retailerTaxInvoiceDiscount !== undefined && retailerTaxInvoiceDiscount !== ""
       ? (parseFloat(retailerTaxInvoiceDiscount) || 0)
       : discountNumber;
-    const rTaxAmt = retailerTaxInvoiceAmount
+    const rTaxAmt = retailerTaxInvoiceAmount !== undefined && retailerTaxInvoiceAmount !== ""
       ? (parseFloat(retailerTaxInvoiceAmount) || 0)
       : calculateFinalAmount(rTaxPrice, rTaxDisc, taxNumber, deliveryChargeNumber, false);
 
@@ -134,7 +134,7 @@ const addProduct = async (req, res) => {
     const rDelivDisc = retailerDeliveryNoteDiscount !== undefined && retailerDeliveryNoteDiscount !== ""
       ? (parseFloat(retailerDeliveryNoteDiscount) || 0)
       : 0;
-    const rDelivAmt = retailerDeliveryNoteAmount
+    const rDelivAmt = retailerDeliveryNoteAmount !== undefined && retailerDeliveryNoteAmount !== ""
       ? (parseFloat(retailerDeliveryNoteAmount) || 0)
       : calculateFinalAmount(rDelivPrice, rDelivDisc, 0, deliveryChargeNumber, true);
 
@@ -776,19 +776,27 @@ const getProducts = async (req, res) => {
 
     // Fetch products using aggregation
     const products = await Product.aggregate(query);
-    // Dynamically map prices to customer's account type (Wholesaler vs Retailer)
+    // Dynamically map prices to customer's account type (Wholesaler vs Retailer) - Strictly Tax Invoice Only
     const customerType = (user && user.customerType) ? user.customerType : 'retailer';
     const mappedProducts = products.map((p) => {
       const resolved = resolveProductPrice(p, customerType, 'withTax');
-      return {
+      const prodObj = {
         ...p,
         price: resolved.price,
         discount: resolved.discount,
+        amount: resolved.totalAmountWithTax,
         totalAmountWithTax: resolved.totalAmountWithTax,
-        totalAmountWithOutTax: resolved.totalAmountWithOutTax,
+        totalAmountWithOutTax: resolved.totalAmountWithTax,
         discountedPrice: resolved.totalAmountWithTax,
-        pricing: resolved.pricing,
       };
+      // Internal delivery memo rates are backoffice only, omitted for customer app
+      delete prodObj.wholesalerDeliveryNotePrice;
+      delete prodObj.wholesalerDeliveryNoteDiscount;
+      delete prodObj.wholesalerDeliveryNoteAmount;
+      delete prodObj.retailerDeliveryNotePrice;
+      delete prodObj.retailerDeliveryNoteDiscount;
+      delete prodObj.retailerDeliveryNoteAmount;
+      return prodObj;
     });
 
     // Get total product count using the exact same match condition
@@ -996,19 +1004,27 @@ const getProductsForUser = async (req, res) => {
 
     // Fetch products using aggregation
     const products = await Product.aggregate(query);
-    // Dynamically map prices to customer's account type (Wholesaler vs Retailer)
+    // Dynamically map prices to customer's account type (Wholesaler vs Retailer) - Strictly Tax Invoice Only
     const customerType = (user && user.customerType) ? user.customerType : 'retailer';
     const mappedProducts = products.map((p) => {
       const resolved = resolveProductPrice(p, customerType, 'withTax');
-      return {
+      const prodObj = {
         ...p,
         price: resolved.price,
         discount: resolved.discount,
+        amount: resolved.totalAmountWithTax,
         totalAmountWithTax: resolved.totalAmountWithTax,
-        totalAmountWithOutTax: resolved.totalAmountWithOutTax,
+        totalAmountWithOutTax: resolved.totalAmountWithTax,
         discountedPrice: resolved.totalAmountWithTax,
-        pricing: resolved.pricing,
       };
+      // Internal delivery memo rates are backoffice only, omitted for customer app
+      delete prodObj.wholesalerDeliveryNotePrice;
+      delete prodObj.wholesalerDeliveryNoteDiscount;
+      delete prodObj.wholesalerDeliveryNoteAmount;
+      delete prodObj.retailerDeliveryNotePrice;
+      delete prodObj.retailerDeliveryNoteDiscount;
+      delete prodObj.retailerDeliveryNoteAmount;
+      return prodObj;
     });
 
     // Get total product count using the exact same match condition
@@ -1063,13 +1079,18 @@ const getProductById = async (req, res) => {
       price: resolved.price,
       discount: resolved.discount,
       totalAmountWithTax: resolved.totalAmountWithTax,
-      totalAmountWithOutTax: resolved.totalAmountWithOutTax,
+      totalAmountWithOutTax: resolved.totalAmountWithTax,
       discountedPrice: resolved.totalAmountWithTax,
       oldPrice: resolved.price,
-      amount: resolved.amount,
-      pricing: resolved.pricing,
+      amount: resolved.totalAmountWithTax,
       shareableLink: `https://neargud-be.onrender.com/api/admin/products/getProductById/${id}`,
     };
+    delete mappedProduct.wholesalerDeliveryNotePrice;
+    delete mappedProduct.wholesalerDeliveryNoteDiscount;
+    delete mappedProduct.wholesalerDeliveryNoteAmount;
+    delete mappedProduct.retailerDeliveryNotePrice;
+    delete mappedProduct.retailerDeliveryNoteDiscount;
+    delete mappedProduct.retailerDeliveryNoteAmount;
 
     return res.status(200).json({ success: true, data: mappedProduct });
   } catch (error) {
@@ -1999,14 +2020,35 @@ const transferSupplierProductToCustomer = async (req, res) => {
       : unitCostPrice;
     const wholesalerDisc = Math.max(0, Math.min(100, parseFloat(req.body?.wholesalerTaxInvoiceDiscount) || 0));
 
-    const rTaxAmt = calculateFinalAmount(retailerPrice, retailerDisc, taxNumber, deliveryChargeNumber, false);
-    const rDelivAmt = calculateFinalAmount(retailerPrice, retailerDisc, 0, deliveryChargeNumber, true);
-    const wTaxAmt = calculateFinalAmount(wholesalerPrice, wholesalerDisc, taxNumber, deliveryChargeNumber, false);
-    const wDelivAmt = calculateFinalAmount(wholesalerPrice, wholesalerDisc, 0, deliveryChargeNumber, true);
+    // Target taxonomy from request body
+    const targetCategory = (req.body?.category || req.body?.targetCategory || "").trim() || supplierProd.category || "General";
+    const targetCategoryId = req.body?.categoryId && mongoose.Types.ObjectId.isValid(req.body.categoryId)
+      ? req.body.categoryId
+      : null;
+    const targetBrand = (req.body?.brand || "").trim() || null;
+    const targetBrandId = req.body?.brandId && mongoose.Types.ObjectId.isValid(req.body.brandId)
+      ? req.body.brandId
+      : null;
+    const targetSubCategory = (req.body?.subCategory || "").trim() || null;
+    const targetSubCategoryId = req.body?.subCategoryId && mongoose.Types.ObjectId.isValid(req.body.subCategoryId)
+      ? req.body.subCategoryId
+      : null;
+
+    const rTaxAmt = req.body?.retailerTaxInvoiceAmount !== undefined && req.body?.retailerTaxInvoiceAmount !== ""
+      ? parseFloat(req.body.retailerTaxInvoiceAmount) || 0
+      : calculateFinalAmount(retailerPrice, retailerDisc, taxNumber, deliveryChargeNumber, false);
+    const rDelivAmt = req.body?.retailerDeliveryNoteAmount !== undefined && req.body?.retailerDeliveryNoteAmount !== ""
+      ? parseFloat(req.body.retailerDeliveryNoteAmount) || 0
+      : calculateFinalAmount(retailerPrice, retailerDisc, 0, deliveryChargeNumber, true);
+    const wTaxAmt = req.body?.wholesalerTaxInvoiceAmount !== undefined && req.body?.wholesalerTaxInvoiceAmount !== ""
+      ? parseFloat(req.body.wholesalerTaxInvoiceAmount) || 0
+      : calculateFinalAmount(wholesalerPrice, wholesalerDisc, taxNumber, deliveryChargeNumber, false);
+    const wDelivAmt = req.body?.wholesalerDeliveryNoteAmount !== undefined && req.body?.wholesalerDeliveryNoteAmount !== ""
+      ? parseFloat(req.body.wholesalerDeliveryNoteAmount) || 0
+      : calculateFinalAmount(wholesalerPrice, wholesalerDisc, 0, deliveryChargeNumber, true);
 
     const hsn = (req.body?.hsnCode || "").trim() || "8708";
     const units = Math.max(1, parseInt(req.body?.unitPerBox, 10) || 1);
-    const targetCategory = (req.body?.category || req.body?.targetCategory || "").trim() || supplierProd.category || "General";
 
     const newCustomerProduct = new Product({
       supplierProductId: supplierProd._id,
@@ -2015,6 +2057,11 @@ const transferSupplierProductToCustomer = async (req, res) => {
       tax: taxNumber,
       model: supplierProd.model || null,
       category: targetCategory.toLowerCase(),
+      categoryId: targetCategoryId,
+      brand: targetBrand,
+      brandId: targetBrandId,
+      subCategory: targetSubCategory,
+      subCategoryId: targetSubCategoryId,
       description: supplierProd.description || "",
       image: Array.isArray(supplierProd.image) ? supplierProd.image : (supplierProd.image ? [supplierProd.image] : []),
       discount: retailerDisc,

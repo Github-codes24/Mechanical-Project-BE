@@ -18,14 +18,13 @@ function calculateFinalAmount(price = 0, discount = 0, tax = 0, deliveryCharge =
   const taxPct = isWithoutTax ? 0 : Math.max(0, Number(tax) || 0);
   const delivery = Math.max(0, Number(deliveryCharge) || 0);
 
-  const roundedBase = Math.round(base);
-  const discountAmount = (roundedBase * discPct) / 100;
-  const taxAmount = (roundedBase * taxPct) / 100;
+  const discountAmount = (base * discPct) / 100;
+  const taxAmount = isWithoutTax ? 0 : (base * taxPct) / 100;
 
   if (isWithoutTax) {
-    return Math.round(roundedBase - discountAmount + delivery);
+    return parseFloat((base - discountAmount + delivery).toFixed(2));
   }
-  return Math.round(roundedBase + taxAmount - discountAmount + delivery);
+  return parseFloat((base + taxAmount - discountAmount + delivery).toFixed(2));
 }
 
 /**
