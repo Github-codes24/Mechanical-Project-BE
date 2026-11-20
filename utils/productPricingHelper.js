@@ -39,13 +39,24 @@ function getPricingMatrix(product = {}) {
   const tax = Number(product.tax) || 0;
   const delivery = Number(product.deliveryCharge) || 0;
 
+  const hasTierPricing =
+    product.wholesalerTaxInvoicePrice !== undefined ||
+    product.retailerTaxInvoicePrice !== undefined ||
+    product.wholesalerTaxInvoiceDiscount !== undefined ||
+    product.retailerTaxInvoiceDiscount !== undefined;
+
+  const getTierDiscount = (val) => {
+    if (val !== undefined && val !== null && val !== "") {
+      return Number(val) || 0;
+    }
+    return !hasTierPricing ? legacyDiscount : 0;
+  };
+
   // 1. Wholesaler Tax Invoice
   const wTaxPrice = product.wholesalerTaxInvoicePrice !== undefined && product.wholesalerTaxInvoicePrice > 0
     ? Number(product.wholesalerTaxInvoicePrice)
     : legacyPrice;
-  const wTaxDisc = product.wholesalerTaxInvoiceDiscount !== undefined && product.wholesalerTaxInvoiceDiscount !== null
-    ? Number(product.wholesalerTaxInvoiceDiscount)
-    : legacyDiscount;
+  const wTaxDisc = getTierDiscount(product.wholesalerTaxInvoiceDiscount);
   const wTaxAmt = product.wholesalerTaxInvoiceAmount !== undefined && product.wholesalerTaxInvoiceAmount > 0
     ? Number(product.wholesalerTaxInvoiceAmount)
     : calculateFinalAmount(wTaxPrice, wTaxDisc, tax, delivery, false);
@@ -54,9 +65,7 @@ function getPricingMatrix(product = {}) {
   const wDelivPrice = product.wholesalerDeliveryNotePrice !== undefined && product.wholesalerDeliveryNotePrice > 0
     ? Number(product.wholesalerDeliveryNotePrice)
     : legacyPrice;
-  const wDelivDisc = product.wholesalerDeliveryNoteDiscount !== undefined && product.wholesalerDeliveryNoteDiscount !== null
-    ? Number(product.wholesalerDeliveryNoteDiscount)
-    : legacyDiscount;
+  const wDelivDisc = getTierDiscount(product.wholesalerDeliveryNoteDiscount);
   const wDelivAmt = product.wholesalerDeliveryNoteAmount !== undefined && product.wholesalerDeliveryNoteAmount > 0
     ? Number(product.wholesalerDeliveryNoteAmount)
     : calculateFinalAmount(wDelivPrice, wDelivDisc, 0, delivery, true);
@@ -65,9 +74,7 @@ function getPricingMatrix(product = {}) {
   const rTaxPrice = product.retailerTaxInvoicePrice !== undefined && product.retailerTaxInvoicePrice > 0
     ? Number(product.retailerTaxInvoicePrice)
     : legacyPrice;
-  const rTaxDisc = product.retailerTaxInvoiceDiscount !== undefined && product.retailerTaxInvoiceDiscount !== null
-    ? Number(product.retailerTaxInvoiceDiscount)
-    : legacyDiscount;
+  const rTaxDisc = getTierDiscount(product.retailerTaxInvoiceDiscount);
   const rTaxAmt = product.retailerTaxInvoiceAmount !== undefined && product.retailerTaxInvoiceAmount > 0
     ? Number(product.retailerTaxInvoiceAmount)
     : calculateFinalAmount(rTaxPrice, rTaxDisc, tax, delivery, false);
@@ -76,9 +83,7 @@ function getPricingMatrix(product = {}) {
   const rDelivPrice = product.retailerDeliveryNotePrice !== undefined && product.retailerDeliveryNotePrice > 0
     ? Number(product.retailerDeliveryNotePrice)
     : legacyPrice;
-  const rDelivDisc = product.retailerDeliveryNoteDiscount !== undefined && product.retailerDeliveryNoteDiscount !== null
-    ? Number(product.retailerDeliveryNoteDiscount)
-    : legacyDiscount;
+  const rDelivDisc = getTierDiscount(product.retailerDeliveryNoteDiscount);
   const rDelivAmt = product.retailerDeliveryNoteAmount !== undefined && product.retailerDeliveryNoteAmount > 0
     ? Number(product.retailerDeliveryNoteAmount)
     : calculateFinalAmount(rDelivPrice, rDelivDisc, 0, delivery, true);

@@ -113,7 +113,7 @@ const addProduct = async (req, res) => {
       : (wTaxPrice || priceNumber);
     const wDelivDisc = wholesalerDeliveryNoteDiscount !== undefined && wholesalerDeliveryNoteDiscount !== ""
       ? (parseFloat(wholesalerDeliveryNoteDiscount) || 0)
-      : wTaxDisc;
+      : 0;
     const wDelivAmt = wholesalerDeliveryNoteAmount
       ? (parseFloat(wholesalerDeliveryNoteAmount) || 0)
       : calculateFinalAmount(wDelivPrice, wDelivDisc, 0, deliveryChargeNumber, true);
@@ -133,7 +133,7 @@ const addProduct = async (req, res) => {
       : (rTaxPrice || priceNumber);
     const rDelivDisc = retailerDeliveryNoteDiscount !== undefined && retailerDeliveryNoteDiscount !== ""
       ? (parseFloat(retailerDeliveryNoteDiscount) || 0)
-      : rTaxDisc;
+      : 0;
     const rDelivAmt = retailerDeliveryNoteAmount
       ? (parseFloat(retailerDeliveryNoteAmount) || 0)
       : calculateFinalAmount(rDelivPrice, rDelivDisc, 0, deliveryChargeNumber, true);
