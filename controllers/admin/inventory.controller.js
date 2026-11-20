@@ -219,6 +219,53 @@ const getInventoryList = async (req, res) => {
 
     const totalPages = Math.ceil(totalRecords / limit) || (totalRecords === 0 ? 0 : 1);
 
+    // Fetch supplier procurement pricing & GST for these products
+    const supplierProductIds = products.map((p) => p.supplierProductId).filter(Boolean);
+    const productNames = products.map((p) => (p.name || "").trim()).filter(Boolean);
+
+    const [supplierProducts, supplierOrders] = await Promise.all([
+      supplierProductIds.length > 0 || productNames.length > 0
+        ? SupplierProduct.find({
+            $or: [
+              ...(supplierProductIds.length > 0 ? [{ _id: { $in: supplierProductIds } }] : []),
+              ...(productNames.length > 0 ? [{ name: { $in: productNames } }] : []),
+            ],
+          }).lean()
+        : [],
+      supplierProductIds.length > 0 || productNames.length > 0
+        ? SupplierOrder.find({
+            $or: [
+              ...(supplierProductIds.length > 0 ? [{ "products.productId": { $in: supplierProductIds } }] : []),
+              ...(productNames.length > 0 ? [{ "products.productName": { $in: productNames } }] : []),
+            ],
+          })
+            .sort({ date: -1, createdAt: -1 })
+            .lean()
+        : [],
+    ]);
+
+    const spMapById = new Map();
+    const spMapByName = new Map();
+    supplierProducts.forEach((sp) => {
+      spMapById.set(sp._id.toString(), sp);
+      if (sp.name) spMapByName.set(sp.name.trim().toLowerCase(), sp);
+    });
+
+    const soMapById = new Map();
+    const soMapByName = new Map();
+    supplierOrders.forEach((order) => {
+      if (Array.isArray(order.products)) {
+        order.products.forEach((item) => {
+          if (item.productId && !soMapById.has(item.productId.toString())) {
+            soMapById.set(item.productId.toString(), item);
+          }
+          if (item.productName && !soMapByName.has(item.productName.trim().toLowerCase())) {
+            soMapByName.set(item.productName.trim().toLowerCase(), item);
+          }
+        });
+      }
+    });
+
     // Format rows matching Figma table columns
     const rows = products.map((p, idx) => {
       const stock = Number(p.stock || 0);
@@ -240,6 +287,34 @@ const getInventoryList = async (req, res) => {
         ? getStatusBadge(status)
         : { text: "Not Configured", color: "gray", bgHex: "#F1F3F4", textHex: "#5F6368" };
 
+      const prodName = (p.name || "").trim().toLowerCase();
+      const supId = p.supplierProductId ? p.supplierProductId.toString() : null;
+
+      const orderItem = (supId && soMapById.get(supId)) || soMapByName.get(prodName);
+      const spDoc = (supId && spMapById.get(supId)) || spMapByName.get(prodName);
+
+      let purchasePrice = 0;
+      let purchaseGst = 0;
+      let purchaseTotalWithTax = 0;
+      let purchaseTotalWithoutTax = 0;
+
+      if (orderItem) {
+        purchasePrice = Number(orderItem.amount || 0);
+        purchaseGst = Number(orderItem.taxPercentage ?? (spDoc ? spDoc.tax : p.tax) ?? 0);
+        purchaseTotalWithTax = Number(orderItem.totalAmountWithTax || (purchasePrice + (purchasePrice * purchaseGst) / 100));
+        purchaseTotalWithoutTax = Number(orderItem.totalAmountWithOutTax || purchasePrice);
+      } else if (spDoc) {
+        purchasePrice = Number(spDoc.price || 0);
+        purchaseGst = Number(spDoc.tax || 0);
+        purchaseTotalWithTax = Number(spDoc.totalAmountWithTax || (purchasePrice + (purchasePrice * purchaseGst) / 100));
+        purchaseTotalWithoutTax = Number(spDoc.totalAmountWithOutTax || purchasePrice);
+      } else {
+        purchasePrice = Number(p.price || 0);
+        purchaseGst = Number(p.tax || 0);
+        purchaseTotalWithTax = Number(p.totalAmountWithTax || (purchasePrice + (purchasePrice * purchaseGst) / 100));
+        purchaseTotalWithoutTax = Number(p.totalAmountWithOutTax || purchasePrice);
+      }
+
       return {
         srNo: skip + idx + 1,
         _id: p._id,
@@ -248,6 +323,11 @@ const getInventoryList = async (req, res) => {
         category: p.category || "",
         price: Number(p.price || 0),
         formattedPrice: formatCurrency(p.price),
+        purchasePrice: Number(purchasePrice.toFixed(2)),
+        formattedPurchasePrice: formatCurrency(purchasePrice),
+        purchaseGst,
+        purchaseTotalWithTax: Number(purchaseTotalWithTax.toFixed(2)),
+        purchaseTotalWithoutTax: Number(purchaseTotalWithoutTax.toFixed(2)),
         stock,
         damagedStock,
         minSafetyStock,
