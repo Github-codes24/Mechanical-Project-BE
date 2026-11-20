@@ -60,6 +60,12 @@ const productSchema = new mongoose.Schema(
       default: 0,
     },
  
+    quantity: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+ 
     points: {
       type: Number,
       min: 0,

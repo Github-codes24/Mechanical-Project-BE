@@ -1,11 +1,74 @@
 const mongoose = require("mongoose");
 const Product = require("../../models/productModel");
+const SupplierOrder = require("../../models/supplierOrderModel");
+const SupplierProduct = require("../../models/supplierProductsModel");
 const InventoryAdjustmentLog = require("../../models/inventoryAdjustmentLogModel");
 const AdminNotification = require("../../models/adminNotificationModel");
 const {
   checkAndNotifyLowStock,
   checkAllProductsLowStock,
 } = require("../../utils/inventoryNotificationHelper");
+
+/**
+ * Calculates total inward quantity received from supplier purchase orders and supplier product definition.
+ */
+const calculateSupplierInwardQuantity = async (product) => {
+  try {
+    let totalQty = 0;
+    const supplierProdId = product.supplierProductId;
+    const prodName = (product.name || "").trim();
+    const escapedName = prodName.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
+
+    // 1. Check if SupplierProduct has a base quantity
+    if (supplierProdId && mongoose.Types.ObjectId.isValid(supplierProdId)) {
+      const sp = await SupplierProduct.findById(supplierProdId).lean();
+      if (sp && Number(sp.quantity || 0) > 0) {
+        totalQty += Number(sp.quantity);
+      }
+    } else if (prodName) {
+      const sp = await SupplierProduct.findOne({
+        name: { $regex: new RegExp(`^${escapedName}$`, "i") },
+      }).lean();
+      if (sp) {
+        if (!product.supplierProductId) {
+          product.supplierProductId = sp._id;
+        }
+        if (Number(sp.quantity || 0) > 0) {
+          totalQty += Number(sp.quantity);
+        }
+      }
+    }
+
+    // 2. Query SupplierOrder collection for any purchase orders containing this product
+    const orderConditions = [];
+    if (product.supplierProductId && mongoose.Types.ObjectId.isValid(product.supplierProductId)) {
+      orderConditions.push({ "products.productId": product.supplierProductId });
+    }
+    if (prodName) {
+      orderConditions.push({ "products.productName": { $regex: new RegExp(`^${escapedName}$`, "i") } });
+    }
+
+    if (orderConditions.length > 0) {
+      const orders = await SupplierOrder.find({ $or: orderConditions }).lean();
+      for (const order of orders) {
+        if (Array.isArray(order.products)) {
+          for (const item of order.products) {
+            const matchesId = product.supplierProductId && item.productId && item.productId.toString() === product.supplierProductId.toString();
+            const matchesName = prodName && item.productName && item.productName.trim().toLowerCase() === prodName.toLowerCase();
+            if (matchesId || matchesName) {
+              totalQty += Number(item.quantity || 0);
+            }
+          }
+        }
+      }
+    }
+
+    return totalQty;
+  } catch (err) {
+    console.error("calculateSupplierInwardQuantity Error:", err);
+    return 0;
+  }
+};
 
 /**
  * Format currency in Indian Rupees format (e.g. ₹ 499)
@@ -477,11 +540,11 @@ const getConfigurations = async (req, res) => {
 /**
  * 4. CONFIGURE PRODUCT (Screen 2 Modal - Add)
  * Route: POST /api/admin/inventory/configurations
- * Body: { productId, minSafetyStock }
+ * Body: { productId, minSafetyStock, initialStock }
  */
 const configureProduct = async (req, res) => {
   try {
-    const { productId, minSafetyStock } = req.body;
+    const { productId, minSafetyStock, initialStock } = req.body;
 
     if (!productId || !productId.toString().trim()) {
       return res.status(400).json({
@@ -522,6 +585,51 @@ const configureProduct = async (req, res) => {
 
     product.minSafetyStock = parsedMin;
     product.isConfigured = true;
+
+    // Determine initial stock:
+    // If initialStock is explicitly provided in body, use it.
+    // Otherwise, if product stock is 0, calculate supplier inward quantity!
+    let targetStock = null;
+    if (initialStock !== undefined && initialStock !== null && initialStock !== "") {
+      const parsedInitial = parseInt(initialStock, 10);
+      if (!isNaN(parsedInitial) && parsedInitial >= 0) {
+        targetStock = parsedInitial;
+      }
+    }
+
+    const currentStock = Number(product.stock || 0);
+    if (targetStock === null && currentStock === 0) {
+      const supplierQty = await calculateSupplierInwardQuantity(product);
+      if (supplierQty > 0) {
+        targetStock = supplierQty;
+      }
+    }
+
+    if (targetStock !== null && targetStock !== currentStock) {
+      product.stock = targetStock;
+      if (product.totalQuantity !== undefined) {
+        product.totalQuantity = targetStock;
+      }
+
+      try {
+        await InventoryAdjustmentLog.create({
+          productId: product._id,
+          productName: product.name,
+          correctionType: "Stock In",
+          actionType: "addition",
+          quantity: Math.max(0, targetStock - currentStock),
+          previousStock: currentStock,
+          newStock: targetStock,
+          previousDamagedStock: Number(product.damagedStock || 0),
+          newDamagedStock: Number(product.damagedStock || 0),
+          remarks: `Initial stock configured from supplier purchase quantity (${targetStock} units)`,
+          adjustedByName: req.admin?.userName || req.user?.name || "Admin (Inventory Configuration)",
+        });
+      } catch (logErr) {
+        console.error("Error creating adjustment log in configureProduct:", logErr);
+      }
+    }
+
     await product.save();
 
     // Check and notify admin if product is already below or at newly configured safety stock
@@ -739,19 +847,29 @@ const getInventoryProductsDropdown = async (req, res) => {
     }
 
     const products = await Product.find(query)
-      .select("_id name category price stock minSafetyStock isConfigured image")
+      .select("_id name category price stock minSafetyStock isConfigured image supplierProductId")
       .sort({ name: 1 })
       .lean();
 
-    const formatted = products.map((p) => ({
-      _id: p._id,
-      name: p.name,
-      category: p.category,
-      price: p.price,
-      stock: Number(p.stock || 0),
-      minSafetyStock: p.minSafetyStock,
-      isConfigured: p.isConfigured || false,
-    }));
+    const formatted = await Promise.all(
+      products.map(async (p) => {
+        const currentStock = Number(p.stock || 0);
+        let supplierInwardQty = 0;
+        if (currentStock === 0) {
+          supplierInwardQty = await calculateSupplierInwardQuantity(p);
+        }
+        return {
+          _id: p._id,
+          name: p.name,
+          category: p.category,
+          price: p.price,
+          stock: currentStock > 0 ? currentStock : supplierInwardQty,
+          supplierInwardQty,
+          minSafetyStock: p.minSafetyStock,
+          isConfigured: p.isConfigured || false,
+        };
+      })
+    );
 
     return res.status(200).json({
       success: true,

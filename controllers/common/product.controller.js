@@ -1,5 +1,7 @@
 const Product = require("../../models/productModel");
 const SupplierProduct = require("../../models/supplierProductsModel");
+const SupplierOrder = require("../../models/supplierOrderModel");
+const InventoryAdjustmentLog = require("../../models/inventoryAdjustmentLogModel");
 const mongoose = require("mongoose");
 const User = require("../../models/userModel");
 const ProductReview = require("../../models/productReviewModel");
@@ -177,7 +179,70 @@ const addProduct = async (req, res) => {
       hsnCode: hsnCode ? String(hsnCode).trim() : "8708",
       unitPerBox: unitPerBox !== undefined && unitPerBox !== "" ? Math.max(1, parseInt(unitPerBox, 10) || 1) : 1,
     });
+
+    // Check and compute initial stock from linked supplier product and supplier orders
+    let initialSupplierStock = 0;
+    const supId = product.supplierProductId;
+    const cleanProdName = (name || "").trim();
+    const escProdName = cleanProdName.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
+
+    try {
+      if (supId) {
+        const spDoc = await SupplierProduct.findById(supId).lean();
+        if (spDoc && Number(spDoc.quantity || 0) > 0) {
+          initialSupplierStock += Number(spDoc.quantity);
+        }
+      }
+      const orderQuery = [];
+      if (supId) orderQuery.push({ "products.productId": supId });
+      if (cleanProdName) orderQuery.push({ "products.productName": { $regex: new RegExp(`^${escProdName}$`, "i") } });
+
+      if (orderQuery.length > 0) {
+        const orders = await SupplierOrder.find({ $or: orderQuery }).lean();
+        for (const order of orders) {
+          if (Array.isArray(order.products)) {
+            for (const item of order.products) {
+              const matchesId = supId && item.productId && item.productId.toString() === supId.toString();
+              const matchesName = cleanProdName && item.productName && item.productName.trim().toLowerCase() === cleanProdName.toLowerCase();
+              if (matchesId || matchesName) {
+                initialSupplierStock += Number(item.quantity || 0);
+              }
+            }
+          }
+        }
+      }
+    } catch (stockErr) {
+      console.error("Error calculating supplier stock in addProduct:", stockErr);
+    }
+
+    if (initialSupplierStock > 0) {
+      product.stock = initialSupplierStock;
+      if (product.totalQuantity !== undefined) {
+        product.totalQuantity = initialSupplierStock;
+      }
+    }
+
     await product.save();
+
+    if (initialSupplierStock > 0) {
+      try {
+        await InventoryAdjustmentLog.create({
+          productId: product._id,
+          productName: product.name,
+          correctionType: "Stock In",
+          actionType: "addition",
+          quantity: initialSupplierStock,
+          previousStock: 0,
+          newStock: initialSupplierStock,
+          previousDamagedStock: 0,
+          newDamagedStock: 0,
+          remarks: `Initial stock initialized from supplier orders/product (${initialSupplierStock} units)`,
+          adjustedByName: req.admin?.userName || req.user?.name || "Admin (Product Add)",
+        });
+      } catch (logErr) {
+        console.error("Error creating adjustment log in addProduct:", logErr);
+      }
+    }
  
     res.status(201).json({
       success: true,
@@ -1509,6 +1574,8 @@ const addProductForSupplier = async (req, res) => {
       return res.status(400).json({ success: false, message: "Total amount with tax should be greater than or equal to total amount without tax" });
     }
  
+    const quantityNumber = Math.max(0, parseInt(req.body.quantity, 10) || 0);
+
     const product = new SupplierProduct({
       name,
       price: priceNumber,
@@ -1522,6 +1589,7 @@ const addProductForSupplier = async (req, res) => {
       image: imageUrl,
       discount: discountNumber,
       points: pointsNumber,
+      quantity: quantityNumber,
       hsnCode: hsnCode ? String(hsnCode).trim() : "8708",
       unitPerBox: unitPerBox !== undefined && unitPerBox !== "" ? Math.max(1, parseInt(unitPerBox, 10) || 1) : 1,
     });
@@ -1850,6 +1918,9 @@ const updateProductForSupplier = async (req, res) => {
     if(unitPerBox !== undefined && unitPerBox !== "") {
       product.unitPerBox = Math.max(1, parseInt(unitPerBox, 10) || 1);
     }
+    if(req.body.quantity !== undefined && req.body.quantity !== "") {
+      product.quantity = Math.max(0, parseInt(req.body.quantity, 10) || 0);
+    }
 
     if (imageUrl.length > 0) {
       const filteredImages = product.image.filter(
@@ -2050,6 +2121,30 @@ const transferSupplierProductToCustomer = async (req, res) => {
     const hsn = (req.body?.hsnCode || "").trim() || "8708";
     const units = Math.max(1, parseInt(req.body?.unitPerBox, 10) || 1);
 
+    // Compute initial stock from supplier purchase orders and supplier product
+    let initialSupplierStock = Number(supplierProd.quantity || 0);
+    try {
+      const orders = await SupplierOrder.find({
+        $or: [
+          { "products.productId": supplierProd._id },
+          { "products.productName": { $regex: new RegExp(`^${escapedName}$`, "i") } }
+        ]
+      }).lean();
+      for (const order of orders) {
+        if (Array.isArray(order.products)) {
+          for (const item of order.products) {
+            const matchesId = item.productId && item.productId.toString() === supplierProd._id.toString();
+            const matchesName = item.productName && item.productName.trim().toLowerCase() === cleanName.toLowerCase();
+            if (matchesId || matchesName) {
+              initialSupplierStock += Number(item.quantity || 0);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error("Error calculating supplier stock in transferSupplierProductToCustomer:", err);
+    }
+
     const newCustomerProduct = new Product({
       supplierProductId: supplierProd._id,
       name: supplierProd.name,
@@ -2083,7 +2178,8 @@ const transferSupplierProductToCustomer = async (req, res) => {
       points: Number(supplierProd.points || 0),
       hsnCode: hsn,
       unitPerBox: units,
-      stock: 0,
+      stock: initialSupplierStock,
+      totalQuantity: initialSupplierStock,
       damagedStock: 0,
       minSafetyStock: 10,
       isConfigured: true,
@@ -2091,6 +2187,26 @@ const transferSupplierProductToCustomer = async (req, res) => {
     });
 
     await newCustomerProduct.save();
+
+    if (initialSupplierStock > 0) {
+      try {
+        await InventoryAdjustmentLog.create({
+          productId: newCustomerProduct._id,
+          productName: newCustomerProduct.name,
+          correctionType: "Stock In",
+          actionType: "addition",
+          quantity: initialSupplierStock,
+          previousStock: 0,
+          newStock: initialSupplierStock,
+          previousDamagedStock: 0,
+          newDamagedStock: 0,
+          remarks: `Initial inward stock from Supplier Order(s) upon transfer (${initialSupplierStock} units)`,
+          adjustedByName: req.admin?.userName || req.user?.name || "Admin (Transfer)",
+        });
+      } catch (logErr) {
+        console.error("Error creating adjustment log in transferSupplierProductToCustomer:", logErr);
+      }
+    }
 
     return res.status(201).json({
       success: true,
