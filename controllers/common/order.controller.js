@@ -5092,8 +5092,9 @@ const getUserPayments = async (req, res) => {
         success: false,
       });
     }
-    // Validate detailsType
-    if (!detailsType && detailsType !== "withDetails" && detailsType !== "withoutDetails") {
+    // Validate detailsType (default to "withoutDetails" if not passed)
+    const effectiveDetailsType = detailsType || "withoutDetails";
+    if (effectiveDetailsType !== "withDetails" && effectiveDetailsType !== "withoutDetails") {
       return res.status(400).json({
         message: "Invalid detailsType. Must be 'withDetails' or 'withoutDetails'.",
         success: false,
@@ -5153,16 +5154,23 @@ const getUserPayments = async (req, res) => {
     });
 
     // 2. Gather user orders to find orderIds and delivery phone numbers
+    const orderConditions = [
+      { userId: user._id },
+      { customerId: user._id },
+    ];
+    if (user.userId && mongoose.Types.ObjectId.isValid(user.userId)) {
+      orderConditions.push({ userId: user.userId });
+      orderConditions.push({ customerId: user.userId });
+    }
+    if (user.userId) {
+      orderConditions.push({ "deliveryDetails.name": user.userId });
+    }
+    if (user.fullName) {
+      orderConditions.push({ "deliveryDetails.name": user.fullName });
+    }
+
     const userOrders = await Order.find({
-      $or: [
-        { userId: user._id },
-        { userId: user._id.toString() },
-        { userId: user.userId },
-        { customerId: user._id },
-        { customerId: user._id.toString() },
-        { "deliveryDetails.name": user.userId },
-        ...(user.fullName ? [{ "deliveryDetails.name": user.fullName }] : [])
-      ]
+      $or: orderConditions
     }).select("orderId deliveryDetails paidAmount totalAmount pendingAmount taxType paymentMode orderRemark date createdAt products status").lean();
 
     const orderIds = userOrders.map(o => o.orderId).filter(Boolean);
@@ -5174,16 +5182,21 @@ const getUserPayments = async (req, res) => {
     });
 
     // 3. Gather user sales orders to discover phones and pending sales orders
+    const salesOrderConditions = [
+      { userId: user._id },
+    ];
+    if (user.userId && mongoose.Types.ObjectId.isValid(user.userId)) {
+      salesOrderConditions.push({ userId: user.userId });
+    }
+    if (user.userId) {
+      salesOrderConditions.push({ "deliveryDetails.name": user.userId });
+    }
+    if (user.fullName) {
+      salesOrderConditions.push({ "deliveryDetails.name": user.fullName });
+    }
+
     const userSalesOrders = await SalesOrder.find({
-      $or: [
-        { userId: user._id },
-        { userId: user._id.toString() },
-        { userId: user.userId },
-        { customerId: user._id },
-        { customerId: user._id.toString() },
-        { "deliveryDetails.name": user.userId },
-        ...(user.fullName ? [{ "deliveryDetails.name": user.fullName }] : [])
-      ]
+      $or: salesOrderConditions
     }).populate("salesExecutiveId", "name fullName").lean();
 
     userSalesOrders.forEach(s => {
@@ -5196,9 +5209,11 @@ const getUserPayments = async (req, res) => {
     // 4. Query payments collection with comprehensive OR conditions
     const orConditions = [
       { customerId: user._id },
-      { customerId: user._id.toString() },
       { userId: user.userId },
     ];
+    if (user.userId && mongoose.Types.ObjectId.isValid(user.userId)) {
+      orConditions.push({ customerId: user.userId });
+    }
     if (phones.size > 0) {
       orConditions.push({ phoneNumber: { $in: Array.from(phones) } });
     }
@@ -5381,7 +5396,7 @@ const getUserPayments = async (req, res) => {
     }
     
     let formattedPayments;
-    if (detailsType === "withoutDetails") {
+    if (effectiveDetailsType === "withoutDetails") {
       // Use the pre-calculated balance from the complete dataset
       formattedPayments = payments.map(payment => {
         balanceAfterPayment = payment.calculatedBalance;
@@ -5416,7 +5431,7 @@ const getUserPayments = async (req, res) => {
         }
         return result;
       });
-    } else if (detailsType === "withDetails") {
+    } else if (effectiveDetailsType === "withDetails") {
       // Format payments with details of products
       formattedPayments = [];
       for (const payment of payments) {

@@ -253,14 +253,25 @@ const getInventoryList = async (req, res) => {
 
     const soMapById = new Map();
     const soMapByName = new Map();
+    const soInwardQtyById = new Map();
+    const soInwardQtyByName = new Map();
     supplierOrders.forEach((order) => {
       if (Array.isArray(order.products)) {
         order.products.forEach((item) => {
-          if (item.productId && !soMapById.has(item.productId.toString())) {
-            soMapById.set(item.productId.toString(), item);
+          const qty = Number(item.quantity || 0);
+          if (item.productId) {
+            const k = item.productId.toString();
+            if (!soMapById.has(k)) {
+              soMapById.set(k, item);
+            }
+            soInwardQtyById.set(k, (soInwardQtyById.get(k) || 0) + qty);
           }
-          if (item.productName && !soMapByName.has(item.productName.trim().toLowerCase())) {
-            soMapByName.set(item.productName.trim().toLowerCase(), item);
+          if (item.productName) {
+            const k = item.productName.trim().toLowerCase();
+            if (!soMapByName.has(k)) {
+              soMapByName.set(k, item);
+            }
+            soInwardQtyByName.set(k, (soInwardQtyByName.get(k) || 0) + qty);
           }
         });
       }
@@ -315,6 +326,11 @@ const getInventoryList = async (req, res) => {
         purchaseTotalWithoutTax = Number(p.totalAmountWithOutTax || purchasePrice);
       }
 
+      // Supplier Inward Qty from orders + supplier product initial quantity
+      const orderInwardQty = (supId && soInwardQtyById.get(supId)) || soInwardQtyByName.get(prodName) || 0;
+      const spQty = Number(spDoc?.quantity || 0);
+      const supplierInwardQty = orderInwardQty + spQty;
+
       return {
         srNo: skip + idx + 1,
         _id: p._id,
@@ -331,6 +347,7 @@ const getInventoryList = async (req, res) => {
         stock,
         damagedStock,
         minSafetyStock,
+        supplierInwardQty,
         status,
         badge,
         isConfigured: isItemConfigured,
@@ -934,16 +951,13 @@ const getInventoryProductsDropdown = async (req, res) => {
     const formatted = await Promise.all(
       products.map(async (p) => {
         const currentStock = Number(p.stock || 0);
-        let supplierInwardQty = 0;
-        if (currentStock === 0) {
-          supplierInwardQty = await calculateSupplierInwardQuantity(p);
-        }
+        const supplierInwardQty = await calculateSupplierInwardQuantity(p);
         return {
           _id: p._id,
           name: p.name,
           category: p.category,
           price: p.price,
-          stock: currentStock > 0 ? currentStock : supplierInwardQty,
+          stock: supplierInwardQty > 0 ? supplierInwardQty : currentStock,
           supplierInwardQty,
           minSafetyStock: p.minSafetyStock,
           isConfigured: p.isConfigured || false,
@@ -1270,12 +1284,17 @@ const getMovementHistory = async (req, res) => {
     const skip = isExport ? 0 : (page - 1) * limit;
 
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const productId = typeof req.query.productId === "string" ? req.query.productId.trim() : "";
     const correctionType = typeof req.query.correctionType === "string" ? req.query.correctionType.trim() : "";
     const actionType = typeof req.query.actionType === "string" ? req.query.actionType.trim() : "";
     const startDate = req.query.startDate;
     const endDate = req.query.endDate;
 
     const andConditions = [];
+
+    if (productId && productId.toLowerCase() !== "all" && mongoose.Types.ObjectId.isValid(productId)) {
+      andConditions.push({ productId: new mongoose.Types.ObjectId(productId) });
+    }
 
     if (search) {
       andConditions.push({
@@ -1414,6 +1433,7 @@ const getMovementHistory = async (req, res) => {
 };
 
 module.exports = {
+  calculateSupplierInwardQuantity,
   getStockStatement,
   getMovementHistory,
   getInventoryList,

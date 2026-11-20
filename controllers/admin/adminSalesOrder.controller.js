@@ -90,6 +90,11 @@ const getAllSalesOrdersAdmin = async (req, res) => {
       ];
     }
 
+    const baseCountQuery = {};
+    if (query.salesExecutiveId) baseCountQuery.salesExecutiveId = query.salesExecutiveId;
+    if (query.date) baseCountQuery.date = query.date;
+    if (query.$or) baseCountQuery.$or = query.$or;
+
     const [
       totalRecords,
       orders,
@@ -107,10 +112,10 @@ const getAllSalesOrdersAdmin = async (req, res) => {
         .populate("userId", "fullName phone address userId image totalWithTaxOrdersPendingAmount totalWithoutTaxOrdersPendingAmount")
         .populate("salesExecutiveId", "executiveName phoneNumber email employeeId profileImage")
         .lean(),
-      SalesOrder.countDocuments(),
-      SalesOrder.countDocuments({ status: { $regex: /^pending$/i } }),
-      SalesOrder.countDocuments({ status: { $regex: /^approved$/i } }),
-      SalesOrder.countDocuments({ status: { $regex: /^rejected$/i } }),
+      SalesOrder.countDocuments(baseCountQuery),
+      SalesOrder.countDocuments({ ...baseCountQuery, status: { $regex: /^pending$/i } }),
+      SalesOrder.countDocuments({ ...baseCountQuery, status: { $regex: /^approved$/i } }),
+      SalesOrder.countDocuments({ ...baseCountQuery, status: { $regex: /^rejected$/i } }),
       SalesOrder.aggregate([
         { $match: query },
         {
