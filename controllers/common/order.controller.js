@@ -2105,7 +2105,14 @@ const getOrderById = async (req, res) => {
       });
     }
 
-    const order = await Order.findById(orderId);
+    let order = await Order.findById(orderId);
+
+    if (!order) {
+      const dummy = await DummyOrder.findById(orderId);
+      if (dummy) {
+        order = dummy;
+      }
+    }
 
     if (!order) {
       return res.status(404).json({
@@ -2125,10 +2132,11 @@ const getOrderById = async (req, res) => {
 
     let totalOrdersPendingAmount = 0;
 
-    if (order.products[0].withoutTax === true) {
+    const firstProductWithoutTax = order.products && order.products[0] ? order.products[0].withoutTax : (order.taxType === "withoutTax");
+    if (firstProductWithoutTax === true) {
       totalOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount || 0;
     }
-    else if (order.products[0].withoutTax === false) {
+    else {
       totalOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount || 0;
     }
 
@@ -2663,6 +2671,18 @@ const invoice = async (req, res) => {
     // Validate MongoDB ObjectId for orderId
     if (mongoose.Types.ObjectId.isValid(orderId)) {
       order = await Order.findById(orderId).populate("userId");
+      if (!order) {
+        const dummy = await DummyOrder.findById(orderId).populate("userId");
+        if (dummy) {
+          order = dummy;
+          if (!order.invoiceNo) {
+            order.invoiceNo = dummy.dummyOrderId || `APP-${dummy._id.toString().slice(-6).toUpperCase()}`;
+          }
+          if (!order.orderId) {
+            order.orderId = dummy.dummyOrderId || `APP-${dummy._id.toString().slice(-6).toUpperCase()}`;
+          }
+        }
+      }
     }
 
     if (!order) {
@@ -2783,7 +2803,14 @@ const invoice = async (req, res) => {
         companyConfig = await CompanyInvoiceConfig.create(DEFAULT_CONFIG);
       }
       // Snapshot company config onto order so future updates in settings NEVER mutate past invoices!
-      await Order.updateOne({ _id: order._id }, { $set: { invoiceConfigSnapshot: companyConfig } });
+      try {
+        await Order.updateOne({ _id: order._id }, { $set: { invoiceConfigSnapshot: companyConfig } });
+      } catch (snapErr) {
+        // If not in orders collection, try dummyorders
+        try {
+          await DummyOrder.updateOne({ _id: order._id }, { $set: { invoiceConfigSnapshot: companyConfig } });
+        } catch {}
+      }
     }
 
     let producTotalAmount = 0;

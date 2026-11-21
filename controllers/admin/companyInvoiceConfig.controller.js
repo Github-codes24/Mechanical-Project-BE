@@ -18,6 +18,9 @@ const DEFAULT_CONFIG = {
     branch: "WADI,NAGPUR-440023",
     place: "NAGPUR",
   },
+  logo: null,
+  signatureImage: null,
+  qrCode: null,
   termsAndConditions: [
     "Goods Once Sold Will Not Be Taken Back",
     "Rate & Delivery Ex-Factory. Interest @18% P.A. Will Be Charged If Payment Not Made Within 20 Days.",
@@ -35,6 +38,7 @@ const DEFAULT_CONFIG = {
     signatoryLabel: "For Maharashtra Auto Sales Corporation",
     logo: null,
     signatureImage: null,
+    qrCode: null,
   },
   isConfigured: true,
 };
@@ -210,13 +214,23 @@ const updateCompanyInvoiceConfig = async (req, res) => {
       }
     }
 
-    // File Uploads (Logo & Signature)
+    // File Uploads (Logo, Signature & QR Codes)
     if (req.files) {
       if (req.files.logo && req.files.logo[0]) {
         config.logo = req.files.logo[0].path || req.files.logo[0].secure_url;
       }
       if (req.files.signatureImage && req.files.signatureImage[0]) {
         config.signatureImage = req.files.signatureImage[0].path || req.files.signatureImage[0].secure_url;
+      }
+      if (req.files.qrCode && req.files.qrCode[0]) {
+        config.qrCode = req.files.qrCode[0].path || req.files.qrCode[0].secure_url;
+      }
+      if (req.files.deliveryMemoQrCode && req.files.deliveryMemoQrCode[0]) {
+        const dmcQr = req.files.deliveryMemoQrCode[0].path || req.files.deliveryMemoQrCode[0].secure_url;
+        config.deliveryMemoConfig = {
+          ...(config.deliveryMemoConfig?.toObject ? config.deliveryMemoConfig.toObject() : config.deliveryMemoConfig || {}),
+          qrCode: dmcQr,
+        };
       }
     }
 
@@ -226,6 +240,14 @@ const updateCompanyInvoiceConfig = async (req, res) => {
     }
     if (body.removeSignature === "true") {
       config.signatureImage = null;
+    }
+    if (body.removeQrCode === "true") {
+      config.qrCode = null;
+    }
+    if (body.removeDeliveryMemoQrCode === "true") {
+      if (config.deliveryMemoConfig) {
+        config.deliveryMemoConfig.qrCode = null;
+      }
     }
 
     config.isConfigured = checkIsConfigured(config);

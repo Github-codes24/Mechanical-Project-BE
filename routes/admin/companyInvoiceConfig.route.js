@@ -13,12 +13,14 @@ const companyInvoiceConfigRouter = express.Router();
 // GET company invoice config
 companyInvoiceConfigRouter.get("/", getCompanyInvoiceConfig);
 
-// UPDATE company invoice config with optional logo & signature uploads
+// UPDATE company invoice config with optional logo, signature & QR code uploads
 companyInvoiceConfigRouter.put(
   "/",
   upload.fields([
     { name: "logo", maxCount: 1 },
     { name: "signatureImage", maxCount: 1 },
+    { name: "qrCode", maxCount: 1 },
+    { name: "deliveryMemoQrCode", maxCount: 1 },
   ]),
   updateCompanyInvoiceConfig
 );
@@ -29,6 +31,8 @@ companyInvoiceConfigRouter.post(
   upload.fields([
     { name: "logo", maxCount: 1 },
     { name: "signatureImage", maxCount: 1 },
+    { name: "qrCode", maxCount: 1 },
+    { name: "deliveryMemoQrCode", maxCount: 1 },
   ]),
   updateCompanyInvoiceConfig
 );

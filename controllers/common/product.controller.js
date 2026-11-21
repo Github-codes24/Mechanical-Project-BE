@@ -1922,6 +1922,13 @@ const updateProductForSupplier = async (req, res) => {
       product.quantity = Math.max(0, parseInt(req.body.quantity, 10) || 0);
     }
 
+    if (req.body.totalAmountWithOutTax !== undefined && req.body.totalAmountWithOutTax !== "") {
+      product.totalAmountWithOutTax = parseFloat(req.body.totalAmountWithOutTax) || 0;
+    }
+    if (req.body.totalAmountWithTax !== undefined && req.body.totalAmountWithTax !== "") {
+      product.totalAmountWithTax = parseFloat(req.body.totalAmountWithTax) || 0;
+    }
+
     if (imageUrl.length > 0) {
       const filteredImages = product.image.filter(
         (img) => !existingImages.includes(img)

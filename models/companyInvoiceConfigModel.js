@@ -17,6 +17,10 @@ const companyInvoiceConfigSchema = new mongoose.Schema(
       type: String,
       default: null, // URL of uploaded stamp / signature
     },
+    qrCode: {
+      type: String,
+      default: null, // URL of uploaded Tax Invoice QR Code (UPI / Verification)
+    },
 
     // Addresses (Mandatory)
     worksAddress: {
@@ -171,6 +175,10 @@ const companyInvoiceConfigSchema = new mongoose.Schema(
       signatureImage: {
         type: String,
         default: null,
+      },
+      qrCode: {
+        type: String,
+        default: null, // URL of uploaded Delivery Memo QR Code
       },
     },
 
