@@ -1546,28 +1546,28 @@ const addProductForSupplier = async (req, res) => {
  
    
  
-    // Convert values to numbers safely
-    const priceNumber = parseFloat(price) || 0;
-    const taxNumber = parseFloat(tax) || 0;
-    const discountNumber = parseFloat(discount) || 0;
+    // Convert values to numbers safely with 2 decimal precision
+    const priceNumber = Number((parseFloat(price) || 0).toFixed(2));
+    const taxNumber = Number((parseFloat(tax) || 0).toFixed(2));
+    const discountNumber = Number((parseFloat(discount) || 0).toFixed(2));
     const pointsNumber = parseFloat(points) || 0;
-    const deliveryChargeNumber = parseFloat(deliveryCharge) || 0;
-    let totalAmountWithTaxNumber =  0;
+    const deliveryChargeNumber = Number((parseFloat(deliveryCharge) || 0).toFixed(2));
+    let totalAmountWithTaxNumber = 0;
     let totalAmountWithOutTaxNumber = 0;
 
+    if (totalAmountWithTax !== undefined && totalAmountWithTax !== "") {
+      totalAmountWithTaxNumber = Number((parseFloat(totalAmountWithTax) || 0).toFixed(2));
+    } else {
+      const gstAmt = Number(((priceNumber * taxNumber) / 100).toFixed(2));
+      const discAmt = Number(((priceNumber * discountNumber) / 100).toFixed(2));
+      totalAmountWithTaxNumber = Math.max(0, Number((priceNumber + gstAmt - discAmt + deliveryChargeNumber).toFixed(2)));
+    }
 
-    if(totalAmountWithTax){
-      totalAmountWithTaxNumber = parseFloat(totalAmountWithTax) || 0;
-    }
-    else{
-      totalAmountWithTaxNumber = priceNumber 
-    }
-
-    if(totalAmountWithOutTax){
-      totalAmountWithOutTaxNumber =parseFloat(totalAmountWithOutTax) || 0;
-    }
-    else{
-      totalAmountWithOutTaxNumber = priceNumber 
+    if (totalAmountWithOutTax !== undefined && totalAmountWithOutTax !== "") {
+      totalAmountWithOutTaxNumber = Number((parseFloat(totalAmountWithOutTax) || 0).toFixed(2));
+    } else {
+      const discAmt = Number(((priceNumber * discountNumber) / 100).toFixed(2));
+      totalAmountWithOutTaxNumber = Math.max(0, Number((priceNumber - discAmt + deliveryChargeNumber).toFixed(2)));
     }
 
     if(totalAmountWithTaxNumber < totalAmountWithOutTaxNumber){
@@ -1849,42 +1849,29 @@ const updateProductForSupplier = async (req, res) => {
 
     if(name) product.name = name
 
-    if(price){
-        product.price = parseFloat(price);
-        // Calculate totalAmountWithTax: first add tax, then apply discount
-        const priceValue = parseFloat(price);
-        const taxValue = product.tax || 0; // tax in percentage
-        const discountValue = product.discount || 0; // discount in percentage
+    if (price !== undefined && price !== "") {
+        const priceValue = Number((parseFloat(price) || 0).toFixed(2));
+        product.price = priceValue;
+        const taxValue = product.tax || 0;
+        const discountValue = product.discount || 0;
+        const deliveryVal = product.deliveryCharge || 0;
 
-        // Add tax first
-        let priceWithTax = priceValue + (priceValue * (taxValue / 100));
-        // Then apply discount
-        let total = priceWithTax;
-        if (discountValue > 0) {
-          total = total - (total * (discountValue / 100));
-
-        }
-        let oldTotalAmountWithTax = product.totalAmountWithTax
-        product.totalAmountWithTax = total;
-
-        product.totalAmountWithOutTax =  discountValue > 0 ? priceValue - (priceValue * (discountValue / 100)) : priceValue;
-
+        const gstAmt = Number(((priceValue * taxValue) / 100).toFixed(2));
+        const discAmt = Number(((priceValue * discountValue) / 100).toFixed(2));
+        product.totalAmountWithTax = Math.max(0, Number((priceValue + gstAmt - discAmt + deliveryVal).toFixed(2)));
+        product.totalAmountWithOutTax = Math.max(0, Number((priceValue - discAmt + deliveryVal).toFixed(2)));
     }
 
-    if(tax){
-       product.tax = parseFloat(tax)  
-        // Calculate totalAmountWithTax: first add tax, then apply discount
-          const taxValue = parseFloat(tax);
-          const discountValue = product.discount || 0; // discount in percentage
-  
-          // Add tax first
-          let priceWithTax = product.price + (product.price * (taxValue / 100));
-          // Then apply discount
-          let total = priceWithTax;
-          if (discountValue > 0) {
-            total = total - (total * (discountValue / 100));
-          }
-          product.totalAmountWithTax = total;
+    if (tax !== undefined && tax !== "") {
+        const taxValue = Number((parseFloat(tax) || 0).toFixed(2));
+        product.tax = taxValue;
+        const priceValue = product.price || 0;
+        const discountValue = product.discount || 0;
+        const deliveryVal = product.deliveryCharge || 0;
+
+        const gstAmt = Number(((priceValue * taxValue) / 100).toFixed(2));
+        const discAmt = Number(((priceValue * discountValue) / 100).toFixed(2));
+        product.totalAmountWithTax = Math.max(0, Number((priceValue + gstAmt - discAmt + deliveryVal).toFixed(2)));
     }
     
     if(category) product.category = category.toLowerCase()
@@ -1893,26 +1880,24 @@ const updateProductForSupplier = async (req, res) => {
 
     if(description) product.description=description
  
-    if(discount) {
-     product.discount = parseFloat(discount)
-      // Calculate totalAmountWithTax: first add tax, then apply discount
-        const discountValue = parseFloat(discount); // discount in percentage
-        const taxValue = product.tax || 0; // tax in percentage
+    if (discount !== undefined && discount !== "") {
+        const discountValue = Number((parseFloat(discount) || 0).toFixed(2));
+        product.discount = discountValue;
+        const priceValue = product.price || 0;
+        const taxValue = product.tax || 0;
+        const deliveryVal = product.deliveryCharge || 0;
 
-        // Add tax first
-        let priceWithTax = product.price + (product.price * (taxValue / 100));
-        // Then apply discount
-        let total = priceWithTax;
-        if (discountValue > 0) {
-          total = total - (total * (discountValue / 100));
-        }
-        product.totalAmountWithTax = total;
-        product.totalAmountWithOutTax =  discountValue > 0 ? product.price - (product.price * (discountValue / 100)) : product.price;
+        const gstAmt = Number(((priceValue * taxValue) / 100).toFixed(2));
+        const discAmt = Number(((priceValue * discountValue) / 100).toFixed(2));
+        product.totalAmountWithTax = Math.max(0, Number((priceValue + gstAmt - discAmt + deliveryVal).toFixed(2)));
+        product.totalAmountWithOutTax = Math.max(0, Number((priceValue - discAmt + deliveryVal).toFixed(2)));
     }
 
-    if(points) product.points = points
+    if(points !== undefined && points !== "") product.points = parseFloat(points) || 0;
     
-    if(deliveryCharge) product.deliveryCharge=deliveryCharge
+    if(deliveryCharge !== undefined && deliveryCharge !== "") {
+        product.deliveryCharge = Number((parseFloat(deliveryCharge) || 0).toFixed(2));
+    }
 
     if(hsnCode !== undefined) product.hsnCode = String(hsnCode).trim();
     if(unitPerBox !== undefined && unitPerBox !== "") {
@@ -1923,10 +1908,10 @@ const updateProductForSupplier = async (req, res) => {
     }
 
     if (req.body.totalAmountWithOutTax !== undefined && req.body.totalAmountWithOutTax !== "") {
-      product.totalAmountWithOutTax = parseFloat(req.body.totalAmountWithOutTax) || 0;
+      product.totalAmountWithOutTax = Number((parseFloat(req.body.totalAmountWithOutTax) || 0).toFixed(2));
     }
     if (req.body.totalAmountWithTax !== undefined && req.body.totalAmountWithTax !== "") {
-      product.totalAmountWithTax = parseFloat(req.body.totalAmountWithTax) || 0;
+      product.totalAmountWithTax = Number((parseFloat(req.body.totalAmountWithTax) || 0).toFixed(2));
     }
 
     if (imageUrl.length > 0) {

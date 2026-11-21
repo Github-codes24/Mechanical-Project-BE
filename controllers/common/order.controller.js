@@ -2820,8 +2820,9 @@ const invoice = async (req, res) => {
     const products = [];
 
     const isNoTax =
+      req.query.taxType === "withoutTax" ||
       withoutTax === "true" ||
-      (withoutTax !== "false" && order.withoutTax === true);
+      (withoutTax !== "false" && (order.withoutTax === true || order.taxType === "withoutTax"));
 
     for (const product of order.products) {
       const unitRate = isNoTax
@@ -2987,7 +2988,10 @@ const downloadInvoicePdf = async (req, res) => {
       await Order.updateOne({ _id: order._id }, { $set: { invoiceConfigSnapshot: companyConfig } });
     }
 
-    const isNoTax = withoutTax === "true" || (withoutTax !== "false" && order.withoutTax === true);
+    const isNoTax =
+      req.query.taxType === "withoutTax" ||
+      withoutTax === "true" ||
+      (withoutTax !== "false" && (order.withoutTax === true || order.taxType === "withoutTax"));
 
     const userObj = order.userId || {};
     const userDetails = {
