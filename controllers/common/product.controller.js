@@ -14,7 +14,7 @@ const SupplierCategory = require("../../models/supplierCategoryModel");
 const { categories } = require("../../constants/categories");
 const Order = require("../../models/orderModel");
 const cloudinary = require("cloudinary").v2;
-const { calculateFinalAmount, getPricingMatrix, resolveProductPrice } = require("../../utils/productPricingHelper");
+const { calculateFinalAmount, getPricingMatrix, resolveProductPrice, formatIndianCurrency } = require("../../utils/productPricingHelper");
 
 // Helper to resolve user from string, phone, or ObjectId
 const findUserByIdentifier = async (identifier) => {
@@ -845,6 +845,13 @@ const getProducts = async (req, res) => {
     const customerType = (user && user.customerType) ? user.customerType : 'retailer';
     const mappedProducts = products.map((p) => {
       const resolved = resolveProductPrice(p, customerType, 'withTax');
+      const formattedPrice = formatIndianCurrency(resolved.price);
+      const formattedTotalAmountWithTax = formatIndianCurrency(resolved.totalAmountWithTax);
+      const formattedTotalAmountWithOutTax = formatIndianCurrency(resolved.totalAmountWithOutTax);
+      const formattedDiscountedPrice = formattedTotalAmountWithTax;
+      const formattedAmount = formattedTotalAmountWithTax;
+      const formattedOldPrice = formatIndianCurrency(p.oldPrice || resolved.price);
+
       const prodObj = {
         ...p,
         price: resolved.price,
@@ -853,6 +860,17 @@ const getProducts = async (req, res) => {
         totalAmountWithTax: resolved.totalAmountWithTax,
         totalAmountWithOutTax: resolved.totalAmountWithTax,
         discountedPrice: resolved.totalAmountWithTax,
+        formattedPrice,
+        formattedDiscountedPrice,
+        formattedAmount,
+        formattedTotalAmountWithTax,
+        formattedTotalAmountWithOutTax,
+        formattedOldPrice,
+        displayPrice: formattedPrice,
+        displayDiscountedPrice: formattedDiscountedPrice,
+        displayAmount: formattedAmount,
+        priceString: formattedPrice,
+        priceFormatted: formattedPrice,
       };
       // Internal delivery memo rates are backoffice only, omitted for customer app
       delete prodObj.wholesalerDeliveryNotePrice;
@@ -1073,6 +1091,13 @@ const getProductsForUser = async (req, res) => {
     const customerType = (user && user.customerType) ? user.customerType : 'retailer';
     const mappedProducts = products.map((p) => {
       const resolved = resolveProductPrice(p, customerType, 'withTax');
+      const formattedPrice = formatIndianCurrency(resolved.price);
+      const formattedTotalAmountWithTax = formatIndianCurrency(resolved.totalAmountWithTax);
+      const formattedTotalAmountWithOutTax = formatIndianCurrency(resolved.totalAmountWithOutTax);
+      const formattedDiscountedPrice = formattedTotalAmountWithTax;
+      const formattedAmount = formattedTotalAmountWithTax;
+      const formattedOldPrice = formatIndianCurrency(p.oldPrice || resolved.price);
+
       const prodObj = {
         ...p,
         price: resolved.price,
@@ -1081,6 +1106,17 @@ const getProductsForUser = async (req, res) => {
         totalAmountWithTax: resolved.totalAmountWithTax,
         totalAmountWithOutTax: resolved.totalAmountWithTax,
         discountedPrice: resolved.totalAmountWithTax,
+        formattedPrice,
+        formattedDiscountedPrice,
+        formattedAmount,
+        formattedTotalAmountWithTax,
+        formattedTotalAmountWithOutTax,
+        formattedOldPrice,
+        displayPrice: formattedPrice,
+        displayDiscountedPrice: formattedDiscountedPrice,
+        displayAmount: formattedAmount,
+        priceString: formattedPrice,
+        priceFormatted: formattedPrice,
       };
       // Internal delivery memo rates are backoffice only, omitted for customer app
       delete prodObj.wholesalerDeliveryNotePrice;
@@ -1139,6 +1175,13 @@ const getProductById = async (req, res) => {
     }
 
     const resolved = resolveProductPrice(product, customerType, 'withTax');
+    const formattedPrice = formatIndianCurrency(resolved.price);
+    const formattedTotalAmountWithTax = formatIndianCurrency(resolved.totalAmountWithTax);
+    const formattedTotalAmountWithOutTax = formatIndianCurrency(resolved.totalAmountWithOutTax);
+    const formattedDiscountedPrice = formattedTotalAmountWithTax;
+    const formattedAmount = formattedTotalAmountWithTax;
+    const formattedOldPrice = formatIndianCurrency(resolved.price);
+
     const mappedProduct = {
       ...product,
       price: resolved.price,
@@ -1148,6 +1191,17 @@ const getProductById = async (req, res) => {
       discountedPrice: resolved.totalAmountWithTax,
       oldPrice: resolved.price,
       amount: resolved.totalAmountWithTax,
+      formattedPrice,
+      formattedDiscountedPrice,
+      formattedAmount,
+      formattedTotalAmountWithTax,
+      formattedTotalAmountWithOutTax,
+      formattedOldPrice,
+      displayPrice: formattedPrice,
+      displayDiscountedPrice: formattedDiscountedPrice,
+      displayAmount: formattedAmount,
+      priceString: formattedPrice,
+      priceFormatted: formattedPrice,
       shareableLink: `https://neargud-be.onrender.com/api/admin/products/getProductById/${id}`,
     };
     delete mappedProduct.wholesalerDeliveryNotePrice;

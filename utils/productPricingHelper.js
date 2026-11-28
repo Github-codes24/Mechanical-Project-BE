@@ -1,4 +1,18 @@
 /**
+ * Formats a number to Indian currency format with exact 2 decimal places.
+ * Example: 1298 -> "1,298.00", 34650 -> "34,650.00"
+ * @param {number|string} amount
+ * @returns {string}
+ */
+function formatIndianCurrency(amount) {
+  const num = Number(amount) || 0;
+  return num.toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+/**
  * Shared Dynamic Pricing Engine for Customer Products
  * Calculates and resolves prices across Wholesaler & Retailer x Tax Invoice & Delivery Note
  */
@@ -117,6 +131,11 @@ function resolveProductPrice(product = {}, customerType = "retailer", taxType = 
   const tier = isWholesaler ? matrix.wholesaler : matrix.retailer;
   const selected = isWithoutTax ? tier.deliveryNote : tier.taxInvoice;
 
+  const formattedPrice = formatIndianCurrency(selected.price);
+  const formattedAmount = formatIndianCurrency(selected.amount);
+  const formattedTotalAmountWithTax = formatIndianCurrency(tier.taxInvoice.amount);
+  const formattedTotalAmountWithOutTax = formatIndianCurrency(tier.deliveryNote.amount);
+
   return {
     price: selected.price,
     discount: selected.discount,
@@ -125,12 +144,20 @@ function resolveProductPrice(product = {}, customerType = "retailer", taxType = 
     totalAmountWithTax: tier.taxInvoice.amount,
     totalAmountWithOutTax: tier.deliveryNote.amount,
     withoutTax: isWithoutTax,
+    formattedPrice,
+    formattedDiscountedPrice: formattedTotalAmountWithTax,
+    formattedAmount,
+    formattedTotalAmountWithTax,
+    formattedTotalAmountWithOutTax,
+    displayPrice: formattedPrice,
+    priceString: formattedPrice,
     pricing: matrix,
   };
 }
 
 module.exports = {
   calculateFinalAmount,
+  formatIndianCurrency,
   getPricingMatrix,
   resolveProductPrice,
 };

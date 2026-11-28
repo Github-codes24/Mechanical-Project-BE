@@ -4,6 +4,7 @@ const {
   calculateFinalAmount,
   getPricingMatrix,
   resolveProductPrice,
+  formatIndianCurrency,
 } = require("../../utils/productPricingHelper");
 
 describe("Product Pricing Helper Unit Tests", () => {
@@ -129,6 +130,27 @@ describe("Product Pricing Helper Unit Tests", () => {
       const resolved = resolveProductPrice(product);
       assert.strictEqual(resolved.price, 480);
       assert.strictEqual(resolved.withoutTax, false);
+      assert.strictEqual(resolved.formattedPrice, "480.00");
+      assert.strictEqual(resolved.displayPrice, "480.00");
+    });
+  });
+
+  describe("formatIndianCurrency", () => {
+    it("should format integers into 2-decimal comma strings like 1298 -> '1,298.00'", () => {
+      assert.strictEqual(formatIndianCurrency(1298), "1,298.00");
+      assert.strictEqual(formatIndianCurrency(0), "0.00");
+      assert.strictEqual(formatIndianCurrency(34650), "34,650.00");
+    });
+
+    it("should format float numbers into exact 2-decimal strings like 1298.5 -> '1,298.50'", () => {
+      assert.strictEqual(formatIndianCurrency(1298.5), "1,298.50");
+      assert.strictEqual(formatIndianCurrency(1298.75), "1,298.75");
+    });
+
+    it("should handle null or invalid values gracefully as '0.00'", () => {
+      assert.strictEqual(formatIndianCurrency(null), "0.00");
+      assert.strictEqual(formatIndianCurrency(undefined), "0.00");
+      assert.strictEqual(formatIndianCurrency(""), "0.00");
     });
   });
 });

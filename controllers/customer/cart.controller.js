@@ -3,7 +3,7 @@ const Cart = require("../../models/cartModel"); // Import the Cart model
 const Product = require("../../models/productModel"); // Import the Product model (if needed)
 const User = require("../../models/userModel"); // Import the Product model (if needed)
 const { ServerDescription } = require("mongodb");
-const { resolveProductPrice } = require("../../utils/productPricingHelper");
+const { resolveProductPrice, formatIndianCurrency } = require("../../utils/productPricingHelper");
 
 // Helper to resolve user from string, phone, or ObjectId
 const resolveCartUser = async (rawUserId) => {
@@ -209,6 +209,12 @@ const getCart = async (req, res) => {
         discountedPrice: resolved.totalAmountWithTax,
         oldPrice: resolved.price,
         amount: resolved.amount,
+        formattedPrice: formatIndianCurrency(resolved.price),
+        formattedDiscountedPrice: formatIndianCurrency(resolved.totalAmountWithTax),
+        formattedAmount: formatIndianCurrency(resolved.amount),
+        formattedItemTotal: formatIndianCurrency(itemTotal),
+        displayPrice: formatIndianCurrency(resolved.price),
+        priceString: formatIndianCurrency(resolved.price),
         itemTotal,
         pricing: resolved.pricing,
         isVisible: prod.isVisible !== false,
@@ -216,6 +222,7 @@ const getCart = async (req, res) => {
       };
     });
     cart[0].totalPrice = recalculatedTotalPrice;
+    cart[0].formattedTotalPrice = formatIndianCurrency(recalculatedTotalPrice);
 
     res.status(200).json({
       message: "Cart retrieved successfully",
