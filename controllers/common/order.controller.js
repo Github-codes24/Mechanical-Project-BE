@@ -5431,8 +5431,20 @@ const getUserPayments = async (req, res) => {
       // Use the pre-calculated balance from the complete dataset
       formattedPayments = payments.map(payment => {
         balanceAfterPayment = payment.calculatedBalance;
+        const orderAmount = Number(payment.ordersPendingAmount || 0);
+        const paidAmount = Number(payment.paymentAmount || 0);
+        const isOrderOnly = (orderAmount > 0 || Boolean(payment.orderId)) && paidAmount === 0;
+        const resolvedMode = payment.isOpeningBalance || payment.orderId === "OPENING-BAL"
+          ? "Opening Balance"
+          : isOrderOnly
+          ? (Boolean(payment.deliveryMemo) || taxType === "withoutTax" ? "Delivery Memo" : "Tax Invoice")
+          : (payment.paymentMode || "Cash");
+
         const result = {
           paymentId: payment._id,
+          orderId: payment.orderId || null,
+          isSalesOrder: Boolean(payment.isSalesOrder),
+          isOpeningBalance: Boolean(payment.isOpeningBalance),
           transactionId: payment.transactionId || null,
           customerName: payment.customerName,
           date: new Date(getEffectiveTime(payment)),
@@ -5444,7 +5456,7 @@ const getUserPayments = async (req, res) => {
           salesExecutiveId: payment.salesExecutiveId || null,
           salesExecutiveName: payment.salesExecutiveName || "",
           executiveLocation: payment.executiveLocation || null,
-          paymentMode: payment.paymentMode || "Cash",
+          paymentMode: resolvedMode,
           deliveryMemo: Boolean(payment.deliveryMemo),
           chequeReferenceNumber: payment.chequeReferenceNumber || "",
           chequeDate: payment.chequeDate || null,
@@ -5511,8 +5523,20 @@ const getUserPayments = async (req, res) => {
           }))
         };
 
+        const orderAmount = Number(payment.ordersPendingAmount || 0);
+        const paidAmount = Number(payment.paymentAmount || 0);
+        const isOrderOnly = (orderAmount > 0 || Boolean(payment.orderId)) && paidAmount === 0;
+        const resolvedMode = payment.isOpeningBalance || payment.orderId === "OPENING-BAL"
+          ? "Opening Balance"
+          : isOrderOnly
+          ? (Boolean(payment.deliveryMemo) || taxType === "withoutTax" ? "Delivery Memo" : "Tax Invoice")
+          : (payment.paymentMode || "Cash");
+
         const result = {
           paymentId: payment._id,
+          orderId: payment.orderId || null,
+          isSalesOrder: Boolean(payment.isSalesOrder),
+          isOpeningBalance: Boolean(payment.isOpeningBalance),
           transactionId: payment.transactionId || null,
           customerName: payment.customerName,
           date: new Date(getEffectiveTime(payment)),
@@ -5525,7 +5549,7 @@ const getUserPayments = async (req, res) => {
           salesExecutiveId: payment.salesExecutiveId || null,
           salesExecutiveName: payment.salesExecutiveName || "",
           executiveLocation: payment.executiveLocation || null,
-          paymentMode: payment.paymentMode || "Cash",
+          paymentMode: resolvedMode,
           deliveryMemo: Boolean(payment.deliveryMemo),
           chequeReferenceNumber: payment.chequeReferenceNumber || "",
           chequeDate: payment.chequeDate || null,
