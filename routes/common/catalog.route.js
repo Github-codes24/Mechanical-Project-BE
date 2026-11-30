@@ -19,6 +19,18 @@ publicCatalogRouter.get("/tree", getPublicCatalogTree);
 
 // 3. Public Categories List & Details
 publicCatalogRouter.get("/categories", getPublicCategories);
+publicCatalogRouter.get("/categories/byBrand/:brandId", (req, res, next) => {
+  req.query.brandId = req.params.brandId;
+  return getPublicCategories(req, res, next);
+});
+publicCatalogRouter.get("/categories/:id", (req, res, next) => {
+  // If id is explicitly routed or requested as a brand filter
+  if (req.query.type === "byBrand" || req.query.brandId) {
+    req.query.brandId = req.params.id;
+    return getPublicCategories(req, res, next);
+  }
+  return getPublicCategoryById(req, res, next);
+});
 publicCatalogRouter.get("/category/:id", getPublicCategoryById);
 
 // 4. Public Subcategories (supports ?categoryId=... or /byCategory/:categoryId)

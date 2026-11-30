@@ -383,7 +383,15 @@ const getPublicCatalogTree = async (req, res) => {
  */
 const getPublicCategories = async (req, res) => {
   try {
-    const { page = 1, limit = 20, search = "", sortBy = "name", sortOrder = 1 } = req.query;
+    const {
+      page = 1,
+      limit = 20,
+      search = "",
+      sortBy = "name",
+      sortOrder = 1,
+      brandId,
+      brand,
+    } = req.query;
     const currentPage = Math.max(1, parseInt(page, 10) || 1);
     const pageSize = Math.max(1, Math.min(100, parseInt(limit, 10) || 20));
     const parsedOrder = parseInt(sortOrder, 10) === -1 ? -1 : 1;
@@ -391,6 +399,42 @@ const getPublicCategories = async (req, res) => {
     const matchConditions = {};
     if (search && search.trim()) {
       matchConditions.name = { $regex: search.trim(), $options: "i" };
+    }
+
+    // Optional Brand filter: return only categories linked to or containing products of this brand
+    const targetBrand = (brandId || brand || "").toString().trim();
+    if (targetBrand && targetBrand !== "all") {
+      let catIds = [];
+      let foundBrand = null;
+      if (mongoose.isValidObjectId(targetBrand)) {
+        foundBrand = await Brand.findById(targetBrand).lean();
+      }
+      if (!foundBrand) {
+        foundBrand = await Brand.findOne({ name: new RegExp(`^${targetBrand}$`, "i") }).lean();
+      }
+      if (foundBrand) {
+        if (Array.isArray(foundBrand.categoryIds) && foundBrand.categoryIds.length > 0) {
+          catIds = catIds.concat(foundBrand.categoryIds);
+        }
+        if (foundBrand.categoryId) {
+          catIds.push(foundBrand.categoryId);
+        }
+      }
+      // Also discover categories from products with this brand
+      const productCatIds = await Product.distinct("categoryId", {
+        isVisible: { $ne: false },
+        $or: [
+          mongoose.isValidObjectId(targetBrand) ? { brandId: new mongoose.Types.ObjectId(targetBrand) } : null,
+          { brand: new RegExp(`^${targetBrand}$`, "i") },
+        ].filter(Boolean),
+      });
+      catIds = Array.from(
+        new Set([...catIds.map((id) => id.toString()), ...productCatIds.filter(Boolean).map((id) => id.toString())])
+      )
+        .filter((id) => mongoose.isValidObjectId(id))
+        .map((id) => new mongoose.Types.ObjectId(id));
+
+      matchConditions._id = { $in: catIds };
     }
 
     const [categories, totalCategories, categoryProductCounts] = await Promise.all([
