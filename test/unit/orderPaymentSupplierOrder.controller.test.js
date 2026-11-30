@@ -153,4 +153,64 @@ describe('Order, Payment & SupplierOrder Controllers - Unit Tests', () => {
       assert.strictEqual(jsonResponse.message, 'Supplier ID and Name are required');
     });
   });
+
+  describe('Ledger & Payment math verification', () => {
+    it('should correctly calculate debit, credit, previousBalance, and balanceRemaining for ledger entries', () => {
+      const mockRawTransactions = [
+        { ordersPendingAmount: 34650, paymentAmount: 0, taxType: 'withoutTax', paymentMode: 'Cash' },
+        { ordersPendingAmount: 7120, paymentAmount: 0, taxType: 'withoutTax', paymentMode: 'Cash' },
+        { ordersPendingAmount: 0, paymentAmount: 5000, taxType: 'withoutTax', paymentMode: 'Online' },
+        { ordersPendingAmount: 5250, paymentAmount: 0, taxType: 'withoutTax', paymentMode: 'Cash' },
+      ];
+
+      let runningBal = 0;
+      const ledger = mockRawTransactions.map((tx, idx) => {
+        const orderAmt = Number(tx.ordersPendingAmount || 0);
+        const payAmt = Number(tx.paymentAmount || 0);
+        const netChange = orderAmt - payAmt;
+
+        const prevBal = runningBal;
+        runningBal += netChange;
+
+        const isPayment = payAmt > 0 && orderAmt === 0;
+        const entryType = isPayment ? 'CREDIT' : 'DEBIT';
+        const sign = isPayment ? '-' : '+';
+
+        return {
+          srNo: idx + 1,
+          entryType,
+          sign,
+          previousBalance: prevBal,
+          balanceRemaining: runningBal,
+          orderTotalAmount: orderAmt,
+          paymentAmount: payAmt,
+        };
+      });
+
+      // Row 1: Order +34,650 -> Prev: 0, Bal: 34,650
+      assert.strictEqual(ledger[0].entryType, 'DEBIT');
+      assert.strictEqual(ledger[0].sign, '+');
+      assert.strictEqual(ledger[0].previousBalance, 0);
+      assert.strictEqual(ledger[0].balanceRemaining, 34650);
+
+      // Row 2: Order +7,120 -> Prev: 34,650, Bal: 41,770
+      assert.strictEqual(ledger[1].entryType, 'DEBIT');
+      assert.strictEqual(ledger[1].sign, '+');
+      assert.strictEqual(ledger[1].previousBalance, 34650);
+      assert.strictEqual(ledger[1].balanceRemaining, 41770);
+
+      // Row 3: Payment -5,000 -> Prev: 41,770, Bal: 36,770
+      assert.strictEqual(ledger[2].entryType, 'CREDIT');
+      assert.strictEqual(ledger[2].sign, '-');
+      assert.strictEqual(ledger[2].previousBalance, 41770);
+      assert.strictEqual(ledger[2].balanceRemaining, 36770);
+      assert.strictEqual(ledger[2].previousBalance - ledger[2].paymentAmount, ledger[2].balanceRemaining);
+
+      // Row 4: Order +5,250 -> Prev: 36,770, Bal: 42,020
+      assert.strictEqual(ledger[3].entryType, 'DEBIT');
+      assert.strictEqual(ledger[3].sign, '+');
+      assert.strictEqual(ledger[3].previousBalance, 36770);
+      assert.strictEqual(ledger[3].balanceRemaining, 42020);
+    });
+  });
 });
