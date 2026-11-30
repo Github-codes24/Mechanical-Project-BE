@@ -1,0 +1,99 @@
+{
+  "createdAt": "2026-11-30T12:37:08.486Z",
+  "description": "Catalog 4-Screen Flow Test Dummy Data (PREFIX: TEST-)",
+  "brand": {
+    "id": "6b0d6def7a7b02161cc56fc9",
+    "name": "TEST-Brand Apex Auto"
+  },
+  "categories": [
+    {
+      "id": "6b0d6ded7a7b02161cc56fc1",
+      "name": "TEST-Category Braking Systems"
+    },
+    {
+      "id": "6b0d6dee7a7b02161cc56fc4",
+      "name": "TEST-Category Lubricants and Oils"
+    }
+  ],
+  "subcategories": [
+    {
+      "id": "6b0d6def7a7b02161cc56fcc",
+      "name": "TEST-SubCat Ceramic Brake Pads",
+      "categoryId": "6b0d6ded7a7b02161cc56fc1"
+    },
+    {
+      "id": "6b0d6df07a7b02161cc56fcf",
+      "name": "TEST-SubCat Heavy Duty Brake Shoes",
+      "categoryId": "6b0d6ded7a7b02161cc56fc1"
+    },
+    {
+      "id": "6b0d6df07a7b02161cc56fd1",
+      "name": "TEST-SubCat Ventilated Brake Rotors",
+      "categoryId": "6b0d6ded7a7b02161cc56fc1"
+    },
+    {
+      "id": "6b0d6df07a7b02161cc56fd3",
+      "name": "TEST-SubCat 4T Synthetic Engine Oil",
+      "categoryId": "6b0d6dee7a7b02161cc56fc4"
+    },
+    {
+      "id": "6b0d6df17a7b02161cc56fd5",
+      "name": "TEST-SubCat EP90 Heavy Gear Oil",
+      "categoryId": "6b0d6dee7a7b02161cc56fc4"
+    },
+    {
+      "id": "6b0d6df17a7b02161cc56fd7",
+      "name": "TEST-SubCat AP3 High Temp Chassis Grease",
+      "categoryId": "6b0d6dee7a7b02161cc56fc4"
+    },
+    {
+      "id": "6b0d6df17a7b02161cc56fd9",
+      "name": "TEST-SubCat Long Life Radiator Coolant",
+      "categoryId": "6b0d6dee7a7b02161cc56fc4"
+    }
+  ],
+  "products": [
+    {
+      "id": "6b0d6df27a7b02161cc56fdb",
+      "name": "TEST-Product Apex Ceramic Brake Pad Splendor",
+      "categoryId": "6b0d6ded7a7b02161cc56fc1",
+      "subCategoryId": "6b0d6def7a7b02161cc56fcc"
+    },
+    {
+      "id": "6b0d6df27a7b02161cc56fdd",
+      "name": "TEST-Product Apex Rear Drum Brake Shoe Pulsar",
+      "categoryId": "6b0d6ded7a7b02161cc56fc1",
+      "subCategoryId": "6b0d6df07a7b02161cc56fcf"
+    },
+    {
+      "id": "6b0d6df27a7b02161cc56fdf",
+      "name": "TEST-Product Apex 15W40 Synthetic Engine Oil 1L",
+      "categoryId": "6b0d6dee7a7b02161cc56fc4",
+      "subCategoryId": "6b0d6df07a7b02161cc56fd3"
+    },
+    {
+      "id": "6b0d6df27a7b02161cc56fe1",
+      "name": "TEST-Product Apex 20W50 High Mileage Engine Oil 1.2L",
+      "categoryId": "6b0d6dee7a7b02161cc56fc4",
+      "subCategoryId": "6b0d6df07a7b02161cc56fd3"
+    },
+    {
+      "id": "6b0d6df27a7b02161cc56fe3",
+      "name": "TEST-Product Apex 85W90 Gear & Transmission Oil 1L",
+      "categoryId": "6b0d6dee7a7b02161cc56fc4",
+      "subCategoryId": "6b0d6df17a7b02161cc56fd5"
+    },
+    {
+      "id": "6b0d6df27a7b02161cc56fe5",
+      "name": "TEST-Product Apex AP3 Premium Chassis Grease 500g",
+      "categoryId": "6b0d6dee7a7b02161cc56fc4",
+      "subCategoryId": "6b0d6df17a7b02161cc56fd7"
+    },
+    {
+      "id": "6b0d6df37a7b02161cc56fe7",
+      "name": "TEST-Product Apex Ready-to-Use Coolant Green 1L",
+      "categoryId": "6b0d6dee7a7b02161cc56fc4",
+      "subCategoryId": "6b0d6df17a7b02161cc56fd9"
+    }
+  ]
+}
