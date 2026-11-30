@@ -3695,7 +3695,8 @@ const paymentHistory = async (req, res) => {
       const badgeColor = (isPayment || isPartialPayment) ? "green" : "orange";
       const sign = (isPayment || isPartialPayment) ? "-" : "+";
       const displaySign = sign;
-      const displayAmount = `${sign} ₹${formatIndianCurrency(displayTotalAmount)}`;
+      const displayAmount = `₹${formatIndianCurrency(displayTotalAmount)}`;
+      const signedDisplayAmount = `${sign} ₹${formatIndianCurrency(displayTotalAmount)}`;
 
       let productsName = [];
       if (isPayment) {
@@ -3748,6 +3749,7 @@ const paymentHistory = async (req, res) => {
         displaySign,
         displayAmount,
         formattedSignedAmount: displayAmount,
+        signedDisplayAmount,
         orderTotalAmount: orderAmt,
         formattedOrderTotalAmount,
         paymentAmount: payAmt,
@@ -4053,7 +4055,8 @@ const paymentSummary = async (req, res) => {
       const badgeColor = (isPayment || isPartialPayment) ? "green" : "orange";
       const sign = (isPayment || isPartialPayment) ? "-" : "+";
       const displaySign = sign;
-      const displayAmount = `${sign} ₹${formatIndianCurrency(displayTotal)}`;
+      const displayAmount = `₹${formatIndianCurrency(displayTotal)}`;
+      const signedDisplayAmount = `${sign} ₹${formatIndianCurrency(displayTotal)}`;
 
       let status = "Outstanding Payment";
       if (isPayment) {
@@ -4113,6 +4116,7 @@ const paymentSummary = async (req, res) => {
         displaySign,
         displayAmount,
         formattedSignedAmount: displayAmount,
+        signedDisplayAmount,
         orderTotalAmount: orderAmt,
         formattedOrderTotalAmount,
         paymentAmount: payAmt,
@@ -4430,8 +4434,9 @@ const downloadCustomerStatementPdf = async (req, res) => {
         badgeColor,
         sign,
         displaySign: sign,
-        displayAmount: `${sign} ₹${formatIndianCurrency(displayTotal)}`,
-        formattedSignedAmount: `${sign} ₹${formatIndianCurrency(displayTotal)}`,
+        displayAmount: `₹${formatIndianCurrency(displayTotal)}`,
+        formattedSignedAmount: `₹${formatIndianCurrency(displayTotal)}`,
+        signedDisplayAmount: `${sign} ₹${formatIndianCurrency(displayTotal)}`,
         orderTotalAmount: orderAmt,
         paymentAmount: payAmt,
         totalAmount: displayTotal,

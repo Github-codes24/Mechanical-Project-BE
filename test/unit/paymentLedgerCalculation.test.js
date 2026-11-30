@@ -45,15 +45,21 @@ describe("Payment Ledger & History Running Balance Calculations", () => {
 
       const isPayment = payAmt > 0 && orderAmt === 0;
       const entryType = isPayment ? "CREDIT" : "DEBIT";
+      const badgeText = isPayment ? "PAID" : "ORDER";
+      const badgeColor = isPayment ? "green" : "orange";
       const sign = isPayment ? "-" : "+";
       const displayTotal = isPayment ? payAmt : orderAmt;
-      const displayAmount = `${sign} ₹${formatIndianCurrency(displayTotal)}`;
+      const displayAmount = `₹${formatIndianCurrency(displayTotal)}`;
+      const signedDisplayAmount = `${sign} ₹${formatIndianCurrency(displayTotal)}`;
 
       return {
         srNo: idx + 1,
         entryType,
+        badgeText,
+        badgeColor,
         sign,
         displayAmount,
+        signedDisplayAmount,
         orderTotalAmount: orderAmt,
         paymentAmount: payAmt,
         previousBalance: prevWithoutTaxBalance,
@@ -66,8 +72,10 @@ describe("Payment Ledger & History Running Balance Calculations", () => {
     assert.strictEqual(ledger[0].previousBalance, 0);
     assert.strictEqual(ledger[0].balanceRemaining, 34650);
     assert.strictEqual(ledger[0].entryType, "DEBIT");
+    assert.strictEqual(ledger[0].badgeText, "ORDER");
     assert.strictEqual(ledger[0].sign, "+");
-    assert.strictEqual(ledger[0].displayAmount, "+ ₹34,650.00");
+    assert.strictEqual(ledger[0].displayAmount, "₹34,650.00");
+    assert.strictEqual(ledger[0].signedDisplayAmount, "+ ₹34,650.00");
 
     // Check row 2 (Order)
     assert.strictEqual(ledger[1].orderTotalAmount, 7120);
@@ -79,8 +87,10 @@ describe("Payment Ledger & History Running Balance Calculations", () => {
     assert.strictEqual(ledger[2].previousBalance, 41770);
     assert.strictEqual(ledger[2].balanceRemaining, 36770);
     assert.strictEqual(ledger[2].entryType, "CREDIT");
+    assert.strictEqual(ledger[2].badgeText, "PAID");
     assert.strictEqual(ledger[2].sign, "-");
-    assert.strictEqual(ledger[2].displayAmount, "- ₹5,000.00");
+    assert.strictEqual(ledger[2].displayAmount, "₹5,000.00");
+    assert.strictEqual(ledger[2].signedDisplayAmount, "- ₹5,000.00");
     assert.strictEqual(ledger[2].previousBalance - ledger[2].paymentAmount, ledger[2].balanceRemaining);
 
     // Check row 4 (Order)
