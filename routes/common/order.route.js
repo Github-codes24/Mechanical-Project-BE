@@ -9,7 +9,7 @@ const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrde
   downloadSampleInvoicePdf,
   generateCustomInvoicePdf,
   createCustomInvoice, viewOrderSummaryDetails, paymentSlip, paymentHistory,
-   paymentSummary,
+   paymentSummary, downloadCustomerStatementPdf,
    getProductFromOrderHistory, userOrderSummary, getOrderById, getAllPendingPayments, deleteOrder, getAllPaymentSlips,
    getAllOrdersOverview, getAllUsersFromPayments, getUserPayments, getAllUsersPayments, 
    getAllDummyOrders,
@@ -39,6 +39,8 @@ userOrderRouter.get('/paymentSlip/:orderId',paymentSlip)
 userOrderRouter.get('/paymentHistory/:userId',paymentHistory)
 userOrderRouter.get('/paymentSummary/:userId',paymentSummary)
 userOrderRouter.get('/paymentLedger/:userId',paymentSummary)
+userOrderRouter.get('/statement/pdf/:userId', downloadCustomerStatementPdf)
+userOrderRouter.get('/downloadStatementPdf/:userId', downloadCustomerStatementPdf)
 userOrderRouter.get('/payments/user/:userId',getUserPayments)
 userOrderRouter.get("/getOrderProductDetails/:orderId/:productId", getProductFromOrderHistory);
 userOrderRouter.get('/order-summary/:orderId',userOrderSummary)

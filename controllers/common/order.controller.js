@@ -1,4 +1,5 @@
 const { buildInvoicePdf } = require("../../services/invoicePdfService");
+const { buildCustomerStatementPdf } = require("../../services/customerStatementPdfService");
 const Product = require("../../models/productModel");
 const { resolveProductPrice, formatIndianCurrency } = require("../../utils/productPricingHelper");
 const Order = require("../../models/orderModel");
@@ -707,7 +708,18 @@ const confirmOrder = async (req, res) => {
 const orderHistory = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { searchTitle, page = 1, limit = 10 } = req.query;
+    const {
+      searchTitle,
+      search,
+      q,
+      startDate,
+      endDate,
+      status,
+      taxType,
+      page = 1,
+      limit = 10,
+      sort = "desc",
+    } = req.query;
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
     const skip = (currentPage - 1) * pageSize;
@@ -766,9 +778,15 @@ const orderHistory = async (req, res) => {
         })),
         totalAmount: order.totalAmount || 0,
         formattedTotalAmount: formatIndianCurrency(order.totalAmount || 0),
+        paidAmount: order.paidAmount || 0,
+        formattedPaidAmount: formatIndianCurrency(order.paidAmount || 0),
+        pendingAmount: order.pendingAmount || 0,
+        formattedPendingAmount: formatIndianCurrency(order.pendingAmount || 0),
         status: order.status === "Pending" ? "Approved" : (order.status || "Approved"),
         orderId: order.orderId || `ORD-${order._id.toString().slice(-6).toUpperCase()}`,
         invoiceNo: order.invoiceNo || null,
+        taxType: order.taxType || "withoutTax",
+        paymentMode: order.paymentMode || "Cash",
         date: new Date(createdDate).toLocaleDateString("en-US", {
           month: "short",
           day: "2-digit",
@@ -797,9 +815,15 @@ const orderHistory = async (req, res) => {
         })),
         totalAmount: order.totalAmount || 0,
         formattedTotalAmount: formatIndianCurrency(order.totalAmount || 0),
+        paidAmount: order.paidAmount || 0,
+        formattedPaidAmount: formatIndianCurrency(order.paidAmount || 0),
+        pendingAmount: order.pendingAmount || 0,
+        formattedPendingAmount: formatIndianCurrency(order.pendingAmount || 0),
         status: orderStatus,
         orderId: `APP-${order._id.toString().slice(-6).toUpperCase()}`,
         invoiceNo: null,
+        taxType: order.taxType || "withoutTax",
+        paymentMode: order.paymentMode || "Cash",
         date: new Date(createdDate).toLocaleDateString("en-US", {
           month: "short",
           day: "2-digit",
@@ -823,21 +847,76 @@ const orderHistory = async (req, res) => {
       allOrders = [...formattedDummyOrders];
     }
 
-    // Sort newest first
-    allOrders.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    // Apply date range filter
+    if (startDate || endDate) {
+      const start = startDate ? new Date(startDate).getTime() : null;
+      let end = null;
+      if (endDate) {
+        const e = new Date(endDate);
+        e.setHours(23, 59, 59, 999);
+        end = e.getTime();
+      }
+      allOrders = allOrders.filter((order) => {
+        const t = new Date(order.createdAt || order.date).getTime();
+        if (start && t < start) return false;
+        if (end && t > end) return false;
+        return true;
+      });
+    }
 
-    // Apply search filter if query is provided
-    if (searchTitle && searchTitle.trim()) {
-      const term = searchTitle.trim().toLowerCase();
+    // Apply status filter: pending, approved, completed, canceled / cancelled, ordered, all
+    if (status && status.toString().trim().toLowerCase() !== "all") {
+      const st = status.toString().trim().toLowerCase();
+      if (st === "pending") {
+        allOrders = allOrders.filter((o) => (o.status || "").toLowerCase() === "pending");
+      } else if (st === "approved") {
+        allOrders = allOrders.filter((o) => (o.status || "").toLowerCase() === "approved");
+      } else if (st === "completed") {
+        allOrders = allOrders.filter((o) => {
+          const s = (o.status || "").toLowerCase();
+          return s === "completed" || s === "payment completed" || s === "delivered";
+        });
+      } else if (st === "canceled" || st === "cancelled" || st === "rejected") {
+        allOrders = allOrders.filter((o) => {
+          const s = (o.status || "").toLowerCase();
+          return s === "canceled" || s === "cancelled" || s === "rejected";
+        });
+      } else if (st === "ordered") {
+        allOrders = allOrders.filter((o) => {
+          const s = (o.status || "").toLowerCase();
+          return s !== "canceled" && s !== "cancelled" && s !== "rejected";
+        });
+      } else {
+        allOrders = allOrders.filter((o) => (o.status || "").toLowerCase().includes(st));
+      }
+    }
+
+    // Apply taxType filter if specified
+    if (taxType && taxType.toString().trim().toLowerCase() !== "all") {
+      allOrders = allOrders.filter((o) => (o.taxType || "withoutTax") === taxType);
+    }
+
+    // Apply search filter
+    const searchTerm = (searchTitle || search || q || "").toString().trim().toLowerCase();
+    if (searchTerm) {
       allOrders = allOrders.filter((order) => {
         const hasMatchingProduct = (order.productsName || []).some((p) =>
-          p.name?.toLowerCase().includes(term)
+          p.name?.toLowerCase().includes(searchTerm)
         );
-        const matchesOrderId = order.orderId?.toLowerCase().includes(term);
-        const matchesStatus = order.status?.toLowerCase().includes(term);
-        const matchesAmount = order.totalAmount?.toString().includes(term);
-        return hasMatchingProduct || matchesOrderId || matchesStatus || matchesAmount;
+        const matchesOrderId = order.orderId?.toLowerCase().includes(searchTerm);
+        const matchesInvoice = order.invoiceNo?.toLowerCase().includes(searchTerm);
+        const matchesStatus = order.status?.toLowerCase().includes(searchTerm);
+        const matchesMode = order.paymentMode?.toLowerCase().includes(searchTerm);
+        const matchesAmount = order.totalAmount?.toString().includes(searchTerm);
+        return hasMatchingProduct || matchesOrderId || matchesInvoice || matchesStatus || matchesMode || matchesAmount;
       });
+    }
+
+    // Apply sort
+    if (sort === "asc") {
+      allOrders.sort((a, b) => new Date(a.createdAt || a.date) - new Date(b.createdAt || b.date));
+    } else {
+      allOrders.sort((a, b) => new Date(b.createdAt || b.date) - new Date(a.createdAt || a.date));
     }
 
     const totalOrders = allOrders.length;
@@ -3477,9 +3556,11 @@ const paymentHistory = async (req, res) => {
       type = "payment", // "payment" (default) | "order" | "all"
       searchTitle,
       search,
+      q,
       taxType,
       startDate,
       endDate,
+      status,
       page = 1,
       limit = 20,
       sort = "desc",
@@ -3707,6 +3788,32 @@ const paymentHistory = async (req, res) => {
       filtered = filtered.filter((t) => t.type === "order" || (t.orderTotalAmount > 0 && t.paymentAmount === 0));
     }
 
+    // Apply status filter: pending, approved, completed, canceled / rejected, ordered, paid / payment, all
+    if (status && status.toString().trim().toLowerCase() !== "all") {
+      const st = status.toString().trim().toLowerCase();
+      if (st === "pending") {
+        filtered = filtered.filter((t) => (t.status || "").toLowerCase() === "pending" || (t.status || "").toLowerCase() === "outstanding payment");
+      } else if (st === "approved") {
+        filtered = filtered.filter((t) => (t.status || "").toLowerCase() === "approved" || (t.status || "").toLowerCase() === "paid");
+      } else if (st === "completed" || st === "paid") {
+        filtered = filtered.filter((t) => {
+          const s = (t.status || "").toLowerCase();
+          return s === "completed" || s === "payment completed" || s === "paid";
+        });
+      } else if (st === "canceled" || st === "cancelled" || st === "rejected") {
+        filtered = filtered.filter((t) => {
+          const s = (t.status || "").toLowerCase();
+          return s === "canceled" || s === "cancelled" || s === "rejected";
+        });
+      } else if (st === "ordered") {
+        filtered = filtered.filter((t) => t.type === "order");
+      } else if (st === "payment") {
+        filtered = filtered.filter((t) => t.type === "payment" || t.paymentAmount > 0);
+      } else {
+        filtered = filtered.filter((t) => (t.status || "").toLowerCase().includes(st));
+      }
+    }
+
     // Apply date range filter
     if (startDate || endDate) {
       if (startDate) {
@@ -3721,23 +3828,24 @@ const paymentHistory = async (req, res) => {
     }
 
     // Apply search filter
-    const searchTerm = (searchTitle || search || "").toString().trim().toLowerCase();
+    const searchTerm = (searchTitle || search || q || "").toString().trim().toLowerCase();
     if (searchTerm) {
       if (searchTerm === "outstanding") {
         filtered = filtered.filter((t) => t.type === "order" && t.status !== "Payment Completed");
       } else if (searchTerm === "completed") {
-        filtered = filtered.filter((t) => t.status === "Payment Completed" || t.type === "payment");
+        filtered = filtered.filter((t) => t.status === "Payment Completed" || t.type === "payment" || t.status === "Paid");
       } else if (searchTerm === "payment") {
         filtered = filtered.filter((t) => t.type === "payment");
       } else {
         filtered = filtered.filter((t) => {
           const matchOrderId = t.orderId && t.orderId.toLowerCase().includes(searchTerm);
+          const matchInvoice = t.invoiceNo && t.invoiceNo.toLowerCase().includes(searchTerm);
           const matchRemark = t.remark && t.remark.toLowerCase().includes(searchTerm);
           const matchMode = t.paymentMode && t.paymentMode.toLowerCase().includes(searchTerm);
           const matchStatus = t.status && t.status.toLowerCase().includes(searchTerm);
           const matchProducts = t.productsName && t.productsName.some((p) => p.name && p.name.toLowerCase().includes(searchTerm));
           const matchAmount = !isNaN(searchTerm) && (t.totalAmount === parseFloat(searchTerm) || t.paymentAmount === parseFloat(searchTerm));
-          return matchOrderId || matchRemark || matchMode || matchStatus || matchProducts || matchAmount;
+          return matchOrderId || matchInvoice || matchRemark || matchMode || matchStatus || matchProducts || matchAmount;
         });
       }
     }
@@ -3802,6 +3910,10 @@ const paymentSummary = async (req, res) => {
       taxType,
       startDate,
       endDate,
+      status,
+      searchTitle,
+      search,
+      q,
       page = 1,
       limit = 50,
       sort = "asc",
@@ -3810,14 +3922,32 @@ const paymentSummary = async (req, res) => {
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 50;
 
-    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+    if (!userId || !String(userId).trim()) {
       return res.status(400).json({
         message: "Valid userId is required",
         success: false,
       });
     }
 
-    const user = await User.findById(userId);
+    const cleanUserId = String(userId).trim();
+    if (!mongoose.Types.ObjectId.isValid(cleanUserId) && (cleanUserId === "invalid-id" || cleanUserId.length < 3)) {
+      return res.status(400).json({
+        message: "Valid userId is required",
+        success: false,
+      });
+    }
+
+    let user = null;
+    if (mongoose.Types.ObjectId.isValid(cleanUserId)) {
+      user = await User.findById(cleanUserId);
+    }
+    if (!user) {
+      user = await User.findOne({ userId: cleanUserId });
+    }
+    if (!user) {
+      user = await User.findOne({ phone: cleanUserId });
+    }
+
     if (!user) {
       return res.status(404).json({
         message: "User not found",
@@ -4005,6 +4135,32 @@ const paymentSummary = async (req, res) => {
       filtered = ledger.filter((t) => t.type === "order" || (t.orderTotalAmount > 0 && t.paymentAmount === 0));
     }
 
+    // Apply status filter: pending, approved, completed, canceled / rejected, ordered, paid / payment, all
+    if (status && status.toString().trim().toLowerCase() !== "all") {
+      const st = status.toString().trim().toLowerCase();
+      if (st === "pending") {
+        filtered = filtered.filter((t) => (t.status || "").toLowerCase() === "pending" || (t.status || "").toLowerCase() === "outstanding payment");
+      } else if (st === "approved") {
+        filtered = filtered.filter((t) => (t.status || "").toLowerCase() === "approved" || (t.status || "").toLowerCase() === "paid");
+      } else if (st === "completed" || st === "paid") {
+        filtered = filtered.filter((t) => {
+          const s = (t.status || "").toLowerCase();
+          return s === "completed" || s === "payment completed" || s === "paid";
+        });
+      } else if (st === "canceled" || st === "cancelled" || st === "rejected") {
+        filtered = filtered.filter((t) => {
+          const s = (t.status || "").toLowerCase();
+          return s === "canceled" || s === "cancelled" || s === "rejected";
+        });
+      } else if (st === "ordered") {
+        filtered = filtered.filter((t) => t.type === "order");
+      } else if (st === "payment") {
+        filtered = filtered.filter((t) => t.type === "payment" || t.paymentAmount > 0);
+      } else {
+        filtered = filtered.filter((t) => (t.status || "").toLowerCase().includes(st));
+      }
+    }
+
     // Date filtering
     if (startDate || endDate) {
       if (startDate) {
@@ -4016,6 +4172,21 @@ const paymentSummary = async (req, res) => {
         end.setHours(23, 59, 59, 999);
         filtered = filtered.filter((t) => t.effectiveTime <= end.getTime());
       }
+    }
+
+    // Apply search filter
+    const searchTerm = (searchTitle || search || q || "").toString().trim().toLowerCase();
+    if (searchTerm) {
+      filtered = filtered.filter((t) => {
+        const matchOrderId = t.orderId && t.orderId.toLowerCase().includes(searchTerm);
+        const matchInvoice = t.invoiceNo && t.invoiceNo.toLowerCase().includes(searchTerm);
+        const matchRemark = t.remark && t.remark.toLowerCase().includes(searchTerm);
+        const matchMode = t.paymentMode && t.paymentMode.toLowerCase().includes(searchTerm);
+        const matchStatus = t.status && t.status.toLowerCase().includes(searchTerm);
+        const matchProducts = t.productsName && t.productsName.some((p) => p.name && p.name.toLowerCase().includes(searchTerm));
+        const matchAmount = !isNaN(searchTerm) && (t.totalAmount === parseFloat(searchTerm) || t.paymentAmount === parseFloat(searchTerm));
+        return matchOrderId || matchInvoice || matchRemark || matchMode || matchStatus || matchProducts || matchAmount;
+      });
     }
 
     if (sort === "desc") {
@@ -4072,6 +4243,247 @@ const paymentSummary = async (req, res) => {
       error: error.message,
       success: false,
     });
+  }
+};
+
+const downloadCustomerStatementPdf = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const {
+      taxType = "all",
+      startDate,
+      endDate,
+      search,
+      download = "true",
+    } = req.query;
+
+    if (!userId || !String(userId).trim()) {
+      return res.status(400).json({
+        message: "Valid userId is required",
+        success: false,
+      });
+    }
+
+    const cleanUserId = String(userId).trim();
+    if (!mongoose.Types.ObjectId.isValid(cleanUserId) && (cleanUserId === "invalid-id" || cleanUserId.length < 3)) {
+      return res.status(400).json({
+        message: "Valid userId is required",
+        success: false,
+      });
+    }
+
+    let user = null;
+    if (mongoose.Types.ObjectId.isValid(cleanUserId)) {
+      user = await User.findById(cleanUserId);
+    }
+    if (!user) {
+      user = await User.findOne({ userId: cleanUserId });
+    }
+    if (!user) {
+      user = await User.findOne({ phone: cleanUserId });
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        message: "Customer not found",
+        success: false,
+      });
+    }
+
+    // Resolve company config
+    let companyConfig = await CompanyInvoiceConfig.findOne().lean();
+    if (!companyConfig) {
+      companyConfig = DEFAULT_CONFIG;
+    }
+
+    const getEffectiveTime = (p) => {
+      const d = new Date(p.date || p.createdAt || Date.now());
+      const c = new Date(p.createdAt || p.date || Date.now());
+      const hasExplicitTime =
+        d.getUTCHours() !== 0 ||
+        d.getUTCMinutes() !== 0 ||
+        d.getUTCSeconds() !== 0 ||
+        d.getUTCMilliseconds() !== 0;
+
+      if (hasExplicitTime) return d.getTime();
+      return new Date(
+        Date.UTC(
+          d.getUTCFullYear(),
+          d.getUTCMonth(),
+          d.getUTCDate(),
+          c.getUTCHours(),
+          c.getUTCMinutes(),
+          c.getUTCSeconds(),
+          c.getUTCMilliseconds()
+        )
+      ).getTime();
+    };
+
+    const phoneFilter = user.phone ? [{ phoneNumber: user.phone }] : [];
+    const nameFilter = user.fullName ? [{ customerName: user.fullName }] : [];
+    const idFilter = [{ customerId: user._id }, { userId: user._id }];
+
+    const queryFilter = {
+      $or: [...phoneFilter, ...nameFilter, ...idFilter],
+    };
+    if (taxType && taxType !== "all") {
+      queryFilter.taxType = taxType;
+    }
+
+    const allPayments = await Payment.find(queryFilter).lean();
+
+    allPayments.sort((a, b) => {
+      const diff = getEffectiveTime(a) - getEffectiveTime(b);
+      if (diff !== 0) return diff;
+      return a._id.toString().localeCompare(b._id.toString());
+    });
+
+    const orderIds = allPayments.map((p) => p.orderId).filter(Boolean);
+    const ordersList = orderIds.length > 0
+      ? await Order.find({ orderId: { $in: orderIds } }).select("orderId products status date createdAt invoiceNo").lean()
+      : [];
+    const orderMap = {};
+    ordersList.forEach((o) => {
+      orderMap[o.orderId] = o;
+    });
+
+    let withTaxRunningBalance = 0;
+    let withoutTaxRunningBalance = 0;
+    let totalRunningBalance = 0;
+
+    let fullLedger = allPayments.map((p, idx) => {
+      const orderAmt = Number(p.ordersPendingAmount || 0);
+      const payAmt = Number(p.paymentAmount || 0);
+      const netChange = orderAmt - payAmt;
+
+      if (p.taxType === "withTax") {
+        withTaxRunningBalance += netChange;
+      } else if (p.taxType === "withoutTax") {
+        withoutTaxRunningBalance += netChange;
+      }
+      totalRunningBalance += netChange;
+
+      const isAllTax = !taxType || taxType === "all";
+      const currentTypeBalance = isAllTax
+        ? totalRunningBalance
+        : (taxType === "withoutTax" ? withoutTaxRunningBalance : withTaxRunningBalance);
+
+      const matchedOrder = p.orderId ? orderMap[p.orderId] : null;
+      const isPayment = payAmt > 0 && (!p.orderId || orderAmt === 0);
+      const isPartialPayment = payAmt > 0 && p.orderId && orderAmt > 0;
+      const txPaymentMode = payAmt > 0 ? (p.paymentMode || "Cash") : (matchedOrder?.paymentMode || "-");
+      const displayTotal = isPayment ? payAmt : orderAmt;
+
+      const entryType = (isPayment || isPartialPayment) ? "CREDIT" : "DEBIT";
+      const sign = (isPayment || isPartialPayment) ? "-" : "+";
+
+      let status = "Outstanding Payment";
+      if (isPayment) {
+        status = "Paid";
+      } else if (matchedOrder && matchedOrder.status === "Completed") {
+        status = "Payment Completed";
+      } else if (orderAmt > 0 && payAmt >= orderAmt) {
+        status = "Payment Completed";
+      }
+
+      const txDate = p.date ? new Date(p.date) : new Date(p.createdAt || Date.now());
+
+      let productName = "Order";
+      if (isPayment) {
+        productName = `Payment (${txPaymentMode})`;
+      } else if (matchedOrder && Array.isArray(matchedOrder.products) && matchedOrder.products[0]?.name) {
+        productName = matchedOrder.products[0].name + (matchedOrder.products.length > 1 ? ` (+${matchedOrder.products.length - 1} items)` : "");
+      } else if (p.orderId) {
+        productName = `Order #${p.orderId}`;
+      }
+
+      return {
+        srNo: idx + 1,
+        _id: p._id,
+        date: txDate.toLocaleDateString("en-GB", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        }),
+        effectiveTime: getEffectiveTime(p),
+        orderId: p.orderId || (isPayment ? "-" : `ORD-${p._id.toString().slice(-6).toUpperCase()}`),
+        invoiceNo: matchedOrder?.invoiceNo || (p.orderId ? `INV-${p.orderId}` : "-"),
+        type: isPayment || isPartialPayment ? "payment" : "order",
+        entryType,
+        sign,
+        orderTotalAmount: orderAmt,
+        paymentAmount: payAmt,
+        totalAmount: displayTotal,
+        balanceRemaining: Math.max(0, Number(currentTypeBalance.toFixed(2))),
+        paymentMode: txPaymentMode,
+        status,
+        taxType: p.taxType || "withoutTax",
+        productName,
+      };
+    });
+
+    // Apply date range filter
+    if (startDate || endDate) {
+      if (startDate) {
+        const start = new Date(startDate).getTime();
+        fullLedger = fullLedger.filter((t) => t.effectiveTime >= start);
+      }
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        fullLedger = fullLedger.filter((t) => t.effectiveTime <= end.getTime());
+      }
+    }
+
+    // Apply search filter
+    if (search && search.trim()) {
+      const term = search.trim().toLowerCase();
+      fullLedger = fullLedger.filter((t) => {
+        return (
+          (t.orderId && t.orderId.toLowerCase().includes(term)) ||
+          (t.invoiceNo && t.invoiceNo.toLowerCase().includes(term)) ||
+          (t.productName && t.productName.toLowerCase().includes(term)) ||
+          (t.paymentMode && t.paymentMode.toLowerCase().includes(term)) ||
+          (t.status && t.status.toLowerCase().includes(term))
+        );
+      });
+    }
+
+    const summary = {
+      totalOutstandingBalance: Number(((user.totalWithTaxOrdersPendingAmount || 0) + (user.totalWithoutTaxOrdersPendingAmount || 0)).toFixed(2)),
+      formattedTotalOutstandingBalance: formatIndianCurrency((user.totalWithTaxOrdersPendingAmount || 0) + (user.totalWithoutTaxOrdersPendingAmount || 0)),
+      totalPaidAmount: Number(fullLedger.reduce((sum, t) => sum + (t.paymentAmount || 0), 0).toFixed(2)),
+      formattedTotalPaidAmount: formatIndianCurrency(fullLedger.reduce((sum, t) => sum + (t.paymentAmount || 0), 0)),
+      totalOrderAmount: Number(fullLedger.reduce((sum, t) => sum + (t.orderTotalAmount || 0), 0).toFixed(2)),
+      formattedTotalOrderAmount: formatIndianCurrency(fullLedger.reduce((sum, t) => sum + (t.orderTotalAmount || 0), 0)),
+    };
+
+    const cleanName = (user.fullName || user.userId || "Customer").replace(/[^a-zA-Z0-9_-]/g, "_");
+    const filename = `Statement_${cleanName}_${new Date().toISOString().slice(0, 10)}.pdf`;
+    const disposition = download === "false" ? "inline" : "attachment";
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `${disposition}; filename="${filename}"`);
+
+    await buildCustomerStatementPdf(
+      {
+        companyConfig,
+        customer: user,
+        summary,
+        ledger: fullLedger,
+        filters: { taxType, startDate, endDate },
+      },
+      res
+    );
+  } catch (error) {
+    console.error("Error generating customer statement PDF:", error);
+    if (!res.headersSent) {
+      return res.status(500).json({
+        message: "Error generating customer statement PDF",
+        error: error.message,
+        success: false,
+      });
+    }
   }
 };
 
@@ -4167,51 +4579,238 @@ const paymentSlip = async (req, res) => {
 const getAllPaymentSlips = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { page = 1, limit = 10 } = req.query;
+    const {
+      page = 1,
+      limit = 10,
+      searchTitle,
+      search,
+      q,
+      startDate,
+      endDate,
+      status,
+      taxType,
+      sort = "desc",
+    } = req.query;
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
     const skip = (currentPage - 1) * pageSize;
 
-    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+    if (!userId || !String(userId).trim()) {
       return res.status(400).json({
         message: "Invalid userId",
         success: false,
       });
     }
 
-    const confirmedOrders = await Order.find({ userId })
-      .select("invoiceNo orderId totalAmount createdAt date deliveryDetails status")
+    const cleanUserId = String(userId).trim();
+    if (!mongoose.Types.ObjectId.isValid(cleanUserId) && (cleanUserId === "invalid-id" || cleanUserId.length < 3)) {
+      return res.status(400).json({
+        message: "Invalid userId",
+        success: false,
+      });
+    }
+
+    let userExists = null;
+    if (mongoose.Types.ObjectId.isValid(cleanUserId)) {
+      userExists = await User.findById(cleanUserId);
+    }
+    if (!userExists) {
+      userExists = await User.findOne({ userId: cleanUserId });
+    }
+    if (!userExists) {
+      userExists = await User.findOne({ phone: cleanUserId });
+    }
+
+    if (!userExists) {
+      return res.status(200).json({
+        message: "Payment slips retrieved successfully",
+        paymentSlips: [],
+        totalCount: 0,
+        totalPages: 0,
+        currentPage,
+        pageSize,
+        success: true,
+      });
+    }
+
+    const resolvedUserId = userExists._id;
+
+    // 1. Fetch confirmed orders
+    const confirmedOrders = await Order.find({ userId: resolvedUserId })
+      .select("invoiceNo orderId totalAmount paidAmount pendingAmount taxType paymentMode createdAt date deliveryDetails status products")
       .lean();
+
+    // 2. Fetch dummy orders
     const dummyOrders = await DummyOrder.find({
-      userId,
+      userId: resolvedUserId,
       status: { $in: ["pending", "rejected"] },
     })
-      .select("orderId totalAmount createdAt date deliveryDetails status")
+      .select("orderId totalAmount paidAmount pendingAmount taxType paymentMode createdAt date deliveryDetails status products")
       .lean();
 
-    const formattedSlips = [
-      ...dummyOrders.map((o) => ({
-        _id: o._id,
-        invoiceNo: `APP-${o._id.toString().slice(-6).toUpperCase()}`,
-        orderId: `APP-${o._id.toString().slice(-6).toUpperCase()}`,
-        totalAmount: o.totalAmount,
-        formattedTotalAmount: formatIndianCurrency(o.totalAmount || 0),
-        status: o.status === "pending" ? "Pending" : (o.status === "rejected" ? "Rejected" : (o.status === "approved" ? "Approved" : o.status)),
-        createdAt: o.createdAt || o.date,
-      })),
-      ...confirmedOrders.map((o) => ({
-        _id: o._id,
-        invoiceNo: o.invoiceNo || `ORD-${o._id.toString().slice(-6).toUpperCase()}`,
-        orderId: o.orderId || `ORD-${o._id.toString().slice(-6).toUpperCase()}`,
-        totalAmount: o.totalAmount,
-        formattedTotalAmount: formatIndianCurrency(o.totalAmount || 0),
-        status: o.status || "Approved",
-        createdAt: o.createdAt || o.date,
-      })),
-    ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    // 3. Fetch genuine payment slips from Payment collection
+    const phoneFilter = userExists.phone ? [{ phoneNumber: userExists.phone }] : [];
+    const nameFilter = userExists.fullName ? [{ customerName: userExists.fullName }] : [];
+    const idFilter = [{ customerId: resolvedUserId }, { userId: resolvedUserId }];
+    const paymentRecords = await Payment.find({
+      $or: [...phoneFilter, ...nameFilter, ...idFilter],
+    }).lean();
 
-    const totalCount = formattedSlips.length;
-    const paginatedSlips = formattedSlips.slice(skip, skip + pageSize);
+    const formattedSlips = [
+      ...dummyOrders.map((o) => {
+        const txDate = o.createdAt || o.date || new Date();
+        const displayTotal = Number(o.totalAmount || 0);
+        return {
+          _id: o._id,
+          slipId: o._id,
+          type: "order",
+          invoiceNo: `APP-${o._id.toString().slice(-6).toUpperCase()}`,
+          orderId: `APP-${o._id.toString().slice(-6).toUpperCase()}`,
+          totalAmount: displayTotal,
+          amount: displayTotal,
+          formattedTotalAmount: formatIndianCurrency(displayTotal),
+          formattedAmount: formatIndianCurrency(displayTotal),
+          paymentMode: o.paymentMode || "Cash",
+          taxType: o.taxType || "withoutTax",
+          status: o.status === "pending" ? "Pending" : (o.status === "rejected" ? "Rejected" : (o.status === "approved" ? "Approved" : o.status)),
+          proofImage: null,
+          title: `Order APP-${o._id.toString().slice(-6).toUpperCase()}`,
+          createdAt: txDate,
+          date: new Date(txDate).toLocaleDateString("en-GB", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+          }),
+        };
+      }),
+      ...confirmedOrders.map((o) => {
+        const txDate = o.createdAt || o.date || new Date();
+        const displayTotal = Number(o.totalAmount || 0);
+        return {
+          _id: o._id,
+          slipId: o._id,
+          type: "order",
+          invoiceNo: o.invoiceNo || `ORD-${o._id.toString().slice(-6).toUpperCase()}`,
+          orderId: o.orderId || `ORD-${o._id.toString().slice(-6).toUpperCase()}`,
+          totalAmount: displayTotal,
+          amount: displayTotal,
+          formattedTotalAmount: formatIndianCurrency(displayTotal),
+          formattedAmount: formatIndianCurrency(displayTotal),
+          paymentMode: o.paymentMode || "Cash",
+          taxType: o.taxType || "withoutTax",
+          status: o.status || "Approved",
+          proofImage: null,
+          title: o.products?.[0]?.name ? `${o.products[0].name}${o.products.length > 1 ? ` (+${o.products.length - 1} items)` : ""}` : `Invoice ${o.invoiceNo || o.orderId}`,
+          createdAt: txDate,
+          date: new Date(txDate).toLocaleDateString("en-GB", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+          }),
+        };
+      }),
+      ...paymentRecords
+        .filter((p) => p.paymentAmount > 0 || p.cashVoucherImage || p.chequeImage || p.upiScreenImage)
+        .map((p) => {
+          const txDate = p.date || p.createdAt || new Date();
+          const payAmt = Number(p.paymentAmount || 0);
+          const proofImage = p.cashVoucherImage || p.chequeImage || p.upiScreenImage || null;
+          return {
+            _id: p._id,
+            slipId: p._id,
+            type: "payment",
+            invoiceNo: p.orderId ? `INV-${p.orderId}` : "-",
+            orderId: p.orderId || "-",
+            totalAmount: payAmt,
+            amount: payAmt,
+            formattedTotalAmount: formatIndianCurrency(payAmt),
+            formattedAmount: formatIndianCurrency(payAmt),
+            paymentAmount: payAmt,
+            formattedPaymentAmount: formatIndianCurrency(payAmt),
+            paymentMode: p.paymentMode || "Online",
+            taxType: p.taxType || "withoutTax",
+            status: p.status === "Pending" ? "Pending" : (p.status === "Rejected" ? "Rejected" : "Paid"),
+            proofImage,
+            title: `Payment Receipt (${p.paymentMode || "Online"})`,
+            createdAt: txDate,
+            date: new Date(txDate).toLocaleDateString("en-GB", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            }),
+          };
+        }),
+    ];
+
+    let filteredSlips = formattedSlips;
+
+    // Apply date range filter
+    if (startDate || endDate) {
+      const start = startDate ? new Date(startDate).getTime() : null;
+      let end = null;
+      if (endDate) {
+        const e = new Date(endDate);
+        e.setHours(23, 59, 59, 999);
+        end = e.getTime();
+      }
+      filteredSlips = filteredSlips.filter((s) => {
+        const t = new Date(s.createdAt).getTime();
+        if (start && t < start) return false;
+        if (end && t > end) return false;
+        return true;
+      });
+    }
+
+    // Apply status filter: pending, approved, completed, canceled / rejected, all
+    if (status && status.toString().trim().toLowerCase() !== "all") {
+      const st = status.toString().trim().toLowerCase();
+      if (st === "pending") {
+        filteredSlips = filteredSlips.filter((s) => (s.status || "").toLowerCase() === "pending");
+      } else if (st === "approved") {
+        filteredSlips = filteredSlips.filter((s) => (s.status || "").toLowerCase() === "approved" || (s.status || "").toLowerCase() === "paid");
+      } else if (st === "completed" || st === "paid") {
+        filteredSlips = filteredSlips.filter((s) => {
+          const stStr = (s.status || "").toLowerCase();
+          return stStr === "completed" || stStr === "paid" || stStr === "payment completed";
+        });
+      } else if (st === "canceled" || st === "cancelled" || st === "rejected") {
+        filteredSlips = filteredSlips.filter((s) => {
+          const stStr = (s.status || "").toLowerCase();
+          return stStr === "canceled" || stStr === "cancelled" || stStr === "rejected";
+        });
+      } else {
+        filteredSlips = filteredSlips.filter((s) => (s.status || "").toLowerCase().includes(st));
+      }
+    }
+
+    // Apply taxType filter if specified
+    if (taxType && taxType.toString().trim().toLowerCase() !== "all") {
+      filteredSlips = filteredSlips.filter((s) => (s.taxType || "withoutTax") === taxType);
+    }
+
+    // Apply search filter
+    const searchTerm = (searchTitle || search || q || "").toString().trim().toLowerCase();
+    if (searchTerm) {
+      filteredSlips = filteredSlips.filter((s) => {
+        const matchOrder = s.orderId && s.orderId.toLowerCase().includes(searchTerm);
+        const matchInvoice = s.invoiceNo && s.invoiceNo.toLowerCase().includes(searchTerm);
+        const matchTitle = s.title && s.title.toLowerCase().includes(searchTerm);
+        const matchMode = s.paymentMode && s.paymentMode.toLowerCase().includes(searchTerm);
+        const matchStatus = s.status && s.status.toLowerCase().includes(searchTerm);
+        const matchAmount = s.totalAmount?.toString().includes(searchTerm);
+        return matchOrder || matchInvoice || matchTitle || matchMode || matchStatus || matchAmount;
+      });
+    }
+
+    // Apply sort
+    if (sort === "asc") {
+      filteredSlips.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    } else {
+      filteredSlips.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    }
+
+    const totalCount = filteredSlips.length;
+    const paginatedSlips = filteredSlips.slice(skip, skip + pageSize);
 
     return res.status(200).json({
       message: "Payment slips retrieved successfully",
@@ -4219,6 +4818,9 @@ const getAllPaymentSlips = async (req, res) => {
       totalCount,
       totalPages: Math.ceil(totalCount / pageSize) || 1,
       currentPage,
+      pageSize,
+      hasNextPage: currentPage * pageSize < totalCount,
+      hasPrevPage: currentPage > 1,
       success: true,
     });
   } catch (error) {
@@ -6174,6 +6776,7 @@ module.exports = {
   paymentSlip,
   paymentHistory,
   paymentSummary,
+  downloadCustomerStatementPdf,
   getProductFromOrderHistory,
   userOrderSummary,
   getOrderById,

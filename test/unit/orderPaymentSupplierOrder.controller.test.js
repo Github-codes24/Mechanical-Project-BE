@@ -19,6 +19,8 @@ describe('Order, Payment & SupplierOrder Controllers - Unit Tests', () => {
       assert.strictEqual(typeof orderController.paymentSlip, 'function');
       assert.strictEqual(typeof orderController.paymentHistory, 'function');
       assert.strictEqual(typeof orderController.paymentSummary, 'function');
+      assert.strictEqual(typeof orderController.downloadCustomerStatementPdf, 'function');
+      assert.strictEqual(typeof orderController.getAllPaymentSlips, 'function');
     });
 
     it('should return 400 when paymentHistory is called with invalid userId', async () => {
@@ -211,6 +213,72 @@ describe('Order, Payment & SupplierOrder Controllers - Unit Tests', () => {
       assert.strictEqual(ledger[3].sign, '+');
       assert.strictEqual(ledger[3].previousBalance, 36770);
       assert.strictEqual(ledger[3].balanceRemaining, 42020);
+    });
+  });
+
+  describe('Customer Statement PDF Service', () => {
+    it('should generate a valid PDF buffer for statement data', async () => {
+      const { buildCustomerStatementPdf } = require('../../services/customerStatementPdfService');
+      const mockStatementData = {
+        companyConfig: { companyName: 'MAHARASHTRA AUTO SALES CORPORATION' },
+        customer: { fullName: 'Test Customer', phone: '9876543210' },
+        summary: { totalOrderAmount: 41770, totalPaidAmount: 5000, totalOutstandingBalance: 36770 },
+        ledger: [
+          {
+            srNo: 1,
+            date: '24 Jul 2025',
+            productName: 'Hardware Order',
+            orderId: 'ORD-101',
+            invoiceNo: 'INV-101',
+            entryType: 'DEBIT',
+            orderTotalAmount: 34650,
+            paymentAmount: 0,
+            balanceRemaining: 34650,
+            paymentMode: 'Cash',
+          },
+          {
+            srNo: 2,
+            date: '07 Aug 2025',
+            productName: 'Payment (Online)',
+            orderId: '-',
+            invoiceNo: '-',
+            entryType: 'CREDIT',
+            orderTotalAmount: 0,
+            paymentAmount: 5000,
+            balanceRemaining: 29650,
+            paymentMode: 'Online',
+          },
+        ],
+        filters: { taxType: 'all' },
+      };
+
+      const pdfBuffer = await buildCustomerStatementPdf(mockStatementData);
+      assert.ok(Buffer.isBuffer(pdfBuffer));
+      assert.ok(pdfBuffer.length > 500);
+      assert.strictEqual(pdfBuffer.slice(0, 4).toString(), '%PDF');
+    });
+
+    it('should return 400 when downloadCustomerStatementPdf is called without userId', async () => {
+      let statusCode = 0;
+      let jsonResponse = null;
+
+      const req = { params: {}, query: {} };
+      const res = {
+        status: (code) => {
+          statusCode = code;
+          return {
+            json: (data) => {
+              jsonResponse = data;
+              return data;
+            },
+          };
+        },
+      };
+
+      await orderController.downloadCustomerStatementPdf(req, res);
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(jsonResponse.success, false);
+      assert.strictEqual(jsonResponse.message, 'Valid userId is required');
     });
   });
 });
