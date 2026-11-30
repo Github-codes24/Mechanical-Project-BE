@@ -3690,6 +3690,9 @@ const paymentHistory = async (req, res) => {
       const displayTotalAmount = isPayment ? payAmt : orderAmt;
 
       const entryType = (isPayment || isPartialPayment) ? "CREDIT" : "DEBIT";
+      const badgeText = (isPayment || isPartialPayment) ? "PAID" : "ORDER";
+      const badgeLabel = (isPayment || isPartialPayment) ? "Paid" : "Order";
+      const badgeColor = (isPayment || isPartialPayment) ? "green" : "orange";
       const sign = (isPayment || isPartialPayment) ? "-" : "+";
       const displaySign = sign;
       const displayAmount = `${sign} ₹${formatIndianCurrency(displayTotalAmount)}`;
@@ -3738,6 +3741,9 @@ const paymentHistory = async (req, res) => {
         invoiceNo: matchedOrder?.invoiceNo || (p.orderId ? `INV-${p.orderId}` : "-"),
         type: isPayment || isPartialPayment ? "payment" : "order",
         entryType,
+        badgeText,
+        badgeLabel,
+        badgeColor,
         sign,
         displaySign,
         displayAmount,
@@ -4042,6 +4048,9 @@ const paymentSummary = async (req, res) => {
       const displayTotal = isPayment ? payAmt : orderAmt;
 
       const entryType = (isPayment || isPartialPayment) ? "CREDIT" : "DEBIT";
+      const badgeText = (isPayment || isPartialPayment) ? "PAID" : "ORDER";
+      const badgeLabel = (isPayment || isPartialPayment) ? "Paid" : "Order";
+      const badgeColor = (isPayment || isPartialPayment) ? "green" : "orange";
       const sign = (isPayment || isPartialPayment) ? "-" : "+";
       const displaySign = sign;
       const displayAmount = `${sign} ₹${formatIndianCurrency(displayTotal)}`;
@@ -4097,6 +4106,9 @@ const paymentSummary = async (req, res) => {
         invoiceNo: matchedOrder?.invoiceNo || (p.orderId ? `INV-${p.orderId}` : "-"),
         type: isPayment || isPartialPayment ? "payment" : "order",
         entryType,
+        badgeText,
+        badgeLabel,
+        badgeColor,
         sign,
         displaySign,
         displayAmount,
@@ -4375,6 +4387,9 @@ const downloadCustomerStatementPdf = async (req, res) => {
       const displayTotal = isPayment ? payAmt : orderAmt;
 
       const entryType = (isPayment || isPartialPayment) ? "CREDIT" : "DEBIT";
+      const badgeText = (isPayment || isPartialPayment) ? "PAID" : "ORDER";
+      const badgeLabel = (isPayment || isPartialPayment) ? "Paid" : "Order";
+      const badgeColor = (isPayment || isPartialPayment) ? "green" : "orange";
       const sign = (isPayment || isPartialPayment) ? "-" : "+";
 
       let status = "Outstanding Payment";
@@ -4410,7 +4425,13 @@ const downloadCustomerStatementPdf = async (req, res) => {
         invoiceNo: matchedOrder?.invoiceNo || (p.orderId ? `INV-${p.orderId}` : "-"),
         type: isPayment || isPartialPayment ? "payment" : "order",
         entryType,
+        badgeText,
+        badgeLabel,
+        badgeColor,
         sign,
+        displaySign: sign,
+        displayAmount: `${sign} ₹${formatIndianCurrency(displayTotal)}`,
+        formattedSignedAmount: `${sign} ₹${formatIndianCurrency(displayTotal)}`,
         orderTotalAmount: orderAmt,
         paymentAmount: payAmt,
         totalAmount: displayTotal,
