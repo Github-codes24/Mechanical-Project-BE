@@ -3582,6 +3582,10 @@ const paymentHistory = async (req, res) => {
       const payAmt = Number(p.paymentAmount || 0);
       const netChange = orderAmt - payAmt;
 
+      const prevTotalBalance = totalRunningBalance;
+      const prevWithTaxBalance = withTaxRunningBalance;
+      const prevWithoutTaxBalance = withoutTaxRunningBalance;
+
       if (p.taxType === "withTax") {
         withTaxRunningBalance += netChange;
       } else if (p.taxType === "withoutTax") {
@@ -3589,12 +3593,25 @@ const paymentHistory = async (req, res) => {
       }
       totalRunningBalance += netChange;
 
-      const currentTypeBalance = p.taxType === "withoutTax" ? withoutTaxRunningBalance : withTaxRunningBalance;
+      const isAllTax = !taxType || taxType === "all";
+      const currentTypeBalance = isAllTax
+        ? totalRunningBalance
+        : (taxType === "withoutTax" ? withoutTaxRunningBalance : withTaxRunningBalance);
+
+      const previousTypeBalance = isAllTax
+        ? prevTotalBalance
+        : (taxType === "withoutTax" ? prevWithoutTaxBalance : prevWithTaxBalance);
+
       const matchedOrder = p.orderId ? orderMap[p.orderId] : null;
 
       const isPayment = payAmt > 0 && (!p.orderId || orderAmt === 0);
       const isPartialPayment = payAmt > 0 && p.orderId && orderAmt > 0;
       const displayTotalAmount = isPayment ? payAmt : orderAmt;
+
+      const entryType = (isPayment || isPartialPayment) ? "CREDIT" : "DEBIT";
+      const sign = (isPayment || isPartialPayment) ? "-" : "+";
+      const displaySign = sign;
+      const displayAmount = `${sign} ₹${formatIndianCurrency(displayTotalAmount)}`;
 
       let productsName = [];
       if (isPayment) {
@@ -3628,6 +3645,7 @@ const paymentHistory = async (req, res) => {
       const formattedTotalAmount = formatIndianCurrency(displayTotalAmount);
       const formattedPaymentAmount = formatIndianCurrency(payAmt);
       const formattedOrderTotalAmount = formatIndianCurrency(orderAmt);
+      const formattedPreviousBalance = formatIndianCurrency(Math.max(0, Number(previousTypeBalance.toFixed(2))));
       const formattedBalanceRemaining = formatIndianCurrency(Math.max(0, Number(currentTypeBalance.toFixed(2))));
       const formattedTotalBalanceRemaining = formatIndianCurrency(Math.max(0, Number(totalRunningBalance.toFixed(2))));
       const txPaymentMode = payAmt > 0 ? (p.paymentMode || "Cash") : (matchedOrder?.paymentMode || "-");
@@ -3638,6 +3656,11 @@ const paymentHistory = async (req, res) => {
         orderId: p.orderId || (isPayment ? "-" : `ORD-${p._id.toString().slice(-6).toUpperCase()}`),
         invoiceNo: matchedOrder?.invoiceNo || (p.orderId ? `INV-${p.orderId}` : "-"),
         type: isPayment || isPartialPayment ? "payment" : "order",
+        entryType,
+        sign,
+        displaySign,
+        displayAmount,
+        formattedSignedAmount: displayAmount,
         orderTotalAmount: orderAmt,
         formattedOrderTotalAmount,
         paymentAmount: payAmt,
@@ -3646,6 +3669,8 @@ const paymentHistory = async (req, res) => {
         formattedTotalAmount,
         amount: displayTotalAmount,
         formattedAmount: formattedTotalAmount,
+        previousBalance: Math.max(0, Number(previousTypeBalance.toFixed(2))),
+        formattedPreviousBalance,
         balanceRemaining: Math.max(0, Number(currentTypeBalance.toFixed(2))),
         formattedBalanceRemaining,
         totalBalanceRemaining: Math.max(0, Number(totalRunningBalance.toFixed(2))),
@@ -3655,7 +3680,7 @@ const paymentHistory = async (req, res) => {
         remark: p.remark || "",
         status,
         productsName,
-        productName: productsName?.[0]?.name || (isPayment ? "Payment Received" : "Order"),
+        productName: productsName?.[0]?.name || (isPayment ? `Payment Received (${txPaymentMode})` : "Order"),
         products: matchedOrder?.products || [],
         effectiveTime: getEffectiveTime(p),
         date: txDate.toLocaleDateString("en-GB", {
@@ -3773,7 +3798,7 @@ const paymentSummary = async (req, res) => {
   try {
     const { userId } = req.params;
     const {
-      type = "payment", // "payment" (default) | "all" | "order" | "statement"
+      type = "all", // "all" (default: complete ledger statement with debits & credits) | "payment" | "order"
       taxType,
       startDate,
       endDate,
@@ -3851,11 +3876,34 @@ const paymentSummary = async (req, res) => {
       orderMap[o.orderId] = o;
     });
 
-    let runningBalance = 0;
+    let withTaxRunningBalance = 0;
+    let withoutTaxRunningBalance = 0;
+    let totalRunningBalance = 0;
+
     const ledger = allPayments.map((p, idx) => {
       const orderAmt = Number(p.ordersPendingAmount || 0);
       const payAmt = Number(p.paymentAmount || 0);
-      runningBalance += orderAmt - payAmt;
+      const netChange = orderAmt - payAmt;
+
+      const prevTotalBalance = totalRunningBalance;
+      const prevWithTaxBalance = withTaxRunningBalance;
+      const prevWithoutTaxBalance = withoutTaxRunningBalance;
+
+      if (p.taxType === "withTax") {
+        withTaxRunningBalance += netChange;
+      } else if (p.taxType === "withoutTax") {
+        withoutTaxRunningBalance += netChange;
+      }
+      totalRunningBalance += netChange;
+
+      const isAllTax = !taxType || taxType === "all";
+      const currentTypeBalance = isAllTax
+        ? totalRunningBalance
+        : (taxType === "withoutTax" ? withoutTaxRunningBalance : withTaxRunningBalance);
+
+      const previousTypeBalance = isAllTax
+        ? prevTotalBalance
+        : (taxType === "withoutTax" ? prevWithoutTaxBalance : prevWithTaxBalance);
 
       const matchedOrder = p.orderId ? orderMap[p.orderId] : null;
       const isPayment = payAmt > 0 && (!p.orderId || orderAmt === 0);
@@ -3863,12 +3911,46 @@ const paymentSummary = async (req, res) => {
       const txPaymentMode = payAmt > 0 ? (p.paymentMode || "Cash") : (matchedOrder?.paymentMode || "-");
       const displayTotal = isPayment ? payAmt : orderAmt;
 
+      const entryType = (isPayment || isPartialPayment) ? "CREDIT" : "DEBIT";
+      const sign = (isPayment || isPartialPayment) ? "-" : "+";
+      const displaySign = sign;
+      const displayAmount = `${sign} ₹${formatIndianCurrency(displayTotal)}`;
+
+      let status = "Outstanding Payment";
+      if (isPayment) {
+        status = "Payment Received";
+      } else if (matchedOrder && matchedOrder.status === "Completed") {
+        status = "Payment Completed";
+      } else if (orderAmt > 0 && payAmt >= orderAmt) {
+        status = "Payment Completed";
+      }
+
       const formattedOrderTotalAmount = formatIndianCurrency(orderAmt);
       const formattedPaymentAmount = formatIndianCurrency(payAmt);
-      const formattedBalanceRemaining = formatIndianCurrency(Math.max(0, Number(runningBalance.toFixed(2))));
+      const formattedPreviousBalance = formatIndianCurrency(Math.max(0, Number(previousTypeBalance.toFixed(2))));
+      const formattedBalanceRemaining = formatIndianCurrency(Math.max(0, Number(currentTypeBalance.toFixed(2))));
+      const formattedTotalBalanceRemaining = formatIndianCurrency(Math.max(0, Number(totalRunningBalance.toFixed(2))));
       const formattedAmount = formatIndianCurrency(displayTotal);
 
       const txDate = p.date ? new Date(p.date) : new Date(p.createdAt || Date.now());
+
+      let productsName = [];
+      if (isPayment) {
+        productsName = [{
+          name: `Payment Received (${txPaymentMode})`,
+          id: p._id.toString(),
+        }];
+      } else if (matchedOrder && Array.isArray(matchedOrder.products) && matchedOrder.products.length > 0) {
+        productsName = matchedOrder.products.map((prod) => ({
+          name: prod.name || "Product",
+          id: prod.productId || prod._id,
+        }));
+      } else {
+        productsName = [{
+          name: p.orderId ? `Order #${p.orderId}` : "Invoice / Order",
+          id: p.orderId || p._id.toString(),
+        }];
+      }
 
       return {
         srNo: idx + 1,
@@ -3881,9 +3963,14 @@ const paymentSummary = async (req, res) => {
         }),
         dateIso: txDate.toISOString(),
         effectiveTime: getEffectiveTime(p),
-        orderId: p.orderId || "-",
+        orderId: p.orderId || (isPayment ? "-" : `ORD-${p._id.toString().slice(-6).toUpperCase()}`),
         invoiceNo: matchedOrder?.invoiceNo || (p.orderId ? `INV-${p.orderId}` : "-"),
         type: isPayment || isPartialPayment ? "payment" : "order",
+        entryType,
+        sign,
+        displaySign,
+        displayAmount,
+        formattedSignedAmount: displayAmount,
         orderTotalAmount: orderAmt,
         formattedOrderTotalAmount,
         paymentAmount: payAmt,
@@ -3891,27 +3978,31 @@ const paymentSummary = async (req, res) => {
         totalAmount: displayTotal,
         amount: displayTotal,
         formattedAmount,
-        balanceRemaining: Math.max(0, Number(runningBalance.toFixed(2))),
+        previousBalance: Math.max(0, Number(previousTypeBalance.toFixed(2))),
+        formattedPreviousBalance,
+        balanceRemaining: Math.max(0, Number(currentTypeBalance.toFixed(2))),
         formattedBalanceRemaining,
+        totalBalanceRemaining: Math.max(0, Number(totalRunningBalance.toFixed(2))),
+        formattedTotalBalanceRemaining,
         paymentMode: txPaymentMode,
         remark: p.remark || "-",
+        status,
         taxType: p.taxType || "withoutTax",
         products: matchedOrder?.products || [],
-        productsName: matchedOrder?.products?.map((prod) => ({
-          name: prod.name,
-          id: prod.productId || prod._id,
-        })) || (isPayment ? [{ name: `Payment Received (${txPaymentMode})`, id: p._id.toString() }] : []),
+        productsName,
+        productName: productsName?.[0]?.name || (isPayment ? `Payment Received (${txPaymentMode})` : "Order"),
       };
     });
 
-    // Filter by type: by default in paymentSummary / paymentLedger, return ONLY genuine payments (paymentAmount > 0)
-    // This fixes "like payment ledger me order mix ho rha h" so orders are not mixed into payments!
-    // To view full combined ledger, caller can pass ?type=all or inspect fullLedger in response.
+    // Filter by type:
+    // "all" (default): returns full ledger statement (both orders and payments)
+    // "payment": returns only payments
+    // "order": returns only orders
     let filtered = ledger;
     if (type === "payment") {
-      filtered = filtered.filter((t) => t.type === "payment" || t.paymentAmount > 0);
+      filtered = ledger.filter((t) => t.type === "payment" || t.paymentAmount > 0);
     } else if (type === "order") {
-      filtered = filtered.filter((t) => t.type === "order" || (t.orderTotalAmount > 0 && t.paymentAmount === 0));
+      filtered = ledger.filter((t) => t.type === "order" || (t.orderTotalAmount > 0 && t.paymentAmount === 0));
     }
 
     // Date filtering
