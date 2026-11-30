@@ -3616,7 +3616,7 @@ const paymentHistory = async (req, res) => {
       let productsName = [];
       if (isPayment) {
         productsName = [{
-          name: `Payment Received${p.paymentMode ? ` (${p.paymentMode})` : ""}`,
+          name: `Payment${p.paymentMode ? ` (${p.paymentMode})` : ""}`,
           id: p._id.toString(),
         }];
       } else if (matchedOrder && Array.isArray(matchedOrder.products) && matchedOrder.products.length > 0) {
@@ -3635,7 +3635,7 @@ const paymentHistory = async (req, res) => {
 
       let status = "Outstanding Payment";
       if (isPayment) {
-        status = "Payment Received";
+        status = "Paid";
       } else if (matchedOrder && matchedOrder.status === "Completed") {
         status = "Payment Completed";
       } else if (orderAmt > 0 && payAmt >= orderAmt) {
@@ -3680,7 +3680,7 @@ const paymentHistory = async (req, res) => {
         remark: p.remark || "",
         status,
         productsName,
-        productName: productsName?.[0]?.name || (isPayment ? `Payment Received (${txPaymentMode})` : "Order"),
+        productName: productsName?.[0]?.name || (isPayment ? `Payment (${txPaymentMode})` : "Order"),
         products: matchedOrder?.products || [],
         effectiveTime: getEffectiveTime(p),
         date: txDate.toLocaleDateString("en-GB", {
@@ -3918,7 +3918,7 @@ const paymentSummary = async (req, res) => {
 
       let status = "Outstanding Payment";
       if (isPayment) {
-        status = "Payment Received";
+        status = "Paid";
       } else if (matchedOrder && matchedOrder.status === "Completed") {
         status = "Payment Completed";
       } else if (orderAmt > 0 && payAmt >= orderAmt) {
@@ -3937,7 +3937,7 @@ const paymentSummary = async (req, res) => {
       let productsName = [];
       if (isPayment) {
         productsName = [{
-          name: `Payment Received (${txPaymentMode})`,
+          name: `Payment (${txPaymentMode})`,
           id: p._id.toString(),
         }];
       } else if (matchedOrder && Array.isArray(matchedOrder.products) && matchedOrder.products.length > 0) {
@@ -3990,7 +3990,7 @@ const paymentSummary = async (req, res) => {
         taxType: p.taxType || "withoutTax",
         products: matchedOrder?.products || [],
         productsName,
-        productName: productsName?.[0]?.name || (isPayment ? `Payment Received (${txPaymentMode})` : "Order"),
+        productName: productsName?.[0]?.name || (isPayment ? `Payment (${txPaymentMode})` : "Order"),
       };
     });
 

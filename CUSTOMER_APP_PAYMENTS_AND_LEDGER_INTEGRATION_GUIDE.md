@@ -5,14 +5,16 @@
 This document provides complete API specifications, data contracts, dummy responses, and UI integration guidelines for mobile app developers (Flutter, React Native, Android/iOS) building the **Payments & Ledger** module and the **Customer Ledger Statement** screen.
 
 ### 1.1 Outstanding Balance & Ledger Fundamentals
+
 In customer ledger accounting (dues / receivable balance):
-* **Order Delivery (DEBIT / `+`)**: 
+
+* **Order Delivery (DEBIT / `+`)**:
   * Increases the customer's outstanding debt.
   * Entry Type: `DEBIT`
   * Sign: `+`
   * Badge Color: Orange / Amber
   * Example: `+ ₹5,250.00`
-* **Customer Payment (CREDIT / `-`)**: 
+* **Customer Payment (CREDIT / `-`)**:
   * Decreases the customer's outstanding debt.
   * Entry Type: `CREDIT`
   * Sign: `-`
@@ -20,6 +22,7 @@ In customer ledger accounting (dues / receivable balance):
   * Example: `- ₹5,000.00`
 
 ### 1.2 Root Cause of Previous Visual Discrepancies
+
 1. **Hardcoded `+ ₹` in UI**:
    * Previously, the mobile app UI hardcoded `+ ₹${item.paymentAmount}` on payment cards. Because payments reduce balance, showing a `+` badge confused customers into thinking payments were adding to their dues.
 2. **Missing Intermediate Orders in Statement Screen**:
@@ -27,20 +30,22 @@ In customer ledger accounting (dues / receivable balance):
    * When orders `#4`, `#5`, and `#6` occurred between payment `#3` and payment `#7`, the balance jumped from `₹36,770` to `₹43,250`. Without the order rows visible on screen, customers perceived this as a calculation bug.
    * **Solution**: The statement API (`paymentSummary`) now returns the complete chronological ledger (both Orders and Payments) by default (`type=all`).
 3. **Missing Previous Balance Context**:
-   * When looking at payment records in descending order (newest first), showing only the after-payment balance made it hard to verify. 
+   * When looking at payment records in descending order (newest first), showing only the after-payment balance made it hard to verify.
    * **Solution**: Both `paymentSummary` and `paymentHistory` now return `previousBalance` and `balanceRemaining`, guaranteeing:
-     $$\text{previousBalance} - \text{paymentAmount} = \text{balanceRemaining}$$
+     $$
+     \text{previousBalance} - \text{paymentAmount} = \text{balanceRemaining}
+     $$
 
 ---
 
 ## 2. Screen-to-API Mapping
 
-| UI Screen / Tab | HTTP Method | API URL | Key Query Params | Primary Purpose |
-|---|---|---|---|---|
-| **Customer Ledger Statement** (Full Modal / Screen) | `GET` | `/api/user/orders/paymentSummary/:userId` | `taxType=all&limit=100` | Chronological list of all transactions (Debits & Credits) matching the Admin Panel Table row-by-row. |
-| **Payments & Ledger: Tab 1 (Payment Ledger)** | `GET` | `/api/user/orders/paymentSummary/:userId` | `taxType=all&limit=50` | Full ledger feed with signed amounts for orders and payments. |
-| **Payments & Ledger: Tab 2 (Payment History)** | `GET` | `/api/user/orders/paymentHistory/:userId` | `taxType=all&type=payment&limit=20` | Payment receipts list with negative signs (`- ₹5,000`), previous balance, and remaining balance. |
-| **Payments & Ledger: Tab 3 (Payment Slip)** | `GET` | `/api/user/orders/getAllPaymentSlips/:userId` | `page=1&limit=20` | Payment proof slips / uploaded receipts. |
+| UI Screen / Tab                                           | HTTP Method | API URL                                         | Key Query Params                      | Primary Purpose                                                                                      |
+| --------------------------------------------------------- | ----------- | ----------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| **Customer Ledger Statement** (Full Modal / Screen) | `GET`     | `/api/user/orders/paymentSummary/:userId`     | `taxType=all&limit=100`             | Chronological list of all transactions (Debits & Credits) matching the Admin Panel Table row-by-row. |
+| **Payments & Ledger: Tab 1 (Payment Ledger)**       | `GET`     | `/api/user/orders/paymentSummary/:userId`     | `taxType=all&limit=50`              | Full ledger feed with signed amounts for orders and payments.                                        |
+| **Payments & Ledger: Tab 2 (Payment History)**      | `GET`     | `/api/user/orders/paymentHistory/:userId`     | `taxType=all&type=payment&limit=20` | Payment receipts list with negative signs (`- ₹5,000`), previous balance, and remaining balance.  |
+| **Payments & Ledger: Tab 3 (Payment Slip)**         | `GET`     | `/api/user/orders/getAllPaymentSlips/:userId` | `page=1&limit=20`                   | Payment proof slips / uploaded receipts.                                                             |
 
 ---
 
@@ -54,18 +59,20 @@ In customer ledger accounting (dues / receivable balance):
 * **Alternative Route Alias**: `/api/user/payment/paymentSummary/:userId`
 
 #### Query Parameters:
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `userId` | String | Yes (Path) | - | MongoDB ObjectId of the customer |
-| `taxType` | String | No | `all` | Filter by `all`, `withoutTax` (Delivery Memo), or `withTax` (Tax Invoice) |
-| `type` | String | No | `all` | `all` (returns complete ledger), `payment` (only payments), or `order` (only orders) |
-| `page` | Number | No | `1` | Page number for pagination |
-| `limit` | Number | No | `50` | Number of records per page (use `100` for full statement) |
-| `sort` | String | No | `asc` | `asc` (oldest first - recommended for statement) or `desc` (newest first) |
-| `startDate`| String | No | - | Filter from date (`YYYY-MM-DD`) |
-| `endDate` | String | No | - | Filter to date (`YYYY-MM-DD`) |
+
+| Parameter     | Type   | Required   | Default | Description                                                                                |
+| ------------- | ------ | ---------- | ------- | ------------------------------------------------------------------------------------------ |
+| `userId`    | String | Yes (Path) | -       | MongoDB ObjectId of the customer                                                           |
+| `taxType`   | String | No         | `all` | Filter by `all`, `withoutTax` (Delivery Memo), or `withTax` (Tax Invoice)            |
+| `type`      | String | No         | `all` | `all` (returns complete ledger), `payment` (only payments), or `order` (only orders) |
+| `page`      | Number | No         | `1`   | Page number for pagination                                                                 |
+| `limit`     | Number | No         | `50`  | Number of records per page (use `100` for full statement)                                |
+| `sort`      | String | No         | `asc` | `asc` (oldest first - recommended for statement) or `desc` (newest first)              |
+| `startDate` | String | No         | -       | Filter from date (`YYYY-MM-DD`)                                                          |
+| `endDate`   | String | No         | -       | Filter to date (`YYYY-MM-DD`)                                                            |
 
 #### JSON Response Schema:
+
 ```json
 {
   "message": "Customer payment statement / ledger retrieved successfully",
@@ -138,6 +145,7 @@ In customer ledger accounting (dues / receivable balance):
 ```
 
 #### Complete Dummy Response (`paymentSummary`):
+
 ```json
 {
   "message": "Customer payment statement / ledger retrieved successfully",
@@ -225,9 +233,9 @@ In customer ledger accounting (dues / receivable balance):
       "balanceRemaining": 36770.00,
       "formattedBalanceRemaining": "36,770.00",
       "paymentMode": "Online",
-      "status": "Payment Received",
+      "status": "Paid",
       "taxType": "withoutTax",
-      "productName": "Payment Received (Online)",
+      "productName": "Payment (Online)",
       "date": "07 Aug 2025"
     },
     {
@@ -321,9 +329,9 @@ In customer ledger accounting (dues / receivable balance):
       "balanceRemaining": 43250.00,
       "formattedBalanceRemaining": "43,250.00",
       "paymentMode": "Online",
-      "status": "Payment Received",
+      "status": "Paid",
       "taxType": "withoutTax",
-      "productName": "Payment Received (Online)",
+      "productName": "Payment (Online)",
       "date": "12 Aug 2025"
     }
   ],
@@ -348,16 +356,18 @@ In customer ledger accounting (dues / receivable balance):
 * **Alternative Route Alias**: `/api/user/payment/paymentHistory/:userId`
 
 #### Query Parameters:
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `userId` | String | Yes (Path) | - | MongoDB ObjectId of the customer |
-| `taxType` | String | No | `all` | `all`, `withoutTax` (Delivery Memo), or `withTax` (Tax Invoice) |
-| `type` | String | No | `payment` | Defaults to `payment` (returns genuine payment receipts only) |
-| `page` | Number | No | `1` | Page number |
-| `limit` | Number | No | `20` | Records per page |
-| `sort` | String | No | `desc` | `desc` (newest first - standard for payment receipts tab) |
+
+| Parameter   | Type   | Required   | Default     | Description                                                           |
+| ----------- | ------ | ---------- | ----------- | --------------------------------------------------------------------- |
+| `userId`  | String | Yes (Path) | -           | MongoDB ObjectId of the customer                                      |
+| `taxType` | String | No         | `all`     | `all`, `withoutTax` (Delivery Memo), or `withTax` (Tax Invoice) |
+| `type`    | String | No         | `payment` | Defaults to `payment` (returns genuine payment receipts only)       |
+| `page`    | Number | No         | `1`       | Page number                                                           |
+| `limit`   | Number | No         | `20`      | Records per page                                                      |
+| `sort`    | String | No         | `desc`    | `desc` (newest first - standard for payment receipts tab)           |
 
 #### Complete Dummy Response (`paymentHistory`):
+
 ```json
 {
   "message": "Payment history retrieved successfully",
@@ -396,8 +406,8 @@ In customer ledger accounting (dues / receivable balance):
       "formattedBalanceRemaining": "36,250.00",
       "paymentMode": "Online",
       "taxType": "withoutTax",
-      "status": "Payment Received",
-      "productName": "Payment Received (Online)",
+      "status": "Paid",
+      "productName": "Payment (Online)",
       "date": "08 Jun 2028",
       "dateIso": "2028-06-08T10:00:00.000Z"
     },
@@ -419,8 +429,8 @@ In customer ledger accounting (dues / receivable balance):
       "formattedBalanceRemaining": "36,350.00",
       "paymentMode": "Online",
       "taxType": "withoutTax",
-      "status": "Payment Received",
-      "productName": "Payment Received (Online)",
+      "status": "Paid",
+      "productName": "Payment (Online)",
       "date": "05 Jun 2025",
       "dateIso": "2025-06-05T08:30:00.000Z"
     },
@@ -442,8 +452,8 @@ In customer ledger accounting (dues / receivable balance):
       "formattedBalanceRemaining": "35,150.00",
       "paymentMode": "Online",
       "taxType": "withoutTax",
-      "status": "Payment Received",
-      "productName": "Payment Received (Online)",
+      "status": "Paid",
+      "productName": "Payment (Online)",
       "date": "01 Jun 2025",
       "dateIso": "2025-06-01T14:15:00.000Z"
     },
@@ -465,8 +475,8 @@ In customer ledger accounting (dues / receivable balance):
       "formattedBalanceRemaining": "40,150.00",
       "paymentMode": "Online",
       "taxType": "withoutTax",
-      "status": "Payment Received",
-      "productName": "Payment Received (Online)",
+      "status": "Paid",
+      "productName": "Payment (Online)",
       "date": "30 May 2025",
       "dateIso": "2025-05-30T11:45:00.000Z"
     }
@@ -488,6 +498,7 @@ In customer ledger accounting (dues / receivable balance):
 ## 4. Mobile App UI Integration Guidelines
 
 ### Rule 1: Never Hardcode `+ ₹` on Payment Cards
+
 * **Wrong (Previous Bug)**:
   ```dart
   // DON'T DO THIS
@@ -509,7 +520,9 @@ In customer ledger accounting (dues / receivable balance):
 ---
 
 ### Rule 2: Customer Ledger Statement Screen (Full Modal / Screen)
+
 On the **Customer Ledger Statement** screen:
+
 1. Call `GET /api/user/orders/paymentSummary/:userId?taxType=all&limit=100`.
 2. Iterate through `response.data.ledger`.
 3. Render each entry as a statement card:
@@ -517,7 +530,7 @@ On the **Customer Ledger Statement** screen:
      * Left: `"#${item.srNo}  ${item.date}"`
      * Right: Badge showing `DEBIT` (Orange) for orders, or `CREDIT` (Green) for payments.
    * **Title & Amount**:
-     * Title: `item.productName` (e.g. `"Payment Received (Online)"` or `"Hardware Order"`)
+     * Title: `item.productName` (e.g. `"Payment (Online)"` or `"Hardware Order"`)
      * Amount: `item.displayAmount` (`"- ₹5,000.00"` in green, or `"+ ₹5,250.00"` in orange).
    * **Footer**:
      * Left Tag: `item.taxType == "withTax" ? "Tax Invoice" : "Delivery Memo"`
@@ -526,7 +539,9 @@ On the **Customer Ledger Statement** screen:
 ---
 
 ### Rule 3: Payment History Tab
+
 On the **Payment History** tab:
+
 1. Call `GET /api/user/orders/paymentHistory/:userId?taxType=all&type=payment&limit=20`.
 2. Iterate through `response.data.payments`.
 3. Render each payment card:
@@ -537,12 +552,14 @@ On the **Payment History** tab:
      ```
      Prev Bal: ₹41,250.00  →  Remaining Bal: ₹36,250.00
      ```
-   * **Status Tag**: `Payment Received` (Green tick icon).
+   * **Status Tag**: `Paid` (Green tick icon).
 
 ---
 
 ### Rule 4: Top Summary Card
+
 Bind the top summary card directly from the `summary` object:
+
 * **Outstanding Balance**: `₹${summary.formattedTotalOutstandingBalance}` (Large font, Red/Maroon)
 * **Total Orders**: `₹${summary.formattedTotalOrderAmount}`
 * **Total Paid**: `₹${summary.formattedTotalPaidAmount}`
@@ -554,6 +571,7 @@ Bind the top summary card directly from the `summary` object:
 ### 5.1 Flutter / Dart Implementation
 
 #### Data Models (`ledger_models.dart`)
+
 ```dart
 class LedgerSummary {
   final String customerName;
@@ -660,6 +678,7 @@ class LedgerTransaction {
 ```
 
 #### Statement Card Widget (`statement_card.dart`)
+
 ```dart
 import 'package:flutter/material.dart';
 
@@ -769,6 +788,7 @@ class StatementCard extends StatelessWidget {
 ### 5.2 React Native / TypeScript Implementation
 
 #### Interfaces (`types.ts`)
+
 ```typescript
 export interface LedgerTransaction {
   srNo: number;
@@ -796,6 +816,7 @@ export interface LedgerTransaction {
 ```
 
 #### Statement Item Card Component (`StatementItemCard.tsx`)
+
 ```tsx
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
@@ -883,12 +904,12 @@ const styles = StyleSheet.create({
 
 ## 6. Verification Checklist for Developers & QA
 
-| Item # | Verification Criteria | Expected Outcome | Pass/Fail |
-|---|---|---|---|
-| **1** | Customer Payment amount displays with negative sign | `- ₹5,000.00` in green font | [ ] |
-| **2** | Order delivery amount displays with positive sign | `+ ₹5,250.00` in orange font | [ ] |
-| **3** | Customer Ledger Statement shows both Orders and Payments | Numbers `#1, #2, #3, #4...` appear sequentially with no missing rows | [ ] |
-| **4** | Mathematical consistency on Payment Receipts card | `previousBalance - paymentAmount == balanceRemaining` | [ ] |
-| **5** | Mathematical consistency on Order Delivery card | `previousBalance + orderTotalAmount == balanceRemaining` | [ ] |
-| **6** | Outstanding Balance header card matches final ledger row | Top outstanding balance equals final transaction `balanceRemaining` | [ ] |
-| **7** | Filter toggle (`All` / `Delivery Memo` / `Tax Invoice`) | Balances update correctly without crashes | [ ] |
+| Item #      | Verification Criteria                                         | Expected Outcome                                                       | Pass/Fail |
+| ----------- | ------------------------------------------------------------- | ---------------------------------------------------------------------- | --------- |
+| **1** | Customer Payment amount displays with negative sign           | `- ₹5,000.00` in green font                                         | [ ]       |
+| **2** | Order delivery amount displays with positive sign             | `+ ₹5,250.00` in orange font                                        | [ ]       |
+| **3** | Customer Ledger Statement shows both Orders and Payments      | Numbers `#1, #2, #3, #4...` appear sequentially with no missing rows | [ ]       |
+| **4** | Mathematical consistency on Payment Receipts card             | `previousBalance - paymentAmount == balanceRemaining`                | [ ]       |
+| **5** | Mathematical consistency on Order Delivery card               | `previousBalance + orderTotalAmount == balanceRemaining`             | [ ]       |
+| **6** | Outstanding Balance header card matches final ledger row      | Top outstanding balance equals final transaction `balanceRemaining`  | [ ]       |
+| **7** | Filter toggle (`All` / `Delivery Memo` / `Tax Invoice`) | Balances update correctly without crashes                              | [ ]       |
