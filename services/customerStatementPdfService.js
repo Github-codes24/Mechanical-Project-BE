@@ -46,7 +46,7 @@ function buildCustomerStatementPdf(statementData, streamOrRes) {
       const doc = new PDFDocument({
         size: "A4",
         layout: "landscape",
-        margins: { top: 25, bottom: 25, left: 25, right: 25 },
+        margins: { top: 25, bottom: 15, left: 25, right: 25 },
         autoFirstPage: true,
         bufferPages: true,
       });
@@ -232,6 +232,19 @@ function buildCustomerStatementPdf(statementData, streamOrRes) {
       let totalDebits = 0;
       let totalCredits = 0;
 
+      if (!ledger || ledger.length === 0) {
+        doc.rect(marginLeft, rowY, contentWidth, rowHeight).fill("#FFFFFF").stroke("#E5E7EB");
+        doc
+          .fillColor(textGray)
+          .fontSize(8.5)
+          .font("Helvetica-Oblique")
+          .text("No transactions recorded for this account.", marginLeft, rowY + 6, {
+            align: "center",
+            width: contentWidth,
+          });
+        rowY += rowHeight;
+      }
+
       ledger.forEach((item, index) => {
         // Page overflow check
         if (rowY + rowHeight > pageBottomLimit) {
@@ -342,7 +355,7 @@ function buildCustomerStatementPdf(statementData, streamOrRes) {
           });
       }
 
-      // Add Page Numbers to all pages
+      // Add Page Numbers to all pages safely without triggering auto-page-break
       const pageRange = doc.bufferedPageRange();
       for (let i = 0; i < pageRange.count; i++) {
         doc.switchToPage(i);
@@ -353,8 +366,8 @@ function buildCustomerStatementPdf(statementData, streamOrRes) {
           .text(
             `Page ${i + 1} of ${pageRange.count}  |  Customer: ${customerName} (${customerPhone})`,
             marginLeft,
-            570,
-            { align: "center", width: contentWidth }
+            560,
+            { align: "center", width: contentWidth, lineBreak: false }
           );
       }
 

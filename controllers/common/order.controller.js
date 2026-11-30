@@ -3924,7 +3924,7 @@ const paymentSummary = async (req, res) => {
       q,
       page = 1,
       limit = 50,
-      sort = "asc",
+      sort = "desc",
     } = req.query;
 
     const currentPage = parseInt(page) || 1;
@@ -4205,18 +4205,37 @@ const paymentSummary = async (req, res) => {
       });
     }
 
-    if (sort === "desc") {
-      filtered.sort((a, b) => b.effectiveTime - a.effectiveTime);
-    } else {
+    const sortOrder = (sort || "desc").toString().toLowerCase();
+    if (sortOrder === "asc") {
       filtered.sort((a, b) => a.effectiveTime - b.effectiveTime);
+    } else {
+      filtered.sort((a, b) => b.effectiveTime - a.effectiveTime);
     }
 
     const totalTransactions = filtered.length;
     const skip = (currentPage - 1) * pageSize;
-    const paginated = filtered.slice(skip, skip + pageSize);
+    const paginated = filtered.slice(skip, skip + pageSize).map((t, idx) => ({
+      ...t,
+      srNo: skip + idx + 1,
+    }));
 
-    const paymentsList = ledger.filter((t) => t.type === "payment" || t.paymentAmount > 0);
-    const ordersListEntries = ledger.filter((t) => t.type === "order" || (t.orderTotalAmount > 0 && t.paymentAmount === 0));
+    let paymentsList = ledger.filter((t) => t.type === "payment" || t.paymentAmount > 0);
+    let ordersListEntries = ledger.filter((t) => t.type === "order" || (t.orderTotalAmount > 0 && t.paymentAmount === 0));
+
+    if (sortOrder === "asc") {
+      paymentsList.sort((a, b) => a.effectiveTime - b.effectiveTime);
+      ordersListEntries.sort((a, b) => a.effectiveTime - b.effectiveTime);
+    } else {
+      paymentsList.sort((a, b) => b.effectiveTime - a.effectiveTime);
+      ordersListEntries.sort((a, b) => b.effectiveTime - a.effectiveTime);
+    }
+
+    let sortedFullLedger = [...ledger];
+    if (sortOrder === "asc") {
+      sortedFullLedger.sort((a, b) => a.effectiveTime - b.effectiveTime);
+    } else {
+      sortedFullLedger.sort((a, b) => b.effectiveTime - a.effectiveTime);
+    }
 
     const summary = {
       customerName: user.fullName || user.userId || "Customer",
@@ -4242,7 +4261,7 @@ const paymentSummary = async (req, res) => {
       transactions: paginated,
       payments: paymentsList.slice(skip, skip + pageSize),
       orders: ordersListEntries.slice(skip, skip + pageSize),
-      fullLedger: ledger.slice(skip, skip + pageSize),
+      fullLedger: sortedFullLedger.slice(skip, skip + pageSize),
       pagination: {
         currentPage,
         totalPages: Math.ceil(totalTransactions / pageSize) || 1,

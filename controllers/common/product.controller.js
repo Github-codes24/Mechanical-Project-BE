@@ -834,6 +834,9 @@ const getProducts = async (req, res) => {
         retailerDeliveryNoteAmount: 1,
         hsnCode: 1,
         unitPerBox: 1,
+        stock: 1,
+        damagedStock: 1,
+        minSafetyStock: 1,
         createdAt: 1,
         updatedAt: 1,
       },
@@ -1082,6 +1085,9 @@ const getProductsForUser = async (req, res) => {
         retailerDeliveryNoteAmount: 1,
         hsnCode: 1,
         unitPerBox: 1,
+        stock: 1,
+        damagedStock: 1,
+        minSafetyStock: 1,
       },
     });
 
