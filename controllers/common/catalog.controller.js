@@ -437,7 +437,19 @@ const getPublicCategories = async (req, res) => {
       matchConditions._id = { $in: catIds };
     }
 
-    const [categories, totalCategories, categoryProductCounts] = await Promise.all([
+    const prodCountMatch = { isVisible: { $ne: false } };
+    if (targetBrand && targetBrand !== "all") {
+      if (mongoose.isValidObjectId(targetBrand)) {
+        prodCountMatch.$or = [
+          { brandId: new mongoose.Types.ObjectId(targetBrand) },
+          { brand: targetBrand },
+        ];
+      } else {
+        prodCountMatch.brand = new RegExp(`^${targetBrand}$`, "i");
+      }
+    }
+
+    const [categories, totalCategories, categoryProductCounts, categorySubCountData] = await Promise.all([
       Category.find(matchConditions)
         .sort({ [sortBy]: parsedOrder })
         .skip((currentPage - 1) * pageSize)
@@ -445,7 +457,7 @@ const getPublicCategories = async (req, res) => {
         .lean(),
       Category.countDocuments(matchConditions),
       Product.aggregate([
-        { $match: { isVisible: { $ne: false } } },
+        { $match: prodCountMatch },
         {
           $facet: {
             byId: [
@@ -455,6 +467,20 @@ const getPublicCategories = async (req, res) => {
             byName: [
               { $match: { category: { $ne: null } } },
               { $group: { _id: { $toLower: "$category" }, count: { $sum: 1 } } },
+            ],
+          },
+        },
+      ]),
+      SubCategory.aggregate([
+        {
+          $facet: {
+            byId: [
+              { $match: { categoryId: { $ne: null } } },
+              { $group: { _id: "$categoryId", count: { $sum: 1 } } },
+            ],
+            byName: [
+              { $match: { categoryName: { $ne: null } } },
+              { $group: { _id: { $toLower: "$categoryName" }, count: { $sum: 1 } } },
             ],
           },
         },
@@ -472,11 +498,24 @@ const getPublicCategories = async (req, res) => {
       }
     });
 
+    const subCatCountPerCategoryMap = new Map();
+    (categorySubCountData[0]?.byId || []).forEach((item) => {
+      if (item._id) subCatCountPerCategoryMap.set(item._id.toString(), item.count);
+    });
+    (categorySubCountData[0]?.byName || []).forEach((item) => {
+      if (item._id) {
+        const existing = subCatCountPerCategoryMap.get(item._id) || 0;
+        subCatCountPerCategoryMap.set(item._id, Math.max(existing, item.count));
+      }
+    });
+
     const enriched = categories.map((c) => ({
       _id: c._id,
       name: c.name,
       image: c.image || null,
       productCount: catCountMap.get(c._id.toString()) || catCountMap.get(c.name.toLowerCase()) || 0,
+      subcategoryCount: subCatCountPerCategoryMap.get(c._id.toString()) || subCatCountPerCategoryMap.get(c.name.toLowerCase()) || 0,
+      subcategoriesCount: subCatCountPerCategoryMap.get(c._id.toString()) || subCatCountPerCategoryMap.get(c.name.toLowerCase()) || 0,
       createdAt: c.createdAt,
     }));
 
@@ -573,7 +612,7 @@ const getPublicCategoryById = async (req, res) => {
  */
 const getPublicSubCategories = async (req, res) => {
   try {
-    const { categoryId, categoryName, search = "", page = 1, limit = 50 } = req.query;
+    const { categoryId, categoryName, brandId, brand, search = "", page = 1, limit = 50 } = req.query;
     const filter = {};
 
     if (categoryId && mongoose.isValidObjectId(categoryId)) {
@@ -592,21 +631,66 @@ const getPublicSubCategories = async (req, res) => {
     const currentPage = Math.max(1, parseInt(page, 10) || 1);
     const pageSize = Math.max(1, Math.min(100, parseInt(limit, 10) || 50));
 
-    const [subcategories, total] = await Promise.all([
+    // Optional brand scoping on product counts
+    const prodCountMatch = { isVisible: { $ne: false } };
+    const targetBrand = (brandId || brand || "").toString().trim();
+    if (targetBrand && targetBrand !== "all") {
+      if (mongoose.isValidObjectId(targetBrand)) {
+        prodCountMatch.$or = [
+          { brandId: new mongoose.Types.ObjectId(targetBrand) },
+          { brand: targetBrand },
+        ];
+      } else {
+        prodCountMatch.brand = new RegExp(`^${targetBrand}$`, "i");
+      }
+    }
+
+    const [subcategories, total, subCategoryProductCounts] = await Promise.all([
       SubCategory.find(filter)
         .sort({ name: 1 })
         .skip((currentPage - 1) * pageSize)
         .limit(pageSize)
         .lean(),
       SubCategory.countDocuments(filter),
+      Product.aggregate([
+        { $match: prodCountMatch },
+        {
+          $facet: {
+            byId: [
+              { $match: { subCategoryId: { $ne: null } } },
+              { $group: { _id: "$subCategoryId", count: { $sum: 1 } } },
+            ],
+            byName: [
+              { $match: { subCategory: { $ne: null } } },
+              { $group: { _id: { $toLower: "$subCategory" }, count: { $sum: 1 } } },
+            ],
+          },
+        },
+      ]),
     ]);
+
+    const subCatCountMap = new Map();
+    (subCategoryProductCounts[0]?.byId || []).forEach((item) => {
+      if (item._id) subCatCountMap.set(item._id.toString(), item.count);
+    });
+    (subCategoryProductCounts[0]?.byName || []).forEach((item) => {
+      if (item._id) {
+        const existing = subCatCountMap.get(item._id) || 0;
+        subCatCountMap.set(item._id, Math.max(existing, item.count));
+      }
+    });
+
+    const enrichedSubcategories = subcategories.map((s) => ({
+      ...s,
+      productCount: subCatCountMap.get(s._id.toString()) || subCatCountMap.get(s.name.toLowerCase()) || 0,
+    }));
 
     return res.status(200).json({
       success: true,
       message: "Subcategories fetched successfully",
-      data: subcategories,
-      subcategories,
-      count: subcategories.length,
+      data: enrichedSubcategories,
+      subcategories: enrichedSubcategories,
+      count: enrichedSubcategories.length,
       total,
       currentPage,
       totalPages: Math.ceil(total / pageSize) || (total === 0 ? 0 : 1),

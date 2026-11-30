@@ -94,6 +94,12 @@
       "name": "TEST-Product Apex Ready-to-Use Coolant Green 1L",
       "categoryId": "6b0d6dee7a7b02161cc56fc4",
       "subCategoryId": "6b0d6df17a7b02161cc56fd9"
+    },
+    {
+      "id": "6b0d735ebc01af8292d3bc72",
+      "name": "TEST-Product Apex Ventilated Front Disc Rotor 240mm",
+      "categoryId": "6b0d6ded7a7b02161cc56fc1",
+      "subCategoryId": "6b0d6df07a7b02161cc56fd1"
     }
   ]
 }
