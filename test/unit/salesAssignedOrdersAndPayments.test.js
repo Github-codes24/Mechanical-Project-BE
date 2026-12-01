@@ -264,15 +264,15 @@ describe("Sales App Assigned Customer Orders & Payments Unit Tests", () => {
     stub(Payment, "find", () =>
       makeChainableQuery([
         {
-          _id: new mongoose.Types.ObjectId(),
-          transactionId: "TRN0000101",
-          status: "Approved",
-          customerId: assignedCustId,
+          _id: new mongoose.Types.ObjectId("6ab931c424f67b1151a19e9f"),
+          transactionId: undefined,
+          status: null,
+          customerId: null,
           customerName: "Metro Spares",
           phoneNumber: "9876501234",
           paymentAmount: 5000,
-          paymentMode: "Cash",
-          createdBy: "admin",
+          paymentMode: "Online",
+          createdBy: "",
           salesExecutiveId: null,
           createdAt: new Date("2026-12-01T11:00:00Z"),
         },
@@ -312,7 +312,12 @@ describe("Sales App Assigned Customer Orders & Payments Unit Tests", () => {
     // Approved tab counts include legacy payments without a status field
     const approvedCountJson = JSON.stringify(allCountQueries[2]);
     assert.ok(approvedCountJson.includes('"$nin"'));
-    assert.strictEqual(res.body.data[0].transactionId, "TRN0000101");
+    // Normalizes legacy Online mode -> UPI/NEFT, synthetic TRN without #, status -> Approved, resolves customerId
+    assert.strictEqual(res.body.data[0].transactionId, "TRN1A19E9F");
+    assert.strictEqual(res.body.data[0].formattedTransactionId, "#TRN1A19E9F");
+    assert.strictEqual(res.body.data[0].status, "Approved");
+    assert.strictEqual(res.body.data[0].paymentMode, "UPI/NEFT");
+    assert.strictEqual(res.body.data[0].customerId.toString(), assignedCustId.toString());
     assert.strictEqual(res.body.data[0].isAddedByYou, false);
   });
 

@@ -20,6 +20,27 @@ const {
  * Route: GET /api/sales/payments/customer-summary/:customerId
  * Shows Outstanding Amount (net) and Payment Under Review side by side (matching Screen 2)
  */
+const normalizeSalesPaymentMode = (rawMode) => {
+  const clean = (rawMode || "Cash").toString().trim();
+  if (/^cheque$/i.test(clean)) return "Cheque";
+  if (/^(upi|neft|upi\/neft|online|netbanking|bank|bank_transfer)$/i.test(clean)) {
+    return "UPI/NEFT";
+  }
+  if (/^cash$/i.test(clean)) return "Cash";
+  return clean || "Cash";
+};
+
+const formatSalesPaymentIds = (p) => {
+  const idHexSuffix = p?._id ? p._id.toString().slice(-7).toUpperCase() : "0000000";
+  const bareTrn = p?.transactionId
+    ? p.transactionId.toString().replace(/^#/, "").trim()
+    : `TRN${idHexSuffix}`;
+  return {
+    transactionId: bareTrn,
+    formattedTransactionId: formatOrderId(bareTrn),
+  };
+};
+
 /**
  * Helper to safely parse dates from multiple formats (DD/MM/YYYY, YYYY-MM-DD, ISO) without throwing Invalid Date
  */
@@ -555,10 +576,20 @@ const getSalesExecutivePayments = async (req, res) => {
     const skip = (page - 1) * limit;
 
     const statusQuery = (req.query.status || "all").toString().toLowerCase().trim();
+    const paymentModeQuery = (req.query.paymentMode || "all").toString().trim();
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     const customerIdParam = req.query.customerId || req.query.userId;
 
     let scopeQuery;
+    const customerByPhoneMap = new Map();
+    const customerByUserIdMap = new Map();
+    const registerCustomerLookup = (c) => {
+      if (!c?._id) return;
+      const phone10 = normalizePhoneLast10(c.phone);
+      if (phone10) customerByPhoneMap.set(phone10, c._id);
+      if (c.userId) customerByUserIdMap.set(c.userId.toString().trim().toLowerCase(), c._id);
+    };
+
     if (customerIdParam) {
       const cleanCust = customerIdParam.toString().trim();
       let targetCustomer = null;
@@ -578,6 +609,7 @@ const getSalesExecutivePayments = async (req, res) => {
           message: "Customer not found",
         });
       }
+      registerCustomerLookup(targetCustomer);
 
       const targetPhones = [normalizePhoneLast10(targetCustomer.phone), targetCustomer.phone].filter(Boolean);
       const customerScope = buildExecutivePaymentScopeQuery(null, {
@@ -592,8 +624,9 @@ const getSalesExecutivePayments = async (req, res) => {
         scopeQuery = { $and: [{ salesExecutiveId: executive._id }, customerScope] };
       }
     } else {
-      const { customerObjectIds, customerUserIds, customerPhones } =
+      const { customers, customerObjectIds, customerUserIds, customerPhones } =
         await getAccessibleCustomersForExecutive(executive);
+      (customers || []).forEach(registerCustomerLookup);
       scopeQuery = buildExecutivePaymentScopeQuery(executive, {
         customerObjectIds,
         customerUserIds,
@@ -621,6 +654,18 @@ const getSalesExecutivePayments = async (req, res) => {
       andConditions.push(approvedStatusCondition);
     } else if (statusQuery === "rejected") {
       andConditions.push(rejectedStatusCondition);
+    }
+
+    if (paymentModeQuery && paymentModeQuery.toLowerCase() !== "all") {
+      if (/^(upi|neft|upi\/neft|online)$/i.test(paymentModeQuery)) {
+        andConditions.push({
+          paymentMode: { $in: ["UPI/NEFT", "UPI", "NEFT", "Online", "online"] },
+        });
+      } else {
+        andConditions.push({
+          paymentMode: { $regex: new RegExp(`^${escapeRegex(paymentModeQuery)}$`, "i") },
+        });
+      }
     }
 
     if (search) {
@@ -675,18 +720,30 @@ const getSalesExecutivePayments = async (req, res) => {
           executive?._id &&
           p.salesExecutiveId.toString() === executive._id.toString()
       );
+      const { transactionId, formattedTransactionId } = formatSalesPaymentIds(p);
+      const resolvedCustomerId =
+        p.customerId ||
+        (p.userId && customerByUserIdMap.get(p.userId.toString().trim().toLowerCase())) ||
+        customerByPhoneMap.get(normalizePhoneLast10(p.phoneNumber)) ||
+        null;
+      const effectiveStatus = /^pending$/i.test(p.status || "")
+        ? "Pending"
+        : /^rejected$/i.test(p.status || "")
+        ? "Rejected"
+        : "Approved";
+
       return {
         _id: p._id,
-        transactionId: p.transactionId || `#TRN${p._id.toString().slice(-7).toUpperCase()}`,
-        formattedTransactionId: formatOrderId(p.transactionId || p._id.toString().slice(-7).toUpperCase()),
-        status: p.status || "Approved",
-        customerId: p.customerId || null,
+        transactionId,
+        formattedTransactionId,
+        status: effectiveStatus,
+        customerId: resolvedCustomerId,
         customerName: p.customerName || "Customer",
         phoneNumber: p.phoneNumber || "",
         address: p.address || "",
-        paymentAmount: p.paymentAmount || 0,
+        paymentAmount: Number(p.paymentAmount) || 0,
         formattedPaymentAmount: formatCurrency(p.paymentAmount || 0),
-        paymentMode: p.paymentMode || "Cash",
+        paymentMode: normalizeSalesPaymentMode(p.paymentMode),
         deliveryMemo: Boolean(p.deliveryMemo),
         date: p.date || p.createdAt,
         formattedDate: moment(p.date || p.createdAt).format("DD/MM/YYYY"),
@@ -695,7 +752,7 @@ const getSalesExecutivePayments = async (req, res) => {
         transactionReferenceNumber: p.transactionReferenceNumber || "",
         proofImage: p.cashVoucherImage || p.chequeImage || p.upiScreenImage || null,
         remark: p.remark || "",
-        createdBy: p.createdBy || "",
+        createdBy: p.createdBy || "admin",
         salesExecutiveId: p.salesExecutiveId || null,
         salesExecutiveName: p.salesExecutiveName || "",
         isAddedByYou,
@@ -765,6 +822,19 @@ const getSalesPaymentDetails = async (req, res) => {
       payment = await Payment.findOne({
         $or: [{ transactionId: cleanId }, { transactionId: bareTrn }],
       }).lean();
+
+      // Support synthetic fallback TRN IDs generated from last 7 hex chars of _id
+      const trnSuffixMatch = bareTrn.match(/^TRN([0-9a-f]{7})$/i);
+      if (!payment && trnSuffixMatch) {
+        const suffixLower = trnSuffixMatch[1].toLowerCase();
+        const candidates = await Payment.find({ paymentAmount: { $gt: 0 } })
+          .sort({ createdAt: -1 })
+          .limit(500)
+          .lean();
+        payment = candidates.find(
+          (cand) => cand._id && cand._id.toString().toLowerCase().endsWith(suffixLower)
+        ) || null;
+      }
     }
 
     if (!payment) {
@@ -820,18 +890,26 @@ const getSalesPaymentDetails = async (req, res) => {
       });
     }
 
+    const { transactionId, formattedTransactionId } = formatSalesPaymentIds(payment);
+    const effectiveStatus = /^pending$/i.test(payment.status || "")
+      ? "Pending"
+      : /^rejected$/i.test(payment.status || "")
+      ? "Rejected"
+      : "Approved";
+
     return res.status(200).json({
       success: true,
       message: "Payment details retrieved successfully",
       data: {
         _id: payment._id,
-        transactionId: payment.transactionId || `#TRN${payment._id.toString().slice(-7).toUpperCase()}`,
-        formattedTransactionId: formatOrderId(payment.transactionId || payment._id.toString().slice(-7).toUpperCase()),
-        status: payment.status || "Approved",
+        transactionId,
+        formattedTransactionId,
+        status: effectiveStatus,
         date: payment.date || payment.createdAt,
         formattedDate: moment(payment.date || payment.createdAt).format("DD/MM/YYYY"),
         dateTimeFormatted: formatDateTime(payment.date || payment.createdAt),
         customer: {
+          customerId: customer?._id || payment.customerId || null,
           customerName: customer?.fullName || payment.customerName || "Customer",
           phoneNumber: customer?.phone || payment.phoneNumber || "",
           address: customer?.address || payment.address || "",
@@ -839,9 +917,9 @@ const getSalesPaymentDetails = async (req, res) => {
           customerType: customer?.customerType || "",
         },
         transactionDetails: {
-          paymentAmount: payment.paymentAmount || 0,
+          paymentAmount: Number(payment.paymentAmount) || 0,
           formattedPaymentAmount: formatCurrency(payment.paymentAmount || 0),
-          paymentMode: payment.paymentMode || "Cash",
+          paymentMode: normalizeSalesPaymentMode(payment.paymentMode),
           deliveryMemo: Boolean(payment.deliveryMemo),
           taxType: payment.taxType || "withTax",
           chequeReferenceNumber: payment.chequeReferenceNumber || "",
@@ -860,9 +938,10 @@ const getSalesPaymentDetails = async (req, res) => {
           remarks: payment.remark || "",
         },
         workflow: {
-          createdBy: payment.createdBy,
-          salesExecutiveId: payment.salesExecutiveId,
-          salesExecutiveName: payment.salesExecutiveName,
+          createdBy: payment.createdBy || "admin",
+          salesExecutiveId: payment.salesExecutiveId || null,
+          salesExecutiveName: payment.salesExecutiveName || "",
+          isAddedByYou: isCreatedByExec,
           executiveLocation: payment.executiveLocation || null,
           approvedDate: payment.approvedDate || null,
           rejectedDate: payment.rejectedDate || null,
