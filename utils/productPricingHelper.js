@@ -169,7 +169,8 @@ function resolveProductPrice(product = {}, customerType = "retailer", taxType = 
 
 /**
  * Builds standardized user-facing product pricing fields where display/price fields
- * are guaranteed 2-decimal strings (e.g. "56.80") and numeric* backup fields hold numbers.
+ * are guaranteed 2-decimal comma-separated strings (e.g. "5,000.00", "56.80")
+ * and numeric* backup fields hold numbers.
  *
  * @param {Object} product
  * @param {string} customerType
@@ -187,23 +188,23 @@ function buildUserProductPriceFields(product = {}, customerType = "retailer") {
   const formattedOldPrice = formatIndianCurrency(numericOldPrice);
 
   return {
-    price: formatTwoDecimalString(numericPrice),
+    price: formattedPrice,
     discount: resolved.discount,
-    amount: formatTwoDecimalString(numericTaxAmount),
-    totalAmountWithTax: formatTwoDecimalString(numericTaxAmount),
-    totalAmountWithOutTax: formatTwoDecimalString(numericTaxAmount),
-    discountedPrice: formatTwoDecimalString(numericTaxAmount),
-    oldPrice: formatTwoDecimalString(numericOldPrice),
-    retailerTaxInvoicePrice: formatTwoDecimalString(
+    amount: formattedTotalAmountWithTax,
+    totalAmountWithTax: formattedTotalAmountWithTax,
+    totalAmountWithOutTax: formattedTotalAmountWithTax,
+    discountedPrice: formattedTotalAmountWithTax,
+    oldPrice: formattedOldPrice,
+    retailerTaxInvoicePrice: formatIndianCurrency(
       product.retailerTaxInvoicePrice ?? resolved.pricing.retailer.taxInvoice.price
     ),
-    retailerTaxInvoiceAmount: formatTwoDecimalString(
+    retailerTaxInvoiceAmount: formatIndianCurrency(
       product.retailerTaxInvoiceAmount ?? resolved.pricing.retailer.taxInvoice.amount
     ),
-    wholesalerTaxInvoicePrice: formatTwoDecimalString(
+    wholesalerTaxInvoicePrice: formatIndianCurrency(
       product.wholesalerTaxInvoicePrice ?? resolved.pricing.wholesaler.taxInvoice.price
     ),
-    wholesalerTaxInvoiceAmount: formatTwoDecimalString(
+    wholesalerTaxInvoiceAmount: formatIndianCurrency(
       product.wholesalerTaxInvoiceAmount ?? resolved.pricing.wholesaler.taxInvoice.amount
     ),
     numericPrice,

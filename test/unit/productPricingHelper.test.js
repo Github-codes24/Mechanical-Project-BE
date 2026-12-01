@@ -163,7 +163,7 @@ describe("Product Pricing Helper Unit Tests", () => {
       assert.strictEqual(formatTwoDecimalString(null), "0.00");
     });
 
-    it("should return string 2-decimal price fields AND numeric* backup fields for user APIs", () => {
+    it("should return string 2-decimal comma-separated price fields AND numeric* backup fields for user APIs", () => {
       const fields = buildUserProductPriceFields(
         {
           price: 56.8,
@@ -187,6 +187,22 @@ describe("Product Pricing Helper Unit Tests", () => {
       assert.strictEqual(fields.numericAmount, 56.8);
       assert.strictEqual(fields.numericTotalAmountWithTax, 56.8);
       assert.strictEqual(fields.formattedPrice, "56.80");
+
+      const largeFields = buildUserProductPriceFields(
+        {
+          price: 5000,
+          tax: 0,
+          discount: 0,
+          deliveryCharge: 0,
+          retailerTaxInvoicePrice: 5000,
+          retailerTaxInvoiceDiscount: 0,
+          retailerTaxInvoiceAmount: 5000,
+        },
+        "retailer"
+      );
+      assert.strictEqual(largeFields.price, "5,000.00");
+      assert.strictEqual(largeFields.totalAmountWithTax, "5,000.00");
+      assert.strictEqual(largeFields.numericPrice, 5000);
     });
   });
 });

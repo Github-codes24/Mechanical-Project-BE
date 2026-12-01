@@ -204,7 +204,7 @@ const getCart = async (req, res) => {
         ...prod,
         ...buildUserProductPriceFields(prod, customerType),
         formattedItemTotal: formatIndianCurrency(itemTotal),
-        itemTotal: formatTwoDecimalString(itemTotal),
+        itemTotal: formatIndianCurrency(itemTotal),
         numericItemTotal: itemTotal,
         pricing: resolved.pricing,
         isVisible: prod.isVisible !== false,
@@ -219,7 +219,7 @@ const getCart = async (req, res) => {
       return itemObj;
     });
     const roundedTotalPrice = Number(recalculatedTotalPrice.toFixed(2));
-    cart[0].totalPrice = formatTwoDecimalString(roundedTotalPrice);
+    cart[0].totalPrice = formatIndianCurrency(roundedTotalPrice);
     cart[0].numericTotalPrice = roundedTotalPrice;
     cart[0].formattedTotalPrice = formatIndianCurrency(roundedTotalPrice);
 

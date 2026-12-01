@@ -783,25 +783,43 @@ const orderHistory = async (req, res) => {
       userId: resolvedUserId,
     }).sort({ createdAt: -1 });
 
+    const formatOrderProductsForCustomer = (prods = []) =>
+      prods.map((p) => {
+        const numericAmt = Number((Number(p.amount) || 0).toFixed(2));
+        const formattedAmt = formatIndianCurrency(numericAmt);
+        return {
+          name: p.name || "Unknown Product",
+          id: p.productId,
+          amount: formattedAmt,
+          numericAmount: numericAmt,
+          formattedAmount: formattedAmt,
+          price: formattedAmt,
+          numericPrice: numericAmt,
+          formattedPrice: formattedAmt,
+        };
+      });
+
     // Format confirmed orders
     const formattedConfirmedOrders = confirmedOrders.map((order) => {
       const createdDate = order.createdAt || order.date || new Date();
+      const numericTotal = Number((Number(order.totalAmount) || 0).toFixed(2));
+      const numericPaid = Number((Number(order.paidAmount) || 0).toFixed(2));
+      const numericPending = Number((Number(order.pendingAmount) || 0).toFixed(2));
+      const formattedTotal = formatIndianCurrency(numericTotal);
+      const formattedPaid = formatIndianCurrency(numericPaid);
+      const formattedPending = formatIndianCurrency(numericPending);
       return {
         _id: order._id,
-        productsName: (order.products || []).map((p) => ({
-          name: p.name || "Unknown Product",
-          id: p.productId,
-          amount: p.amount || 0,
-          formattedAmount: formatIndianCurrency(p.amount || 0),
-          price: p.amount || 0,
-          formattedPrice: formatIndianCurrency(p.amount || 0),
-        })),
-        totalAmount: order.totalAmount || 0,
-        formattedTotalAmount: formatIndianCurrency(order.totalAmount || 0),
-        paidAmount: order.paidAmount || 0,
-        formattedPaidAmount: formatIndianCurrency(order.paidAmount || 0),
-        pendingAmount: order.pendingAmount || 0,
-        formattedPendingAmount: formatIndianCurrency(order.pendingAmount || 0),
+        productsName: formatOrderProductsForCustomer(order.products || []),
+        totalAmount: formattedTotal,
+        numericTotalAmount: numericTotal,
+        formattedTotalAmount: formattedTotal,
+        paidAmount: formattedPaid,
+        numericPaidAmount: numericPaid,
+        formattedPaidAmount: formattedPaid,
+        pendingAmount: formattedPending,
+        numericPendingAmount: numericPending,
+        formattedPendingAmount: formattedPending,
         status: order.status === "Pending" ? "Approved" : (order.status || "Approved"),
         orderId: order.orderId || `ORD-${order._id.toString().slice(-6).toUpperCase()}`,
         invoiceNo: order.invoiceNo || null,
@@ -822,23 +840,25 @@ const orderHistory = async (req, res) => {
       let orderStatus = "Pending";
       if (order.status === "approved") orderStatus = "Approved";
       else if (order.status === "rejected") orderStatus = "Rejected";
+      const numericTotal = Number((Number(order.totalAmount) || 0).toFixed(2));
+      const numericPaid = Number((Number(order.paidAmount) || 0).toFixed(2));
+      const numericPending = Number((Number(order.pendingAmount) || 0).toFixed(2));
+      const formattedTotal = formatIndianCurrency(numericTotal);
+      const formattedPaid = formatIndianCurrency(numericPaid);
+      const formattedPending = formatIndianCurrency(numericPending);
 
       return {
         _id: order._id,
-        productsName: (order.products || []).map((p) => ({
-          name: p.name || "Unknown Product",
-          id: p.productId,
-          amount: p.amount || 0,
-          formattedAmount: formatIndianCurrency(p.amount || 0),
-          price: p.amount || 0,
-          formattedPrice: formatIndianCurrency(p.amount || 0),
-        })),
-        totalAmount: order.totalAmount || 0,
-        formattedTotalAmount: formatIndianCurrency(order.totalAmount || 0),
-        paidAmount: order.paidAmount || 0,
-        formattedPaidAmount: formatIndianCurrency(order.paidAmount || 0),
-        pendingAmount: order.pendingAmount || 0,
-        formattedPendingAmount: formatIndianCurrency(order.pendingAmount || 0),
+        productsName: formatOrderProductsForCustomer(order.products || []),
+        totalAmount: formattedTotal,
+        numericTotalAmount: numericTotal,
+        formattedTotalAmount: formattedTotal,
+        paidAmount: formattedPaid,
+        numericPaidAmount: numericPaid,
+        formattedPaidAmount: formattedPaid,
+        pendingAmount: formattedPending,
+        numericPendingAmount: numericPending,
+        formattedPendingAmount: formattedPending,
         status: orderStatus,
         orderId: `APP-${order._id.toString().slice(-6).toUpperCase()}`,
         invoiceNo: null,
@@ -927,7 +947,9 @@ const orderHistory = async (req, res) => {
         const matchesInvoice = order.invoiceNo?.toLowerCase().includes(searchTerm);
         const matchesStatus = order.status?.toLowerCase().includes(searchTerm);
         const matchesMode = order.paymentMode?.toLowerCase().includes(searchTerm);
-        const matchesAmount = order.totalAmount?.toString().includes(searchTerm);
+        const matchesAmount =
+          order.totalAmount?.toString().toLowerCase().includes(searchTerm) ||
+          order.numericTotalAmount?.toString().includes(searchTerm);
         return hasMatchingProduct || matchesOrderId || matchesInvoice || matchesStatus || matchesMode || matchesAmount;
       });
     }
@@ -1016,16 +1038,26 @@ const getAllPendingPayments = async (req, res) => {
     }
 
     // Calculate the total sum of pending payments
-    const totalPendingAmount = pendingPayments.reduce(
-      (sum, order) => sum + order.pendingAmount,
-      0
+    const numericTotalPending = Number(
+      pendingPayments.reduce((sum, order) => sum + (Number(order.pendingAmount) || 0), 0).toFixed(2)
     );
+    const formattedPendingPayments = pendingPayments.map((order) => {
+      const numericPending = Number((Number(order.pendingAmount) || 0).toFixed(2));
+      return {
+        _id: order._id,
+        pendingAmount: formatIndianCurrency(numericPending),
+        numericPendingAmount: numericPending,
+        formattedPendingAmount: formatIndianCurrency(numericPending),
+      };
+    });
 
     // Return the pending payments and the total sum
     res.status(200).json({
       message: `Pending payments retrieved successfully for the user in the last ${days} days`,
-      totalPendingAmount,
-      pendingPayments,
+      totalPendingAmount: formatIndianCurrency(numericTotalPending),
+      numericTotalPendingAmount: numericTotalPending,
+      formattedTotalPendingAmount: formatIndianCurrency(numericTotalPending),
+      pendingPayments: formattedPendingPayments,
       success: true,
     });
   } catch (error) {
@@ -4622,36 +4654,46 @@ const paymentSlip = async (req, res) => {
         address: order.deliveryDetails?.address || user?.address || "",
       },
       products: (order.products || []).map((item) => {
-        const itemAmount = item?.amount || item?.totalAmountWithTax || 0;
-        const itemTotal = item?.productsTotalAmount || item?.total || (itemAmount * (item.quantity || 1));
+        const itemAmount = Number((Number(item?.amount || item?.totalAmountWithTax) || 0).toFixed(2));
+        const itemTotal = Number((Number(item?.productsTotalAmount || item?.total || (itemAmount * (item.quantity || 1))) || 0).toFixed(2));
+        const formattedItemAmt = formatIndianCurrency(itemAmount);
+        const formattedItemTotal = formatIndianCurrency(itemTotal);
         return {
           productId: item?.productId,
           name: item?.name || "Unknown Product",
           model: item?.model || "Unknown Model",
           quantity: item.quantity || 0,
-          amount: itemAmount,
-          formattedAmount: formatIndianCurrency(itemAmount),
-          price: itemAmount,
-          formattedPrice: formatIndianCurrency(itemAmount),
+          amount: formattedItemAmt,
+          numericAmount: itemAmount,
+          formattedAmount: formattedItemAmt,
+          price: formattedItemAmt,
+          numericPrice: itemAmount,
+          formattedPrice: formattedItemAmt,
           tax: item?.tax || 0,
           discount: item?.discount || 0,
-          total: itemTotal,
-          formattedTotal: formatIndianCurrency(itemTotal),
+          total: formattedItemTotal,
+          numericTotal: itemTotal,
+          formattedTotal: formattedItemTotal,
           image: item?.image || [],
         };
       }),
       totalProducts: {
         count: (order.products || []).length,
-        totalProductsAmount: order.totalProductsAmount || (order.totalAmount - (order.deliveryCharge || 0)),
+        totalProductsAmount: formatIndianCurrency(order.totalProductsAmount || (order.totalAmount - (order.deliveryCharge || 0))),
+        numericTotalProductsAmount: Number((Number(order.totalProductsAmount || (order.totalAmount - (order.deliveryCharge || 0))) || 0).toFixed(2)),
         formattedTotalProductsAmount: formatIndianCurrency(order.totalProductsAmount || (order.totalAmount - (order.deliveryCharge || 0))),
       },
-      deliveryCharge: order.deliveryCharge || 0,
+      deliveryCharge: formatIndianCurrency(order.deliveryCharge || 0),
+      numericDeliveryCharge: Number((Number(order.deliveryCharge) || 0).toFixed(2)),
       formattedDeliveryCharge: formatIndianCurrency(order.deliveryCharge || 0),
-      totalAmount: order.totalAmount || 0,
+      totalAmount: formatIndianCurrency(order.totalAmount || 0),
+      numericTotalAmount: Number((Number(order.totalAmount) || 0).toFixed(2)),
       formattedTotalAmount: formatIndianCurrency(order.totalAmount || 0),
-      paidAmount: order.paidAmount || 0,
+      paidAmount: formatIndianCurrency(order.paidAmount || 0),
+      numericPaidAmount: Number((Number(order.paidAmount) || 0).toFixed(2)),
       formattedPaidAmount: formatIndianCurrency(order.paidAmount || 0),
-      pendingAmount: order.pendingAmount || 0,
+      pendingAmount: formatIndianCurrency(order.pendingAmount || 0),
+      numericPendingAmount: Number((Number(order.pendingAmount) || 0).toFixed(2)),
       formattedPendingAmount: formatIndianCurrency(order.pendingAmount || 0),
       paymentMode: order.paymentMode || "Cash",
     };
@@ -4754,17 +4796,20 @@ const getAllPaymentSlips = async (req, res) => {
     const formattedSlips = [
       ...dummyOrders.map((o) => {
         const txDate = o.createdAt || o.date || new Date();
-        const displayTotal = Number(o.totalAmount || 0);
+        const displayTotal = Number((Number(o.totalAmount) || 0).toFixed(2));
+        const formattedTotal = formatIndianCurrency(displayTotal);
         return {
           _id: o._id,
           slipId: o._id,
           type: "order",
           invoiceNo: `APP-${o._id.toString().slice(-6).toUpperCase()}`,
           orderId: `APP-${o._id.toString().slice(-6).toUpperCase()}`,
-          totalAmount: displayTotal,
-          amount: displayTotal,
-          formattedTotalAmount: formatIndianCurrency(displayTotal),
-          formattedAmount: formatIndianCurrency(displayTotal),
+          totalAmount: formattedTotal,
+          amount: formattedTotal,
+          numericTotalAmount: displayTotal,
+          numericAmount: displayTotal,
+          formattedTotalAmount: formattedTotal,
+          formattedAmount: formattedTotal,
           paymentMode: o.paymentMode || "Cash",
           taxType: o.taxType || "withoutTax",
           status: o.status === "pending" ? "Pending" : (o.status === "rejected" ? "Rejected" : (o.status === "approved" ? "Approved" : o.status)),
@@ -4780,17 +4825,20 @@ const getAllPaymentSlips = async (req, res) => {
       }),
       ...confirmedOrders.map((o) => {
         const txDate = o.createdAt || o.date || new Date();
-        const displayTotal = Number(o.totalAmount || 0);
+        const displayTotal = Number((Number(o.totalAmount) || 0).toFixed(2));
+        const formattedTotal = formatIndianCurrency(displayTotal);
         return {
           _id: o._id,
           slipId: o._id,
           type: "order",
           invoiceNo: o.invoiceNo || `ORD-${o._id.toString().slice(-6).toUpperCase()}`,
           orderId: o.orderId || `ORD-${o._id.toString().slice(-6).toUpperCase()}`,
-          totalAmount: displayTotal,
-          amount: displayTotal,
-          formattedTotalAmount: formatIndianCurrency(displayTotal),
-          formattedAmount: formatIndianCurrency(displayTotal),
+          totalAmount: formattedTotal,
+          amount: formattedTotal,
+          numericTotalAmount: displayTotal,
+          numericAmount: displayTotal,
+          formattedTotalAmount: formattedTotal,
+          formattedAmount: formattedTotal,
           paymentMode: o.paymentMode || "Cash",
           taxType: o.taxType || "withoutTax",
           status: o.status || "Approved",
@@ -4808,7 +4856,8 @@ const getAllPaymentSlips = async (req, res) => {
         .filter((p) => p.paymentAmount > 0 || p.cashVoucherImage || p.chequeImage || p.upiScreenImage)
         .map((p) => {
           const txDate = p.date || p.createdAt || new Date();
-          const payAmt = Number(p.paymentAmount || 0);
+          const payAmt = Number((Number(p.paymentAmount) || 0).toFixed(2));
+          const formattedPay = formatIndianCurrency(payAmt);
           const proofImage = p.cashVoucherImage || p.chequeImage || p.upiScreenImage || null;
           return {
             _id: p._id,
@@ -4816,12 +4865,15 @@ const getAllPaymentSlips = async (req, res) => {
             type: "payment",
             invoiceNo: p.orderId ? `INV-${p.orderId}` : "-",
             orderId: p.orderId || "-",
-            totalAmount: payAmt,
-            amount: payAmt,
-            formattedTotalAmount: formatIndianCurrency(payAmt),
-            formattedAmount: formatIndianCurrency(payAmt),
-            paymentAmount: payAmt,
-            formattedPaymentAmount: formatIndianCurrency(payAmt),
+            totalAmount: formattedPay,
+            amount: formattedPay,
+            numericTotalAmount: payAmt,
+            numericAmount: payAmt,
+            formattedTotalAmount: formattedPay,
+            formattedAmount: formattedPay,
+            paymentAmount: formattedPay,
+            numericPaymentAmount: payAmt,
+            formattedPaymentAmount: formattedPay,
             paymentMode: p.paymentMode || "Online",
             taxType: p.taxType || "withoutTax",
             status: p.status === "Pending" ? "Pending" : (p.status === "Rejected" ? "Rejected" : "Paid"),
@@ -4892,7 +4944,9 @@ const getAllPaymentSlips = async (req, res) => {
         const matchTitle = s.title && s.title.toLowerCase().includes(searchTerm);
         const matchMode = s.paymentMode && s.paymentMode.toLowerCase().includes(searchTerm);
         const matchStatus = s.status && s.status.toLowerCase().includes(searchTerm);
-        const matchAmount = s.totalAmount?.toString().includes(searchTerm);
+        const matchAmount =
+          s.totalAmount?.toString().toLowerCase().includes(searchTerm) ||
+          s.numericTotalAmount?.toString().includes(searchTerm);
         return matchOrder || matchInvoice || matchTitle || matchMode || matchStatus || matchAmount;
       });
     }
@@ -4974,19 +5028,31 @@ const getProductFromOrderHistory = async (req, res) => {
 
 
     // Calculate discounted price
-
-    const originalPrice = product.withoutTax ? product.totalAmountWithOutTax + (product.totalAmountWithOutTax * (product.discount || 0) / 100) : product.totalAmountWithTax + (product.totalAmountWithTax * (product.discount || 0) / 100)
+    const rawOriginalPrice = product.withoutTax
+      ? (product.totalAmountWithOutTax || 0) + ((product.totalAmountWithOutTax || 0) * (product.discount || 0) / 100)
+      : (product.totalAmountWithTax || 0) + ((product.totalAmountWithTax || 0) * (product.discount || 0) / 100);
+    const numericOriginal = Number((Number(rawOriginalPrice) || 0).toFixed(2));
+    const numericDiscounted = Number((Number(product.withoutTax ? product.totalAmountWithOutTax : product.totalAmountWithTax) || 0).toFixed(2));
+    const numericDelivery = Number((Number(product.deliveryCharge) || 0).toFixed(2));
 
     // Prepare response
     const data = {
       _id: product._id,
       name: product.name,
       description: product.description,
-      originalPrice,
-      discountedPrice: product.withoutTax ? product.totalAmountWithOutTax : product.totalAmountWithTax,
-      totalAmount: product.withoutTax ? product.totalAmountWithOutTax : product.totalAmountWithTax,
+      originalPrice: formatIndianCurrency(numericOriginal),
+      numericOriginalPrice: numericOriginal,
+      formattedOriginalPrice: formatIndianCurrency(numericOriginal),
+      discountedPrice: formatIndianCurrency(numericDiscounted),
+      numericDiscountedPrice: numericDiscounted,
+      formattedDiscountedPrice: formatIndianCurrency(numericDiscounted),
+      totalAmount: formatIndianCurrency(numericDiscounted),
+      numericTotalAmount: numericDiscounted,
+      formattedTotalAmount: formatIndianCurrency(numericDiscounted),
       discountPercentage: product.discount,
-      deliveryCharge: product.deliveryCharge,
+      deliveryCharge: formatIndianCurrency(numericDelivery),
+      numericDeliveryCharge: numericDelivery,
+      formattedDeliveryCharge: formatIndianCurrency(numericDelivery),
       image: product.image?.[0] || null,
       points: product.points,
       orderDeliveryDetails: { orderId: order.orderId || "Not provided", ...order.deliveryDetails },
@@ -5041,25 +5107,26 @@ const userOrderSummary = async (req, res) => {
     order.products.forEach((item) => {
 
       if (!item) return;
-      totalProductPrice += item.withoutTax
-        ? item.totalAmountWithOutTax
-        : item.totalAmountWithTax;
+      const itemPrice = Number((Number(item.withoutTax ? item.totalAmountWithOutTax : item.totalAmountWithTax) || 0).toFixed(2));
+      totalProductPrice += itemPrice;
 
       productDetails.push({
         _id: item.productId,
         name: item.name || "Unknown Product",
         description: item.description || "",
         quantity: item.quantity || 0,
-        price: item.withoutTax
-          ? item.totalAmountWithOutTax
-          : item.totalAmountWithTax,
+        price: formatIndianCurrency(itemPrice),
+        numericPrice: itemPrice,
+        formattedPrice: formatIndianCurrency(itemPrice),
         image: item.image || null,
         points: item.points || 0,
         discount: item.discount || 0,
       });
     });
 
-    // Set delivery charges (optional: from DB or fixed)
+    const numericProductTotal = Number(totalProductPrice.toFixed(2));
+    const numericDelivery = Number((Number(order.deliveryCharge) || 0).toFixed(2));
+    const numericOrderTotal = Number((numericProductTotal + numericDelivery).toFixed(2));
 
     // Prepare response
     const response = {
@@ -5068,10 +5135,16 @@ const userOrderSummary = async (req, res) => {
       productDetails,
       totalItems: {
         count: productDetails.length,
-        totalAmount: totalProductPrice.toFixed(2),
+        totalAmount: formatIndianCurrency(numericProductTotal),
+        numericTotalAmount: numericProductTotal,
+        formattedTotalAmount: formatIndianCurrency(numericProductTotal),
       },
-      deliveryCharges: order.deliveryCharge || 0,
-      orderTotal: totalProductPrice + order.deliveryCharge || 0,
+      deliveryCharges: formatIndianCurrency(numericDelivery),
+      numericDeliveryCharges: numericDelivery,
+      formattedDeliveryCharges: formatIndianCurrency(numericDelivery),
+      orderTotal: formatIndianCurrency(numericOrderTotal),
+      numericOrderTotal,
+      formattedOrderTotal: formatIndianCurrency(numericOrderTotal),
       deliveryDetails: {
         name: order.deliveryDetails?.name || "Not provided",
         phone: order.deliveryDetails?.phone || "Not provided",
@@ -5180,9 +5253,37 @@ const getAllOrdersOverview = async (req, res) => {
     ]);
 
 
+    const formattedOverview = (data || []).map((entry) => {
+      const numericPending = Number((Number(entry.totalPendingAmount) || 0).toFixed(2));
+      return {
+        ...entry,
+        totalPendingAmount: formatIndianCurrency(numericPending),
+        numericTotalPendingAmount: numericPending,
+        formattedTotalPendingAmount: formatIndianCurrency(numericPending),
+        orderHistory: (entry.orderHistory || []).map((o) => {
+          const numericTotal = Number((Number(o.totalAmount) || 0).toFixed(2));
+          return {
+            ...o,
+            totalAmount: formatIndianCurrency(numericTotal),
+            numericTotalAmount: numericTotal,
+            formattedTotalAmount: formatIndianCurrency(numericTotal),
+          };
+        }),
+        paymentHistory: (entry.paymentHistory || []).map((p) => {
+          const numericTotal = Number((Number(p.totalAmount) || 0).toFixed(2));
+          return {
+            ...p,
+            totalAmount: formatIndianCurrency(numericTotal),
+            numericTotalAmount: numericTotal,
+            formattedTotalAmount: formatIndianCurrency(numericTotal),
+          };
+        }),
+      };
+    });
+
     return res.status(200).json({
       message: "Orders overview retrieved successfully",
-      data: data,
+      data: formattedOverview,
       success: true,
     });
   } catch (error) {

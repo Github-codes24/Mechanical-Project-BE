@@ -1,3 +1,4 @@
+const { formatIndianCurrency } = require("../../utils/productPricingHelper");
 const Product = require("../../models/productModel");
 const Order = require("../../models/orderModel");
  
@@ -174,11 +175,28 @@ const orderHistory = async (req, res) => {
     }
  
     // Fetch all orders for the user
-    const orders = await Order.find({ userId });
+    const orders = await Order.find({ userId }).sort({ createdAt: -1 }).lean();
+    const formattedOrders = orders.map((order) => {
+      const numericTotal = Number((Number(order.totalAmount) || 0).toFixed(2));
+      const numericPaid = Number((Number(order.paidAmount) || 0).toFixed(2));
+      const numericPending = Number((Number(order.pendingAmount) || 0).toFixed(2));
+      return {
+        ...order,
+        totalAmount: formatIndianCurrency(numericTotal),
+        numericTotalAmount: numericTotal,
+        formattedTotalAmount: formatIndianCurrency(numericTotal),
+        paidAmount: formatIndianCurrency(numericPaid),
+        numericPaidAmount: numericPaid,
+        formattedPaidAmount: formatIndianCurrency(numericPaid),
+        pendingAmount: formatIndianCurrency(numericPending),
+        numericPendingAmount: numericPending,
+        formattedPendingAmount: formatIndianCurrency(numericPending),
+      };
+    });
  
     res.status(200).json({
       message: "Order history retrieved successfully",
-      orders,
+      orders: formattedOrders,
       success: true,
     });
   } catch (error) {
@@ -240,16 +258,26 @@ const getAllPendingPayments = async (req, res) => {
     }
  
     // Calculate the total sum of pending payments
-    const totalPendingAmount = pendingPayments.reduce(
-      (sum, order) => sum + order.pendingAmount,
-      0
+    const numericTotalPending = Number(
+      pendingPayments.reduce((sum, order) => sum + (Number(order.pendingAmount) || 0), 0).toFixed(2)
     );
+    const formattedPendingPayments = pendingPayments.map((order) => {
+      const numericPending = Number((Number(order.pendingAmount) || 0).toFixed(2));
+      return {
+        _id: order._id,
+        pendingAmount: formatIndianCurrency(numericPending),
+        numericPendingAmount: numericPending,
+        formattedPendingAmount: formatIndianCurrency(numericPending),
+      };
+    });
  
     // Return the pending payments and the total sum
     res.status(200).json({
       message: `Pending payments retrieved successfully for the user in the last ${days} days`,
-      totalPendingAmount,
-      pendingPayments,
+      totalPendingAmount: formatIndianCurrency(numericTotalPending),
+      numericTotalPendingAmount: numericTotalPending,
+      formattedTotalPendingAmount: formatIndianCurrency(numericTotalPending),
+      pendingPayments: formattedPendingPayments,
       success: true,
     });
   } catch (error) {

@@ -448,5 +448,67 @@ describe('Order, Payment & SupplierOrder Controllers - Unit Tests', () => {
         Product.findById = origProductFindById;
       }
     });
+
+    it('orderHistory should format amounts with 2 decimals and commas (e.g. 5,000.00) with numeric* backups', async () => {
+      const User = require('../../models/userModel');
+      const Order = require('../../models/orderModel');
+      const DummyOrder = require('../../models/dummyOrder');
+
+      const origUserFindById = User.findById;
+      const origOrderFind = Order.find;
+      const origDummyFind = DummyOrder.find;
+
+      const userId = '507f1f77bcf86cd799439011';
+      User.findById = async () => ({ _id: userId, fullName: 'Order History User' });
+      DummyOrder.find = () => ({ sort: async () => [] });
+      Order.find = () => ({
+        sort: async () => [
+          {
+            _id: '507f1f77bcf86cd799439099',
+            orderId: 'ORD-5000',
+            totalAmount: 5000,
+            paidAmount: 1500.5,
+            pendingAmount: 3499.5,
+            status: 'Pending',
+            taxType: 'withTax',
+            paymentMode: 'Online',
+            createdAt: new Date('2026-11-30T10:00:00.000Z'),
+            products: [{ productId: '507f1f77bcf86cd799439088', name: 'Spark Plug', amount: 56.8 }],
+          },
+        ],
+      });
+
+      let statusCode = 0;
+      let jsonResponse = null;
+      const res = {
+        status: (code) => {
+          statusCode = code;
+          return {
+            json: (data) => {
+              jsonResponse = data;
+              return data;
+            },
+          };
+        },
+      };
+
+      try {
+        await orderController.orderHistory({ params: { userId }, query: {} }, res);
+        assert.strictEqual(statusCode, 200);
+        assert.strictEqual(jsonResponse.success, true);
+        const ord = jsonResponse.orders[0];
+        assert.strictEqual(ord.totalAmount, '5,000.00');
+        assert.strictEqual(ord.numericTotalAmount, 5000);
+        assert.strictEqual(ord.paidAmount, '1,500.50');
+        assert.strictEqual(ord.pendingAmount, '3,499.50');
+        assert.strictEqual(ord.productsName[0].amount, '56.80');
+        assert.strictEqual(ord.productsName[0].price, '56.80');
+        assert.strictEqual(ord.productsName[0].numericAmount, 56.8);
+      } finally {
+        User.findById = origUserFindById;
+        Order.find = origOrderFind;
+        DummyOrder.find = origDummyFind;
+      }
+    });
   });
 });
