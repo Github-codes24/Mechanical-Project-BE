@@ -10,7 +10,10 @@ const { createNotificationForAdmin } = require("../../utils/socketHandler");
 const { cloudinary } = require("../../utils/cloudinary");
 const { formatCurrency, formatOrderId, formatDateTime } = require("./salesDashboard.controller");
 const { resolveExecutiveLocation } = require("../../utils/trackingHelper");
-const { isCustomerVisibleToExecutive } = require("../../utils/customerAccessHelper");
+const {
+  isCustomerVisibleToExecutive,
+  fetchMergedOrdersForScope,
+} = require("../../utils/customerAccessHelper");
 
 /**
  * 1. FORM HELPER: GET CUSTOMER TYPES DROPDOWN
@@ -555,17 +558,20 @@ const getCustomerDetails = async (req, res) => {
       (user.totalWithTaxOrdersPendingAmount || 0) +
       (user.totalWithoutTaxOrdersPendingAmount || 0);
 
-    // 3. Fetch Past Order History Preview (Orders for this customer)
-    const recentOrders = await SalesOrder.find({ userId: user._id })
-      .sort({ createdAt: -1 })
-      .limit(10)
-      .lean();
+    // 3. Fetch Past Order History Preview (Merged SalesOrder + Order history for this customer)
+    const allCustomerOrders = await fetchMergedOrdersForScope(
+      { userId: user._id },
+      { populateUser: false }
+    );
+    const recentOrders = allCustomerOrders.slice(0, 10);
 
     const formattedOrders = recentOrders.map((o) => ({
       _id: o._id,
       orderId: o.orderId,
       formattedOrderId: formatOrderId(o.orderId),
       status: o.status || "Pending",
+      source: o._sourceCollection || "salesOrder",
+      orderCreatedBy: o.orderCreatedBy || "salesExecutive",
       customerName: user.fullName || "Customer",
       address: o.deliveryDetails?.address || user.address || "",
       phone: o.deliveryDetails?.phone || user.phone || "",
@@ -619,7 +625,7 @@ const getCustomerDetails = async (req, res) => {
           status: kyc?.status || "pending",
         },
         pastOrderHistory: {
-          totalOrders: formattedOrders.length,
+          totalOrders: allCustomerOrders.length,
           orders: formattedOrders,
         },
       },

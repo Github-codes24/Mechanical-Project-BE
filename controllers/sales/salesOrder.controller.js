@@ -14,6 +14,9 @@ const { resolveExecutiveLocation } = require("../../utils/trackingHelper");
 const {
   getExecutiveCustomerFilter,
   isCustomerVisibleToExecutive,
+  getAccessibleCustomersForExecutive,
+  buildExecutiveOrderScopeQuery,
+  fetchMergedOrdersForScope,
 } = require("../../utils/customerAccessHelper");
 
 /**
@@ -519,40 +522,59 @@ const getSalesOrderDetails = async (req, res) => {
 
     const cleanId = orderId.toString().replace(/^#/, "").trim();
 
-    // Query SalesOrder created by this sales executive
-    const query = {
-      salesExecutiveId: executive._id,
-      $or: [
-        { orderId: cleanId },
-        { orderId: `#${cleanId}` },
-      ],
-    };
-
+    const idOrClauses = [
+      { orderId: cleanId },
+      { orderId: `#${cleanId}` },
+    ];
     if (mongoose.Types.ObjectId.isValid(cleanId)) {
-      query.$or.push({ _id: new mongoose.Types.ObjectId(cleanId) });
+      idOrClauses.push({ _id: new mongoose.Types.ObjectId(cleanId) });
     }
 
-    let order = await SalesOrder.findOne(query).populate("userId", "fullName phone address image").lean();
+    const userSelect =
+      "fullName phone address image customerType city isBlock salesExecutiveId salesExecutiveIds";
 
-    // If not found in SalesOrder, check main Order collection (in case approved)
+    let fromSalesOrder = true;
+    let order = await SalesOrder.findOne({ $or: idOrClauses })
+      .populate("userId", userSelect)
+      .lean();
+
+    // If not found in SalesOrder, check main Order collection (customer/admin/approved orders)
     if (!order) {
-      const mainQuery = {
-        salesExecutiveId: executive._id,
-        $or: [
-          { orderId: cleanId },
-          { orderId: `#${cleanId}` },
-        ],
-      };
-      if (mongoose.Types.ObjectId.isValid(cleanId)) {
-        mainQuery.$or.push({ _id: new mongoose.Types.ObjectId(cleanId) });
-      }
-      order = await Order.findOne(mainQuery).populate("userId", "fullName phone address image").lean();
+      fromSalesOrder = false;
+      order = await Order.findOne({ $or: idOrClauses })
+        .populate("userId", userSelect)
+        .lean();
     }
 
     if (!order) {
       return res.status(404).json({
         success: false,
         message: "Order not found or does not belong to your account",
+      });
+    }
+
+    const isCreatedByExec = Boolean(
+      order.salesExecutiveId &&
+        executive &&
+        order.salesExecutiveId.toString() === executive._id.toString()
+    );
+
+    let customerDoc =
+      order.userId && typeof order.userId === "object" && order.userId._id
+        ? order.userId
+        : null;
+    if (!customerDoc && order.userId) {
+      customerDoc = await User.findById(order.userId).select(userSelect).lean();
+    }
+
+    const isAssignedCustomerOrder = customerDoc
+      ? isCustomerVisibleToExecutive(customerDoc, executive)
+      : false;
+
+    if (!isCreatedByExec && !isAssignedCustomerOrder) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied. This order does not belong to your assigned customers.",
       });
     }
 
@@ -575,6 +597,9 @@ const getSalesOrderDetails = async (req, res) => {
         orderId: order.orderId,
         formattedOrderId: formatOrderId(order.orderId),
         status: order.status || "Pending",
+        source: fromSalesOrder ? "salesOrder" : "order",
+        orderCreatedBy: order.orderCreatedBy || "salesExecutive",
+        isAddedByYou: isCreatedByExec,
         date: order.date || order.createdAt,
         dateTimeFormatted: formatDateTime(order.date || order.createdAt),
         deliveryAddress: customerAddress,
@@ -620,7 +645,7 @@ const getSalesOrderDetails = async (req, res) => {
 };
 
 /**
- * 6. GET ORDERS CREATED BY THIS SALES EXECUTIVE (Orders Tab / View All)
+ * 6. GET ORDERS FOR ASSIGNED CUSTOMERS & CREATED BY THIS SALES EXECUTIVE (Orders Tab / View All)
  * Route: GET /api/sales/orders
  */
 const getSalesExecutiveOrders = async (req, res) => {
@@ -634,69 +659,59 @@ const getSalesExecutiveOrders = async (req, res) => {
     const orderId = typeof req.query.orderId === "string" ? req.query.orderId.trim() : "";
     const customerId = req.query.customerId || req.query.userId;
 
-    const query = {
-      salesExecutiveId: executive._id,
-    };
-
-    // Filter by specific orderId
-    if (orderId) {
-      const cleanOrderId = orderId.replace(/^#/, "").trim();
-      query.orderId = { $regex: new RegExp(`^#?${cleanOrderId}$`, "i") };
-    }
-
-    // Filter by specific customer
+    let scopeQuery;
     if (customerId) {
-      if (mongoose.Types.ObjectId.isValid(customerId)) {
-        query.userId = new mongoose.Types.ObjectId(customerId);
-      } else {
-        query.userId = customerId;
+      const cleanCust = customerId.toString().trim();
+      let targetCustomer = null;
+      if (mongoose.Types.ObjectId.isValid(cleanCust)) {
+        targetCustomer = await User.findById(cleanCust)
+          .select("_id userId customerType city address isBlock salesExecutiveId salesExecutiveIds")
+          .lean();
       }
+      if (!targetCustomer) {
+        targetCustomer = await User.findOne({ userId: cleanCust })
+          .select("_id userId customerType city address isBlock salesExecutiveId salesExecutiveIds")
+          .lean();
+      }
+
+      if (!targetCustomer) {
+        return res.status(404).json({
+          success: false,
+          message: "Customer not found",
+        });
+      }
+
+      if (isCustomerVisibleToExecutive(targetCustomer, executive)) {
+        scopeQuery = { userId: targetCustomer._id };
+      } else {
+        scopeQuery = { salesExecutiveId: executive._id, userId: targetCustomer._id };
+      }
+    } else {
+      const { customerObjectIds } = await getAccessibleCustomersForExecutive(executive);
+      scopeQuery = buildExecutiveOrderScopeQuery(executive, customerObjectIds);
     }
 
-    // Filter by tab: All / Pending / Approved / Rejected
-    if (status && status.toLowerCase() !== "all") {
-      query.status = { $regex: new RegExp(`^${status}$`, "i") };
-    }
-
-    // Search by orderId or customer name
-    if (search) {
-      const cleanSearch = search.replace(/^#/, "");
-      query.$or = [
-        { orderId: { $regex: cleanSearch, $options: "i" } },
-        { "deliveryDetails.name": { $regex: search, $options: "i" } },
-        { "deliveryDetails.phone": { $regex: search, $options: "i" } },
-        { "deliveryDetails.address": { $regex: search, $options: "i" } },
-      ];
-    }
-
-    // Filter by Date Range: timeframe ('today', 'this_week', 'this_month', 'this_year', 'all') or custom startDate & endDate
     const timeframe = req.query.timeframe;
     const startDate = req.query.startDate;
     const endDate = req.query.endDate;
+    const dateRange =
+      timeframe || (startDate && endDate)
+        ? getDateRange(timeframe, startDate, endDate)
+        : null;
 
-    if (timeframe || (startDate && endDate)) {
-      const dateRange = getDateRange(timeframe, startDate, endDate);
-      if (dateRange) {
-        query.createdAt = {
-          $gte: dateRange.startDate,
-          $lte: dateRange.endDate,
-        };
-      }
-    }
+    const allMergedOrders = await fetchMergedOrdersForScope(scopeQuery, {
+      status,
+      orderId,
+      search,
+      dateRange,
+      populateUser: true,
+    });
 
-    const [totalRecords, orders] = await Promise.all([
-      SalesOrder.countDocuments(query),
-      SalesOrder.find(query)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .populate("userId", "fullName phone address image")
-        .lean(),
-    ]);
-
+    const totalRecords = allMergedOrders.length;
     const totalPages = Math.ceil(totalRecords / limit) || (totalRecords === 0 ? 0 : 1);
+    const paginatedOrders = allMergedOrders.slice(skip, skip + limit);
 
-    const formattedOrders = orders.map((o) => {
+    const formattedOrders = paginatedOrders.map((o) => {
       const customerName =
         o.deliveryDetails?.name ||
         o.userId?.fullName ||
@@ -709,12 +724,21 @@ const getSalesExecutiveOrders = async (req, res) => {
         o.deliveryDetails?.phone ||
         o.userId?.phone ||
         "";
+      const isAddedByYou = Boolean(
+        o.salesExecutiveId &&
+          executive?._id &&
+          o.salesExecutiveId.toString() === executive._id.toString()
+      );
 
       return {
         _id: o._id,
         orderId: o.orderId,
         formattedOrderId: formatOrderId(o.orderId),
         status: o.status,
+        source: o._sourceCollection || "salesOrder",
+        orderCreatedBy: o.orderCreatedBy || "salesExecutive",
+        isAddedByYou,
+        customerId: o.userId?._id || o.userId || null,
         customerName: customerName.trim(),
         address: address.trim(),
         phone: phone.trim(),

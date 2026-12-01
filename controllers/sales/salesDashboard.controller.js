@@ -4,7 +4,12 @@ const User = require("../../models/userModel");
 const SalesOrder = require("../../models/salesOrderModel");
 const KYC = require("../../models/kycModel");
 const Payment = require("../../models/paymentModel");
-const { getExecutiveCustomerFilter } = require("../../utils/customerAccessHelper");
+const {
+  getExecutiveCustomerFilter,
+  getAccessibleCustomersForExecutive,
+  buildExecutiveOrderScopeQuery,
+  fetchMergedOrdersForScope,
+} = require("../../utils/customerAccessHelper");
 
 /**
  * Format currency in Indian Rupees format (₹ X,XX,XXX)
@@ -109,43 +114,44 @@ const getDashboardData = async (req, res) => {
 
     const greetingInfo = getGreetingText(executive ? executive.executiveName : "Sales Executive");
 
-    // Base query conditions for Snapshot by timeframe (scoped strictly to this logged-in Sales Executive)
+    // Base query conditions for Snapshot by timeframe
     const userDateQuery = {
       isBlock: false,
       salesExecutiveId: executive._id,
     };
-    const executiveOrderQuery = {
-      salesExecutiveId: executive._id,
-    };
-
     if (dateRange) {
       userDateQuery.createdAt = { $gte: dateRange.startDate, $lte: dateRange.endDate };
-      executiveOrderQuery.createdAt = { $gte: dateRange.startDate, $lte: dateRange.endDate };
     }
 
-    // 1. Parallel Snapshot Queries (Orders & onboarded customers created by this logged-in Sales Executive)
+    const { customerObjectIds } = await getAccessibleCustomersForExecutive(executive);
+    const orderScopeQuery = buildExecutiveOrderScopeQuery(executive, customerObjectIds);
+
+    // 1. Parallel Snapshot Queries (Onboarded customers + merged orders of assigned customers & executive)
     const [
       customerOnboardedCount,
-      totalOrderCount,
-      approvedOrderCount,
-      rejectedOrderCount,
-      pendingOrderCount,
+      snapshotMergedOrders,
+      allMergedOrders,
     ] = await Promise.all([
       User.countDocuments(userDateQuery),
-      SalesOrder.countDocuments(executiveOrderQuery),
-      SalesOrder.countDocuments({
-        ...executiveOrderQuery,
-        status: { $regex: /^approved$/i },
+      fetchMergedOrdersForScope(orderScopeQuery, {
+        dateRange,
+        populateUser: false,
       }),
-      SalesOrder.countDocuments({
-        ...executiveOrderQuery,
-        status: { $regex: /^rejected$/i },
-      }),
-      SalesOrder.countDocuments({
-        ...executiveOrderQuery,
-        status: { $regex: /^pending$/i },
+      fetchMergedOrdersForScope(orderScopeQuery, {
+        populateUser: true,
       }),
     ]);
+
+    const totalOrderCount = snapshotMergedOrders.length;
+    const approvedOrderCount = snapshotMergedOrders.filter(
+      (o) => (o.status || "").toLowerCase() === "approved"
+    ).length;
+    const rejectedOrderCount = snapshotMergedOrders.filter(
+      (o) => (o.status || "").toLowerCase() === "rejected"
+    ).length;
+    const pendingOrderCount = snapshotMergedOrders.filter(
+      (o) => (o.status || "").toLowerCase() === "pending"
+    ).length;
 
     // 2. Customer's Outstanding Preview (Top 5 unblocked customers with pending balances visible to this executive)
     const executiveCustomerFilter = getExecutiveCustomerFilter(executive);
@@ -287,15 +293,9 @@ const getDashboardData = async (req, res) => {
       };
     });
 
-    // 4. Orders Preview (5 most recent orders created by this sales executive)
-    const [totalOrdersCount, recentOrders] = await Promise.all([
-      SalesOrder.countDocuments({ salesExecutiveId: executive._id }),
-      SalesOrder.find({ salesExecutiveId: executive._id })
-        .sort({ createdAt: -1 })
-        .limit(5)
-        .populate("userId", "fullName phone address image")
-        .lean(),
-    ]);
+    // 4. Orders Preview (5 most recent orders across assigned customers + created by this sales executive)
+    const totalOrdersCount = allMergedOrders.length;
+    const recentOrders = allMergedOrders.slice(0, 5);
 
     const ordersPreview = recentOrders.map((o) => {
       const customerName =
@@ -316,6 +316,8 @@ const getDashboardData = async (req, res) => {
         orderId: o.orderId || "",
         formattedOrderId: formatOrderId(o.orderId),
         status: o.status || "Pending",
+        source: o._sourceCollection || "salesOrder",
+        orderCreatedBy: o.orderCreatedBy || "salesExecutive",
         customerName: customerName.trim(),
         address: address.trim(),
         phone: phone.trim(),

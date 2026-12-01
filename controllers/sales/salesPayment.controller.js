@@ -7,7 +7,12 @@ const generateTransactionId = require("../../utils/generateTransactionId");
 const { createNotificationForAdmin } = require("../../utils/socketHandler");
 const { formatCurrency, formatOrderId, formatDateTime, getDateRange } = require("./salesDashboard.controller");
 const { resolveExecutiveLocation } = require("../../utils/trackingHelper");
-const { isCustomerVisibleToExecutive } = require("../../utils/customerAccessHelper");
+const {
+  isCustomerVisibleToExecutive,
+  getAccessibleCustomersForExecutive,
+  buildExecutivePaymentScopeQuery,
+  normalizePhoneLast10,
+} = require("../../utils/customerAccessHelper");
 
 /**
  * 1. GET CUSTOMER PAYMENT SUMMARY FOR CREATE PAYMENT SCREEN
@@ -538,9 +543,8 @@ const createSalesPayment = async (req, res) => {
 };
 
 /**
- * 3. GET SALES EXECUTIVE PAYMENTS (Payment List Screen with Tabs & Search)
+ * 3. GET SALES EXECUTIVE PAYMENTS (All Payments of Assigned Customers + Created By This Executive)
  * Route: GET /api/sales/payments
- * User Rule: "payment added by him hi dikhege all nhi"
  */
 const getSalesExecutivePayments = async (req, res) => {
   try {
@@ -551,28 +555,71 @@ const getSalesExecutivePayments = async (req, res) => {
 
     const statusQuery = (req.query.status || "all").toString().toLowerCase().trim();
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const customerIdParam = req.query.customerId || req.query.userId;
 
-    // Strictly filter payments created by this logged-in executive
-    const query = {
-      salesExecutiveId: executive._id,
-    };
+    let scopeQuery;
+    if (customerIdParam) {
+      const cleanCust = customerIdParam.toString().trim();
+      let targetCustomer = null;
+      if (mongoose.Types.ObjectId.isValid(cleanCust)) {
+        targetCustomer = await User.findById(cleanCust)
+          .select("_id userId fullName phone address customerType city isBlock salesExecutiveId salesExecutiveIds")
+          .lean();
+      }
+      if (!targetCustomer) {
+        targetCustomer = await User.findOne({ userId: cleanCust })
+          .select("_id userId fullName phone address customerType city isBlock salesExecutiveId salesExecutiveIds")
+          .lean();
+      }
+      if (!targetCustomer) {
+        return res.status(404).json({
+          success: false,
+          message: "Customer not found",
+        });
+      }
+
+      const targetPhones = [normalizePhoneLast10(targetCustomer.phone), targetCustomer.phone].filter(Boolean);
+      const customerScope = buildExecutivePaymentScopeQuery(null, {
+        customerObjectIds: [targetCustomer._id],
+        customerUserIds: targetCustomer.userId ? [targetCustomer.userId] : [],
+        customerPhones: Array.from(new Set(targetPhones)),
+      });
+
+      if (isCustomerVisibleToExecutive(targetCustomer, executive)) {
+        scopeQuery = customerScope;
+      } else {
+        scopeQuery = { $and: [{ salesExecutiveId: executive._id }, customerScope] };
+      }
+    } else {
+      const { customerObjectIds, customerUserIds, customerPhones } =
+        await getAccessibleCustomersForExecutive(executive);
+      scopeQuery = buildExecutivePaymentScopeQuery(executive, {
+        customerObjectIds,
+        customerUserIds,
+        customerPhones,
+      });
+    }
+
+    const andConditions = [scopeQuery];
 
     if (statusQuery === "pending") {
-      query.status = "Pending";
+      andConditions.push({ status: "Pending" });
     } else if (statusQuery === "approved") {
-      query.status = "Approved";
+      andConditions.push({ status: "Approved" });
     } else if (statusQuery === "rejected") {
-      query.status = "Rejected";
+      andConditions.push({ status: "Rejected" });
     }
 
     if (search) {
-      query.$or = [
-        { transactionId: { $regex: search, $options: "i" } },
-        { customerName: { $regex: search, $options: "i" } },
-        { phoneNumber: { $regex: search, $options: "i" } },
-        { chequeReferenceNumber: { $regex: search, $options: "i" } },
-        { transactionReferenceNumber: { $regex: search, $options: "i" } },
-      ];
+      andConditions.push({
+        $or: [
+          { transactionId: { $regex: search, $options: "i" } },
+          { customerName: { $regex: search, $options: "i" } },
+          { phoneNumber: { $regex: search, $options: "i" } },
+          { chequeReferenceNumber: { $regex: search, $options: "i" } },
+          { transactionReferenceNumber: { $regex: search, $options: "i" } },
+        ],
+      });
     }
 
     // Filter by Date Range: timeframe ('today', 'this_week', 'this_month', 'this_year', 'all') or custom startDate & endDate
@@ -583,19 +630,23 @@ const getSalesExecutivePayments = async (req, res) => {
     if (timeframe || (startDate && endDate)) {
       const dateRange = getDateRange(timeframe, startDate, endDate);
       if (dateRange) {
-        query.createdAt = {
-          $gte: dateRange.startDate,
-          $lte: dateRange.endDate,
-        };
+        andConditions.push({
+          createdAt: {
+            $gte: dateRange.startDate,
+            $lte: dateRange.endDate,
+          },
+        });
       }
     }
 
-    // Counts for tabs summary
+    const query = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
+
+    // Counts for tabs summary across assigned customers' payments + own created payments
     const [allCount, pendingCount, approvedCount, rejectedCount] = await Promise.all([
-      Payment.countDocuments({ salesExecutiveId: executive._id }),
-      Payment.countDocuments({ salesExecutiveId: executive._id, status: "Pending" }),
-      Payment.countDocuments({ salesExecutiveId: executive._id, status: "Approved" }),
-      Payment.countDocuments({ salesExecutiveId: executive._id, status: "Rejected" }),
+      Payment.countDocuments(scopeQuery),
+      Payment.countDocuments({ $and: [scopeQuery, { status: "Pending" }] }),
+      Payment.countDocuments({ $and: [scopeQuery, { status: "Approved" }] }),
+      Payment.countDocuments({ $and: [scopeQuery, { status: "Rejected" }] }),
     ]);
 
     const [totalRecords, payments] = await Promise.all([
@@ -605,28 +656,40 @@ const getSalesExecutivePayments = async (req, res) => {
 
     const totalPages = Math.ceil(totalRecords / limit) || (totalRecords === 0 ? 0 : 1);
 
-    const formattedList = payments.map((p) => ({
-      _id: p._id,
-      transactionId: p.transactionId || `#TRN${p._id.toString().slice(-7).toUpperCase()}`,
-      formattedTransactionId: formatOrderId(p.transactionId || p._id.toString().slice(-7).toUpperCase()),
-      status: p.status || "Approved",
-      customerName: p.customerName || "Customer",
-      phoneNumber: p.phoneNumber || "",
-      address: p.address || "",
-      paymentAmount: p.paymentAmount || 0,
-      formattedPaymentAmount: formatCurrency(p.paymentAmount || 0),
-      paymentMode: p.paymentMode || "Cash",
-      deliveryMemo: Boolean(p.deliveryMemo),
-      date: p.date || p.createdAt,
-      formattedDate: moment(p.date || p.createdAt).format("DD/MM/YYYY"),
-      dateTimeFormatted: formatDateTime(p.date || p.createdAt),
-      chequeReferenceNumber: p.chequeReferenceNumber || "",
-      transactionReferenceNumber: p.transactionReferenceNumber || "",
-      proofImage: p.cashVoucherImage || p.chequeImage || p.upiScreenImage || null,
-      remark: p.remark || "",
-      approvedDate: p.approvedDate || null,
-      rejectedDate: p.rejectedDate || null,
-    }));
+    const formattedList = payments.map((p) => {
+      const isAddedByYou = Boolean(
+        p.salesExecutiveId &&
+          executive?._id &&
+          p.salesExecutiveId.toString() === executive._id.toString()
+      );
+      return {
+        _id: p._id,
+        transactionId: p.transactionId || `#TRN${p._id.toString().slice(-7).toUpperCase()}`,
+        formattedTransactionId: formatOrderId(p.transactionId || p._id.toString().slice(-7).toUpperCase()),
+        status: p.status || "Approved",
+        customerId: p.customerId || null,
+        customerName: p.customerName || "Customer",
+        phoneNumber: p.phoneNumber || "",
+        address: p.address || "",
+        paymentAmount: p.paymentAmount || 0,
+        formattedPaymentAmount: formatCurrency(p.paymentAmount || 0),
+        paymentMode: p.paymentMode || "Cash",
+        deliveryMemo: Boolean(p.deliveryMemo),
+        date: p.date || p.createdAt,
+        formattedDate: moment(p.date || p.createdAt).format("DD/MM/YYYY"),
+        dateTimeFormatted: formatDateTime(p.date || p.createdAt),
+        chequeReferenceNumber: p.chequeReferenceNumber || "",
+        transactionReferenceNumber: p.transactionReferenceNumber || "",
+        proofImage: p.cashVoucherImage || p.chequeImage || p.upiScreenImage || null,
+        remark: p.remark || "",
+        createdBy: p.createdBy || "",
+        salesExecutiveId: p.salesExecutiveId || null,
+        salesExecutiveName: p.salesExecutiveName || "",
+        isAddedByYou,
+        approvedDate: p.approvedDate || null,
+        rejectedDate: p.rejectedDate || null,
+      };
+    });
 
     return res.status(200).json({
       success: true,
@@ -698,21 +761,40 @@ const getSalesPaymentDetails = async (req, res) => {
       });
     }
 
-    // Security check: ensure payment was created by this logged-in sales executive
-    if (
-      payment.salesExecutiveId &&
-      payment.salesExecutiveId.toString() !== executive._id.toString()
-    ) {
-      return res.status(403).json({
-        success: false,
-        message: "Access denied. You can only view payments created by you.",
-      });
+    // Look up customer by customerId, userId, or phoneNumber for visibility & avatar details
+    const custSelect =
+      "fullName phone address image customerType city isBlock salesExecutiveId salesExecutiveIds";
+    let customer = null;
+    if (payment.customerId) {
+      customer = await User.findById(payment.customerId).select(custSelect).lean();
+    }
+    if (!customer && payment.userId) {
+      customer = await User.findOne({ userId: payment.userId }).select(custSelect).lean();
+    }
+    if (!customer && payment.phoneNumber) {
+      const cleanPhone = normalizePhoneLast10(payment.phoneNumber);
+      customer = await User.findOne({
+        $or: [{ phone: payment.phoneNumber }, ...(cleanPhone ? [{ phone: cleanPhone }] : [])],
+      })
+        .select(custSelect)
+        .lean();
     }
 
-    // Find customer for avatar / details
-    const customer = await User.findOne({ phone: payment.phoneNumber })
-      .select("fullName phone address image customerType")
-      .lean();
+    const isCreatedByExec = Boolean(
+      payment.salesExecutiveId &&
+        executive?._id &&
+        payment.salesExecutiveId.toString() === executive._id.toString()
+    );
+    const isAssignedCustomerPayment = customer
+      ? isCustomerVisibleToExecutive(customer, executive)
+      : false;
+
+    if (!isCreatedByExec && !isAssignedCustomerPayment) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied. This payment does not belong to your assigned customers.",
+      });
+    }
 
     return res.status(200).json({
       success: true,

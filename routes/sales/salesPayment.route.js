@@ -43,7 +43,7 @@ salesPaymentRouter.post("/create", paymentUpload, createSalesPayment);
 salesPaymentRouter.post("/add", paymentUpload, createSalesPayment);
 salesPaymentRouter.post("/", paymentUpload, createSalesPayment);
 
-// 3. Payment List Screen (Tabs: All, Pending, Approved, Rejected - strictly filtered for this executive)
+// 3. Payment List Screen (Tabs: All, Pending, Approved, Rejected - assigned customers + created by executive)
 salesPaymentRouter.get("/", getSalesExecutivePayments);
 
 // 4. Payment Details Screen

@@ -1,4 +1,7 @@
 const mongoose = require("mongoose");
+const User = require("../models/userModel");
+const SalesOrder = require("../models/salesOrderModel");
+const Order = require("../models/orderModel");
 
 /**
  * Safely escape characters for RegExp
@@ -158,9 +161,180 @@ const isCustomerVisibleToExecutive = (customer, executive) => {
   return false;
 };
 
+const normalizePhoneLast10 = (phone) => {
+  if (!phone) return "";
+  const clean = phone.toString().replace(/^\+91/, "").replace(/\D/g, "");
+  return clean.length >= 10 ? clean.slice(-10) : clean;
+};
+
+/**
+ * Fetch all customers visible/assigned to a sales executive (unblocked assigned wholesalers/customers + city retailers).
+ */
+const getAccessibleCustomersForExecutive = async (executive) => {
+  const executiveFilter = getExecutiveCustomerFilter(executive);
+  const customers = await User.find(executiveFilter)
+    .select("_id userId fullName phone address")
+    .lean();
+
+  const customerObjectIds = [];
+  const customerUserIds = [];
+  const customerPhones = [];
+
+  for (const c of customers || []) {
+    if (c._id) customerObjectIds.push(c._id);
+    if (c.userId && typeof c.userId === "string" && c.userId.trim()) {
+      customerUserIds.push(c.userId.trim());
+    }
+    const cleanPhone = normalizePhoneLast10(c.phone);
+    if (cleanPhone && cleanPhone.length >= 10) {
+      customerPhones.push(cleanPhone);
+    }
+    if (c.phone && typeof c.phone === "string" && c.phone.trim()) {
+      customerPhones.push(c.phone.trim());
+    }
+  }
+
+  return {
+    customers: customers || [],
+    customerObjectIds,
+    customerUserIds: Array.from(new Set(customerUserIds)),
+    customerPhones: Array.from(new Set(customerPhones)),
+  };
+};
+
+/**
+ * Build MongoDB scope query matching orders created by the executive OR placed by/for any assigned customer.
+ */
+const buildExecutiveOrderScopeQuery = (executive, customerObjectIds = []) => {
+  const orClauses = [];
+  if (executive && executive._id) {
+    orClauses.push({ salesExecutiveId: executive._id });
+  }
+  if (Array.isArray(customerObjectIds) && customerObjectIds.length > 0) {
+    orClauses.push({ userId: { $in: customerObjectIds } });
+  }
+  if (orClauses.length === 0) return { _id: null };
+  return orClauses.length === 1 ? orClauses[0] : { $or: orClauses };
+};
+
+/**
+ * Build MongoDB scope query matching payments created by the executive OR belonging to any assigned customer.
+ */
+const buildExecutivePaymentScopeQuery = (
+  executive,
+  { customerObjectIds = [], customerUserIds = [], customerPhones = [] } = {}
+) => {
+  const orClauses = [];
+  if (executive && executive._id) {
+    orClauses.push({ salesExecutiveId: executive._id });
+  }
+  if (Array.isArray(customerObjectIds) && customerObjectIds.length > 0) {
+    orClauses.push({ customerId: { $in: customerObjectIds } });
+  }
+  if (Array.isArray(customerUserIds) && customerUserIds.length > 0) {
+    orClauses.push({ userId: { $in: customerUserIds } });
+  }
+  if (Array.isArray(customerPhones) && customerPhones.length > 0) {
+    orClauses.push({ phoneNumber: { $in: customerPhones } });
+  }
+  if (orClauses.length === 0) return { _id: null };
+  return orClauses.length === 1 ? orClauses[0] : { $or: orClauses };
+};
+
+/**
+ * Fetch merged, deduplicated orders from both SalesOrder and main Order collections
+ * matching a given scope query (e.g. executive + assigned customers, or a single customer).
+ * Deduplicates approved SalesOrders that already point to Order._id via confirmedOrderId.
+ */
+const fetchMergedOrdersForScope = async (
+  scopeQuery,
+  { status = "", orderId = "", search = "", dateRange = null, populateUser = true } = {}
+) => {
+  const confirmedRefs = await SalesOrder.find({
+    ...scopeQuery,
+    confirmedOrderId: { $ne: null },
+  })
+    .select("confirmedOrderId")
+    .lean();
+
+  const confirmedOrderIds = (confirmedRefs || [])
+    .map((r) => r.confirmedOrderId)
+    .filter(Boolean);
+
+  const buildCollectionQuery = (excludeConfirmed = false) => {
+    const andClauses = [scopeQuery];
+
+    if (excludeConfirmed && confirmedOrderIds.length > 0) {
+      andClauses.push({ _id: { $nin: confirmedOrderIds } });
+    }
+
+    if (orderId) {
+      const cleanOrderId = orderId.toString().replace(/^#/, "").trim();
+      andClauses.push({ orderId: { $regex: new RegExp(`^#?${escapeRegex(cleanOrderId)}$`, "i") } });
+    }
+
+    if (status && status.toLowerCase() !== "all") {
+      andClauses.push({ status: { $regex: new RegExp(`^${escapeRegex(status)}$`, "i") } });
+    }
+
+    if (dateRange && dateRange.startDate && dateRange.endDate) {
+      andClauses.push({
+        createdAt: {
+          $gte: dateRange.startDate,
+          $lte: dateRange.endDate,
+        },
+      });
+    }
+
+    return andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
+  };
+
+  let soQuery = SalesOrder.find(buildCollectionQuery(false)).sort({ createdAt: -1 });
+  let ordQuery = Order.find(buildCollectionQuery(true)).sort({ createdAt: -1 });
+
+  if (populateUser) {
+    soQuery = soQuery.populate("userId", "fullName phone address image");
+    ordQuery = ordQuery.populate("userId", "fullName phone address image");
+  }
+
+  const [salesOrders, mainOrders] = await Promise.all([soQuery.lean(), ordQuery.lean()]);
+
+  const tagged = [
+    ...(salesOrders || []).map((o) => ({ ...o, _sourceCollection: "salesOrder" })),
+    ...(mainOrders || []).map((o) => ({ ...o, _sourceCollection: "order" })),
+  ];
+
+  // Apply search filter after populate so both deliveryDetails and User fields are matched reliably
+  const cleanSearch = (search || "").toString().trim().toLowerCase();
+  const cleanSearchBare = cleanSearch.replace(/^#/, "");
+
+  const filtered = cleanSearch
+    ? tagged.filter((o) => {
+        const oid = (o.orderId || "").toString().toLowerCase();
+        const name = (o.deliveryDetails?.name || o.userId?.fullName || "").toString().toLowerCase();
+        const phone = (o.deliveryDetails?.phone || o.userId?.phone || "").toString().toLowerCase();
+        const address = (o.deliveryDetails?.address || o.userId?.address || "").toString().toLowerCase();
+        return (
+          oid.includes(cleanSearchBare) ||
+          name.includes(cleanSearch) ||
+          phone.includes(cleanSearch) ||
+          address.includes(cleanSearch)
+        );
+      })
+    : tagged;
+
+  filtered.sort((a, b) => new Date(b.createdAt || b.date || 0) - new Date(a.createdAt || a.date || 0));
+  return filtered;
+};
+
 module.exports = {
   escapeRegex,
+  normalizePhoneLast10,
   getExecutiveCities,
   getExecutiveCustomerFilter,
   isCustomerVisibleToExecutive,
+  getAccessibleCustomersForExecutive,
+  buildExecutiveOrderScopeQuery,
+  buildExecutivePaymentScopeQuery,
+  fetchMergedOrdersForScope,
 };
