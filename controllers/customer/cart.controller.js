@@ -3,7 +3,7 @@ const Cart = require("../../models/cartModel"); // Import the Cart model
 const Product = require("../../models/productModel"); // Import the Product model (if needed)
 const User = require("../../models/userModel"); // Import the Product model (if needed)
 const { ServerDescription } = require("mongodb");
-const { resolveProductPrice, formatIndianCurrency } = require("../../utils/productPricingHelper");
+const { resolveProductPrice, formatIndianCurrency, formatTwoDecimalString, buildUserProductPriceFields } = require("../../utils/productPricingHelper");
 
 // Helper to resolve user from string, phone, or ObjectId
 const resolveCartUser = async (rawUserId) => {
@@ -200,29 +200,28 @@ const getCart = async (req, res) => {
       const qty = Number(prod.quantity) || 1;
       const itemTotal = Number((resolved.totalAmountWithTax * qty).toFixed(2));
       recalculatedTotalPrice += itemTotal;
-      return {
+      const itemObj = {
         ...prod,
-        price: resolved.price,
-        discount: resolved.discount,
-        totalAmountWithTax: resolved.totalAmountWithTax,
-        totalAmountWithOutTax: resolved.totalAmountWithOutTax,
-        discountedPrice: resolved.totalAmountWithTax,
-        oldPrice: resolved.price,
-        amount: resolved.amount,
-        formattedPrice: formatIndianCurrency(resolved.price),
-        formattedDiscountedPrice: formatIndianCurrency(resolved.totalAmountWithTax),
-        formattedAmount: formatIndianCurrency(resolved.amount),
+        ...buildUserProductPriceFields(prod, customerType),
         formattedItemTotal: formatIndianCurrency(itemTotal),
-        displayPrice: formatIndianCurrency(resolved.price),
-        priceString: formatIndianCurrency(resolved.price),
-        itemTotal,
+        itemTotal: formatTwoDecimalString(itemTotal),
+        numericItemTotal: itemTotal,
         pricing: resolved.pricing,
         isVisible: prod.isVisible !== false,
         isAvailable: prod.isVisible !== false,
       };
+      delete itemObj.wholesalerDeliveryNotePrice;
+      delete itemObj.wholesalerDeliveryNoteDiscount;
+      delete itemObj.wholesalerDeliveryNoteAmount;
+      delete itemObj.retailerDeliveryNotePrice;
+      delete itemObj.retailerDeliveryNoteDiscount;
+      delete itemObj.retailerDeliveryNoteAmount;
+      return itemObj;
     });
-    cart[0].totalPrice = recalculatedTotalPrice;
-    cart[0].formattedTotalPrice = formatIndianCurrency(recalculatedTotalPrice);
+    const roundedTotalPrice = Number(recalculatedTotalPrice.toFixed(2));
+    cart[0].totalPrice = formatTwoDecimalString(roundedTotalPrice);
+    cart[0].numericTotalPrice = roundedTotalPrice;
+    cart[0].formattedTotalPrice = formatIndianCurrency(roundedTotalPrice);
 
     res.status(200).json({
       message: "Cart retrieved successfully",

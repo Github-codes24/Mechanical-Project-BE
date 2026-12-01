@@ -5,6 +5,8 @@ const {
   getPricingMatrix,
   resolveProductPrice,
   formatIndianCurrency,
+  formatTwoDecimalString,
+  buildUserProductPriceFields,
 } = require("../../utils/productPricingHelper");
 
 describe("Product Pricing Helper Unit Tests", () => {
@@ -151,6 +153,40 @@ describe("Product Pricing Helper Unit Tests", () => {
       assert.strictEqual(formatIndianCurrency(null), "0.00");
       assert.strictEqual(formatIndianCurrency(undefined), "0.00");
       assert.strictEqual(formatIndianCurrency(""), "0.00");
+    });
+  });
+
+  describe("formatTwoDecimalString & buildUserProductPriceFields", () => {
+    it("should format 1-decimal numbers like 56.8 into exact 2-decimal strings '56.80'", () => {
+      assert.strictEqual(formatTwoDecimalString(56.8), "56.80");
+      assert.strictEqual(formatTwoDecimalString(1880), "1880.00");
+      assert.strictEqual(formatTwoDecimalString(null), "0.00");
+    });
+
+    it("should return string 2-decimal price fields AND numeric* backup fields for user APIs", () => {
+      const fields = buildUserProductPriceFields(
+        {
+          price: 56.8,
+          tax: 0,
+          discount: 0,
+          deliveryCharge: 0,
+          retailerTaxInvoicePrice: 56.8,
+          retailerTaxInvoiceDiscount: 0,
+          retailerTaxInvoiceAmount: 56.8,
+        },
+        "retailer"
+      );
+
+      assert.strictEqual(fields.price, "56.80");
+      assert.strictEqual(fields.amount, "56.80");
+      assert.strictEqual(fields.totalAmountWithTax, "56.80");
+      assert.strictEqual(fields.totalAmountWithOutTax, "56.80");
+      assert.strictEqual(fields.discountedPrice, "56.80");
+      assert.strictEqual(fields.oldPrice, "56.80");
+      assert.strictEqual(fields.numericPrice, 56.8);
+      assert.strictEqual(fields.numericAmount, 56.8);
+      assert.strictEqual(fields.numericTotalAmountWithTax, 56.8);
+      assert.strictEqual(fields.formattedPrice, "56.80");
     });
   });
 });

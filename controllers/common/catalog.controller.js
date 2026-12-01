@@ -5,7 +5,7 @@ const Brand = require("../../models/customerBrandModel");
 const Product = require("../../models/productModel");
 const Banner = require("../../models/bannerModel");
 const User = require("../../models/userModel");
-const { resolveProductPrice, formatIndianCurrency } = require("../../utils/productPricingHelper");
+const { resolveProductPrice, formatIndianCurrency, buildUserProductPriceFields } = require("../../utils/productPricingHelper");
 
 /**
  * Helper to resolve customer type for pricing
@@ -177,9 +177,6 @@ const getPublicCatalog = async (req, res) => {
         }
         const list = productsByCategoryMap.get(catKey);
         if (list.length < pLimit) {
-          const resolved = resolveProductPrice(prod, resolvedType, "withTax");
-          const formattedPrice = formatIndianCurrency(resolved.price);
-          const formattedTotal = formatIndianCurrency(resolved.totalAmountWithTax);
           list.push({
             _id: prod._id,
             name: prod.name,
@@ -187,14 +184,7 @@ const getPublicCatalog = async (req, res) => {
             brandId: prod.brandId,
             subCategory: prod.subCategory,
             subCategoryId: prod.subCategoryId,
-            price: resolved.price,
-            discount: resolved.discount,
-            totalAmountWithTax: resolved.totalAmountWithTax,
-            formattedPrice,
-            formattedDiscountedPrice: formattedTotal,
-            formattedTotalAmountWithTax: formattedTotal,
-            displayPrice: formattedPrice,
-            priceString: formattedPrice,
+            ...buildUserProductPriceFields(prod, resolvedType),
             image: prod.image || [],
           });
         }
@@ -885,9 +875,6 @@ const getPublicProducts = async (req, res) => {
 
     const mappedProducts = products.map((p) => {
       const resolved = resolveProductPrice(p, resolvedType, "withTax");
-      const formattedPrice = formatIndianCurrency(resolved.price);
-      const formattedTotalAmountWithTax = formatIndianCurrency(resolved.totalAmountWithTax);
-      const formattedTotalAmountWithOutTax = formatIndianCurrency(resolved.totalAmountWithOutTax);
       return {
         _id: p._id,
         name: p.name,
@@ -900,18 +887,9 @@ const getPublicProducts = async (req, res) => {
         model: p.model,
         hsnCode: p.hsnCode,
         unitPerBox: p.unitPerBox,
+        stock: p.stock ?? 0,
         image: p.image || [],
-        price: resolved.price,
-        discount: resolved.discount,
-        totalAmountWithTax: resolved.totalAmountWithTax,
-        totalAmountWithOutTax: resolved.totalAmountWithOutTax,
-        discountedPrice: resolved.totalAmountWithTax,
-        formattedPrice,
-        formattedDiscountedPrice: formattedTotalAmountWithTax,
-        formattedTotalAmountWithTax,
-        formattedTotalAmountWithOutTax,
-        displayPrice: formattedPrice,
-        priceString: formattedPrice,
+        ...buildUserProductPriceFields(p, resolvedType),
         pricing: resolved.pricing,
       };
     });

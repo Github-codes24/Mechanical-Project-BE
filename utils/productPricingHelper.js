@@ -1,4 +1,16 @@
 /**
+ * Formats a number as an exact 2-decimal fixed string without locale commas.
+ * Example: 56.8 -> "56.80", 1298 -> "1298.00"
+ * @param {number|string} amount
+ * @returns {string}
+ */
+function formatTwoDecimalString(amount) {
+  const num = Number(amount);
+  if (!Number.isFinite(num)) return "0.00";
+  return num.toFixed(2);
+}
+
+/**
  * Formats a number to Indian currency format with exact 2 decimal places.
  * Example: 1298 -> "1,298.00", 34650 -> "34,650.00"
  * @param {number|string} amount
@@ -155,9 +167,70 @@ function resolveProductPrice(product = {}, customerType = "retailer", taxType = 
   };
 }
 
+/**
+ * Builds standardized user-facing product pricing fields where display/price fields
+ * are guaranteed 2-decimal strings (e.g. "56.80") and numeric* backup fields hold numbers.
+ *
+ * @param {Object} product
+ * @param {string} customerType
+ * @returns {Object}
+ */
+function buildUserProductPriceFields(product = {}, customerType = "retailer") {
+  const resolved = resolveProductPrice(product, customerType, "withTax");
+  const numericPrice = Number((Number(resolved.price) || 0).toFixed(2));
+  const numericTaxAmount = Number((Number(resolved.totalAmountWithTax) || 0).toFixed(2));
+  const rawOldPrice = product.oldPrice != null ? product.oldPrice : numericPrice;
+  const numericOldPrice = Number((Number(rawOldPrice) || 0).toFixed(2));
+
+  const formattedPrice = formatIndianCurrency(numericPrice);
+  const formattedTotalAmountWithTax = formatIndianCurrency(numericTaxAmount);
+  const formattedOldPrice = formatIndianCurrency(numericOldPrice);
+
+  return {
+    price: formatTwoDecimalString(numericPrice),
+    discount: resolved.discount,
+    amount: formatTwoDecimalString(numericTaxAmount),
+    totalAmountWithTax: formatTwoDecimalString(numericTaxAmount),
+    totalAmountWithOutTax: formatTwoDecimalString(numericTaxAmount),
+    discountedPrice: formatTwoDecimalString(numericTaxAmount),
+    oldPrice: formatTwoDecimalString(numericOldPrice),
+    retailerTaxInvoicePrice: formatTwoDecimalString(
+      product.retailerTaxInvoicePrice ?? resolved.pricing.retailer.taxInvoice.price
+    ),
+    retailerTaxInvoiceAmount: formatTwoDecimalString(
+      product.retailerTaxInvoiceAmount ?? resolved.pricing.retailer.taxInvoice.amount
+    ),
+    wholesalerTaxInvoicePrice: formatTwoDecimalString(
+      product.wholesalerTaxInvoicePrice ?? resolved.pricing.wholesaler.taxInvoice.price
+    ),
+    wholesalerTaxInvoiceAmount: formatTwoDecimalString(
+      product.wholesalerTaxInvoiceAmount ?? resolved.pricing.wholesaler.taxInvoice.amount
+    ),
+    numericPrice,
+    numericAmount: numericTaxAmount,
+    numericTotalAmountWithTax: numericTaxAmount,
+    numericTotalAmountWithOutTax: numericTaxAmount,
+    numericDiscountedPrice: numericTaxAmount,
+    numericOldPrice,
+    formattedPrice,
+    formattedDiscountedPrice: formattedTotalAmountWithTax,
+    formattedAmount: formattedTotalAmountWithTax,
+    formattedTotalAmountWithTax,
+    formattedTotalAmountWithOutTax: formattedTotalAmountWithTax,
+    formattedOldPrice,
+    displayPrice: formattedPrice,
+    displayDiscountedPrice: formattedTotalAmountWithTax,
+    displayAmount: formattedTotalAmountWithTax,
+    priceString: formattedPrice,
+    priceFormatted: formattedPrice,
+  };
+}
+
 module.exports = {
   calculateFinalAmount,
   formatIndianCurrency,
+  formatTwoDecimalString,
   getPricingMatrix,
   resolveProductPrice,
+  buildUserProductPriceFields,
 };
