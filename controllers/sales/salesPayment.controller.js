@@ -8,6 +8,7 @@ const { createNotificationForAdmin } = require("../../utils/socketHandler");
 const { formatCurrency, formatOrderId, formatDateTime, getDateRange } = require("./salesDashboard.controller");
 const { resolveExecutiveLocation } = require("../../utils/trackingHelper");
 const {
+  escapeRegex,
   isCustomerVisibleToExecutive,
   getAccessibleCustomersForExecutive,
   buildExecutivePaymentScopeQuery,
@@ -600,14 +601,26 @@ const getSalesExecutivePayments = async (req, res) => {
       });
     }
 
-    const andConditions = [scopeQuery];
+    // Exclude zero-amount order ledger debit entries so only actual payment receipts appear
+    const baseScopeQuery = {
+      $and: [scopeQuery, { paymentAmount: { $gt: 0 } }],
+    };
+
+    const pendingStatusCondition = { status: { $regex: /^pending$/i } };
+    const rejectedStatusCondition = { status: { $regex: /^rejected$/i } };
+    // Legacy admin/customer payments without a status field default to "Approved"
+    const approvedStatusCondition = {
+      status: { $nin: ["Pending", "pending", "Rejected", "rejected"] },
+    };
+
+    const andConditions = [baseScopeQuery];
 
     if (statusQuery === "pending") {
-      andConditions.push({ status: "Pending" });
+      andConditions.push(pendingStatusCondition);
     } else if (statusQuery === "approved") {
-      andConditions.push({ status: "Approved" });
+      andConditions.push(approvedStatusCondition);
     } else if (statusQuery === "rejected") {
-      andConditions.push({ status: "Rejected" });
+      andConditions.push(rejectedStatusCondition);
     }
 
     if (search) {
@@ -641,12 +654,12 @@ const getSalesExecutivePayments = async (req, res) => {
 
     const query = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
 
-    // Counts for tabs summary across assigned customers' payments + own created payments
+    // Counts for tabs summary across assigned customers' real payments + own created payments
     const [allCount, pendingCount, approvedCount, rejectedCount] = await Promise.all([
-      Payment.countDocuments(scopeQuery),
-      Payment.countDocuments({ $and: [scopeQuery, { status: "Pending" }] }),
-      Payment.countDocuments({ $and: [scopeQuery, { status: "Approved" }] }),
-      Payment.countDocuments({ $and: [scopeQuery, { status: "Rejected" }] }),
+      Payment.countDocuments(baseScopeQuery),
+      Payment.countDocuments({ $and: [baseScopeQuery, pendingStatusCondition] }),
+      Payment.countDocuments({ $and: [baseScopeQuery, approvedStatusCondition] }),
+      Payment.countDocuments({ $and: [baseScopeQuery, rejectedStatusCondition] }),
     ]);
 
     const [totalRecords, payments] = await Promise.all([
@@ -773,8 +786,19 @@ const getSalesPaymentDetails = async (req, res) => {
     }
     if (!customer && payment.phoneNumber) {
       const cleanPhone = normalizePhoneLast10(payment.phoneNumber);
+      const phoneCandidates = Array.from(
+        new Set([
+          payment.phoneNumber,
+          ...(cleanPhone ? [cleanPhone, `+91${cleanPhone}`] : []),
+        ])
+      );
+      customer = await User.findOne({ phone: { $in: phoneCandidates } })
+        .select(custSelect)
+        .lean();
+    }
+    if (!customer && payment.customerName) {
       customer = await User.findOne({
-        $or: [{ phone: payment.phoneNumber }, ...(cleanPhone ? [{ phone: cleanPhone }] : [])],
+        fullName: { $regex: new RegExp(`^${escapeRegex(payment.customerName.trim())}$`, "i") },
       })
         .select(custSelect)
         .lean();

@@ -255,8 +255,10 @@ describe("Sales App Assigned Customer Orders & Payments Unit Tests", () => {
     );
 
     let capturedCountScope = null;
+    const allCountQueries = [];
     stub(Payment, "countDocuments", (query) => {
       if (!capturedCountScope) capturedCountScope = query;
+      allCountQueries.push(query);
       return Promise.resolve(2);
     });
     stub(Payment, "find", () =>
@@ -302,8 +304,14 @@ describe("Sales App Assigned Customer Orders & Payments Unit Tests", () => {
     assert.strictEqual(res.statusCode, 200);
     assert.strictEqual(res.body.success, true);
     assert.strictEqual(res.body.data.length, 2);
-    assert.ok(JSON.stringify(capturedCountScope).includes("9876501234"));
-    assert.ok(JSON.stringify(capturedCountScope).includes(assignedCustId.toString()));
+    const scopeJson = JSON.stringify(capturedCountScope);
+    assert.ok(scopeJson.includes("9876501234"));
+    assert.ok(scopeJson.includes(assignedCustId.toString()));
+    // Excludes zero-amount order ledger debits
+    assert.ok(scopeJson.includes('"$gt":0'));
+    // Approved tab counts include legacy payments without a status field
+    const approvedCountJson = JSON.stringify(allCountQueries[2]);
+    assert.ok(approvedCountJson.includes('"$nin"'));
     assert.strictEqual(res.body.data[0].transactionId, "TRN0000101");
     assert.strictEqual(res.body.data[0].isAddedByYou, false);
   });
