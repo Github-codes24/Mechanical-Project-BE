@@ -1,4 +1,4 @@
-const { formatIndianCurrency } = require("../../utils/productPricingHelper");
+const { formatIndianCurrency, formatTwoDecimalString } = require("../../utils/productPricingHelper");
 const Product = require("../../models/productModel");
 const Order = require("../../models/orderModel");
  
@@ -182,13 +182,13 @@ const orderHistory = async (req, res) => {
       const numericPending = Number((Number(order.pendingAmount) || 0).toFixed(2));
       return {
         ...order,
-        totalAmount: formatIndianCurrency(numericTotal),
+        totalAmount: formatTwoDecimalString(numericTotal),
         numericTotalAmount: numericTotal,
         formattedTotalAmount: formatIndianCurrency(numericTotal),
-        paidAmount: formatIndianCurrency(numericPaid),
+        paidAmount: formatTwoDecimalString(numericPaid),
         numericPaidAmount: numericPaid,
         formattedPaidAmount: formatIndianCurrency(numericPaid),
-        pendingAmount: formatIndianCurrency(numericPending),
+        pendingAmount: formatTwoDecimalString(numericPending),
         numericPendingAmount: numericPending,
         formattedPendingAmount: formatIndianCurrency(numericPending),
       };
@@ -265,7 +265,7 @@ const getAllPendingPayments = async (req, res) => {
       const numericPending = Number((Number(order.pendingAmount) || 0).toFixed(2));
       return {
         _id: order._id,
-        pendingAmount: formatIndianCurrency(numericPending),
+        pendingAmount: formatTwoDecimalString(numericPending),
         numericPendingAmount: numericPending,
         formattedPendingAmount: formatIndianCurrency(numericPending),
       };
@@ -274,7 +274,7 @@ const getAllPendingPayments = async (req, res) => {
     // Return the pending payments and the total sum
     res.status(200).json({
       message: `Pending payments retrieved successfully for the user in the last ${days} days`,
-      totalPendingAmount: formatIndianCurrency(numericTotalPending),
+      totalPendingAmount: formatTwoDecimalString(numericTotalPending),
       numericTotalPendingAmount: numericTotalPending,
       formattedTotalPendingAmount: formatIndianCurrency(numericTotalPending),
       pendingPayments: formattedPendingPayments,

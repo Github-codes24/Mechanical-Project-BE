@@ -200,9 +200,13 @@ describe("Product Pricing Helper Unit Tests", () => {
         },
         "retailer"
       );
-      assert.strictEqual(largeFields.price, "5,000.00");
-      assert.strictEqual(largeFields.totalAmountWithTax, "5,000.00");
+      assert.strictEqual(largeFields.price, "5000.00");
+      assert.strictEqual(largeFields.totalAmountWithTax, "5000.00");
+      assert.strictEqual(largeFields.formattedPrice, "5,000.00");
+      assert.strictEqual(largeFields.displayPrice, "5,000.00");
+      assert.strictEqual(largeFields.formattedTotalAmountWithTax, "5,000.00");
       assert.strictEqual(largeFields.numericPrice, 5000);
+      assert.strictEqual(Number(largeFields.price), 5000);
     });
   });
 });

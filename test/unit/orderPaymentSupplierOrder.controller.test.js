@@ -497,11 +497,16 @@ describe('Order, Payment & SupplierOrder Controllers - Unit Tests', () => {
         assert.strictEqual(statusCode, 200);
         assert.strictEqual(jsonResponse.success, true);
         const ord = jsonResponse.orders[0];
-        assert.strictEqual(ord.totalAmount, '5,000.00');
+        assert.strictEqual(ord.totalAmount, '5000.00');
+        assert.strictEqual(ord.formattedTotalAmount, '5,000.00');
+        assert.strictEqual(ord.displayTotalAmount, '5,000.00');
         assert.strictEqual(ord.numericTotalAmount, 5000);
-        assert.strictEqual(ord.paidAmount, '1,500.50');
-        assert.strictEqual(ord.pendingAmount, '3,499.50');
+        assert.strictEqual(ord.paidAmount, '1500.50');
+        assert.strictEqual(ord.formattedPaidAmount, '1,500.50');
+        assert.strictEqual(ord.pendingAmount, '3499.50');
+        assert.strictEqual(ord.formattedPendingAmount, '3,499.50');
         assert.strictEqual(ord.productsName[0].amount, '56.80');
+        assert.strictEqual(ord.productsName[0].formattedAmount, '56.80');
         assert.strictEqual(ord.productsName[0].price, '56.80');
         assert.strictEqual(ord.productsName[0].numericAmount, 56.8);
       } finally {

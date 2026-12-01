@@ -168,9 +168,10 @@ function resolveProductPrice(product = {}, customerType = "retailer", taxType = 
 }
 
 /**
- * Builds standardized user-facing product pricing fields where display/price fields
- * are guaranteed 2-decimal comma-separated strings (e.g. "5,000.00", "56.80")
- * and numeric* backup fields hold numbers.
+ * Builds standardized user-facing product pricing fields:
+ * - Parse-safe 2-decimal strings (no commas) in price/amount/totalAmountWithTax ("5000.00", "56.80")
+ * - Comma-separated 2-decimal display strings in formatted* / display* / priceString ("5,000.00", "56.80")
+ * - Numeric backup fields in numeric* (5000, 56.8)
  *
  * @param {Object} product
  * @param {string} customerType
@@ -188,23 +189,23 @@ function buildUserProductPriceFields(product = {}, customerType = "retailer") {
   const formattedOldPrice = formatIndianCurrency(numericOldPrice);
 
   return {
-    price: formattedPrice,
+    price: formatTwoDecimalString(numericPrice),
     discount: resolved.discount,
-    amount: formattedTotalAmountWithTax,
-    totalAmountWithTax: formattedTotalAmountWithTax,
-    totalAmountWithOutTax: formattedTotalAmountWithTax,
-    discountedPrice: formattedTotalAmountWithTax,
-    oldPrice: formattedOldPrice,
-    retailerTaxInvoicePrice: formatIndianCurrency(
+    amount: formatTwoDecimalString(numericTaxAmount),
+    totalAmountWithTax: formatTwoDecimalString(numericTaxAmount),
+    totalAmountWithOutTax: formatTwoDecimalString(numericTaxAmount),
+    discountedPrice: formatTwoDecimalString(numericTaxAmount),
+    oldPrice: formatTwoDecimalString(numericOldPrice),
+    retailerTaxInvoicePrice: formatTwoDecimalString(
       product.retailerTaxInvoicePrice ?? resolved.pricing.retailer.taxInvoice.price
     ),
-    retailerTaxInvoiceAmount: formatIndianCurrency(
+    retailerTaxInvoiceAmount: formatTwoDecimalString(
       product.retailerTaxInvoiceAmount ?? resolved.pricing.retailer.taxInvoice.amount
     ),
-    wholesalerTaxInvoicePrice: formatIndianCurrency(
+    wholesalerTaxInvoicePrice: formatTwoDecimalString(
       product.wholesalerTaxInvoicePrice ?? resolved.pricing.wholesaler.taxInvoice.price
     ),
-    wholesalerTaxInvoiceAmount: formatIndianCurrency(
+    wholesalerTaxInvoiceAmount: formatTwoDecimalString(
       product.wholesalerTaxInvoiceAmount ?? resolved.pricing.wholesaler.taxInvoice.amount
     ),
     numericPrice,
