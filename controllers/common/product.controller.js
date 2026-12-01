@@ -72,11 +72,11 @@ const addProduct = async (req, res) => {
       ? parseFloat(price)
       : (parseFloat(retailerTaxInvoicePrice) || parseFloat(wholesalerTaxInvoicePrice) || 0);
 
-    // Validate required fields
-    if (!name || !category || resolvedBasePrice <= 0) {
+    // Validate required fields (category & subCategory are optional)
+    if (!name || resolvedBasePrice <= 0) {
       return res
         .status(400)
-        .json({ success: false, message: "Missing required fields name, category and price are required" });
+        .json({ success: false, message: "Missing required fields: name and price are required" });
     }
 
     // Handle image upload
@@ -178,6 +178,7 @@ const addProduct = async (req, res) => {
         : null,
       hsnCode: hsnCode ? String(hsnCode).trim() : "8708",
       unitPerBox: unitPerBox !== undefined && unitPerBox !== "" ? Math.max(1, parseInt(unitPerBox, 10) || 1) : 1,
+      isTopSelling: req.body.isTopSelling === true || req.body.isTopSelling === "true",
     });
 
     // Check and compute initial stock from linked supplier product and supplier orders
@@ -291,6 +292,49 @@ const makeProductVisibleOrHiddenForApp = async (req, res) => {
   } catch (error) {
     console.error("Error updating product visibility:", error);
     return res.status(500).json({ success: false, message: "Internal server error", error: error.message });
+  }
+};
+
+// Admin toggle or set Top Selling flag on a product
+const toggleTopSellingProduct = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Valid Product ID is required" });
+    }
+
+    const product = await Product.findById(id);
+    if (!product) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Product not found" });
+    }
+
+    if (req.body && req.body.isTopSelling !== undefined) {
+      product.isTopSelling =
+        req.body.isTopSelling === true || req.body.isTopSelling === "true";
+    } else {
+      product.isTopSelling = !Boolean(product.isTopSelling);
+    }
+
+    await product.save();
+
+    return res.status(200).json({
+      success: true,
+      message: product.isTopSelling
+        ? "Product marked as Top Selling"
+        : "Product removed from Top Selling",
+      isTopSelling: product.isTopSelling,
+      data: product,
+    });
+  } catch (error) {
+    console.error("Error toggling top selling product:", error);
+    return res
+      .status(500)
+      .json({ success: false, message: "Internal server error", error: error.message });
   }
 };
  
@@ -419,6 +463,10 @@ const updateProduct = async (req, res) => {
     if (hsnCode !== undefined) product.hsnCode = String(hsnCode).trim();
     if (unitPerBox !== undefined && unitPerBox !== "") {
       product.unitPerBox = Math.max(1, parseInt(unitPerBox, 10) || 1);
+    }
+    if (req.body.isTopSelling !== undefined) {
+      product.isTopSelling =
+        req.body.isTopSelling === true || req.body.isTopSelling === "true";
     }
     if (supplierProductId !== undefined) {
       product.supplierProductId = (supplierProductId && mongoose.Types.ObjectId.isValid(supplierProductId))
@@ -603,6 +651,12 @@ const getProducts = async (req, res) => {
       maxPrice,
       startDate,
       endDate,
+      directOnly,
+      uncategorizedOnly,
+      withoutSubCategory,
+      isTopSelling,
+      topSellingOnly,
+      includeAll,
       limit = 10,
       page = 1,
     } = req.query;
@@ -622,7 +676,9 @@ const getProducts = async (req, res) => {
 
     // Filter by Brand / BrandId
     const targetBrand = brandId || brand;
-    if (targetBrand !== undefined && targetBrand !== "" && targetBrand !== "null" && targetBrand !== null) {
+    const hasBrandFilter =
+      targetBrand !== undefined && targetBrand !== "" && targetBrand !== "null" && targetBrand !== null;
+    if (hasBrandFilter) {
       if (mongoose.Types.ObjectId.isValid(targetBrand)) {
         matchConditions.push({
           $or: [
@@ -637,9 +693,11 @@ const getProducts = async (req, res) => {
 
     // Filter by Category / CategoryId / Type
     const targetCategory = categoryId || (category !== undefined ? category : type);
-    if (targetCategory !== undefined && targetCategory !== "" && targetCategory !== "null" && targetCategory !== null) {
+    const hasCategoryFilter =
+      targetCategory !== undefined && targetCategory !== "" && targetCategory !== "null" && targetCategory !== null;
+    if (targetCategory !== undefined && targetCategory !== "") {
       if (targetCategory === "null" || targetCategory === null) {
-        matchConditions.push({ category: null });
+        matchConditions.push({ categoryId: null, $or: [{ category: null }, { category: "" }] });
       } else if (mongoose.Types.ObjectId.isValid(targetCategory)) {
         matchConditions.push({
           $or: [
@@ -654,7 +712,9 @@ const getProducts = async (req, res) => {
 
     // Filter by SubCategory / SubCategoryId
     const targetSubCategory = subCategoryId || subCategory;
-    if (targetSubCategory !== undefined && targetSubCategory !== "" && targetSubCategory !== "null" && targetSubCategory !== null) {
+    const hasSubCategoryFilter =
+      targetSubCategory !== undefined && targetSubCategory !== "" && targetSubCategory !== "null" && targetSubCategory !== null;
+    if (hasSubCategoryFilter) {
       if (mongoose.Types.ObjectId.isValid(targetSubCategory)) {
         matchConditions.push({
           $or: [
@@ -665,6 +725,50 @@ const getProducts = async (req, res) => {
       } else {
         matchConditions.push({ subCategory: { $regex: new RegExp(`^${targetSubCategory}$`, "i") } });
       }
+    }
+
+    // Support direct-level product filtering (brand-only or category-only products)
+    const isDirectOnly = directOnly === "true" || uncategorizedOnly === "true";
+    if (isDirectOnly && !hasSubCategoryFilter) {
+      if (hasCategoryFilter) {
+        matchConditions.push({
+          subCategoryId: null,
+          $or: [{ subCategory: null }, { subCategory: "" }],
+        });
+      } else if (hasBrandFilter) {
+        matchConditions.push({
+          categoryId: null,
+          $or: [{ category: null }, { category: "" }],
+        });
+      }
+    }
+    if (withoutSubCategory === "true" && !hasSubCategoryFilter) {
+      matchConditions.push({
+        subCategoryId: null,
+        $or: [{ subCategory: null }, { subCategory: "" }],
+      });
+    }
+
+    const searchTermCheck = (searchTitle || search || q || name || model || "").toString().trim();
+    const targetIdCheck = id || productId;
+    const hasAnyCatalogOrSearchFilter = Boolean(
+      hasBrandFilter ||
+        hasCategoryFilter ||
+        hasSubCategoryFilter ||
+        searchTermCheck ||
+        targetIdCheck ||
+        isDirectOnly ||
+        withoutSubCategory === "true"
+    );
+
+    const explicitTopTrue = isTopSelling === "true" || topSellingOnly === "true";
+    const explicitTopFalse =
+      isTopSelling === "false" || topSellingOnly === "false" || includeAll === "true";
+    if (
+      explicitTopTrue ||
+      (!explicitTopFalse && (req.topSellingOnlyDefault || !hasAnyCatalogOrSearchFilter))
+    ) {
+      matchConditions.push({ isTopSelling: true });
     }
 
     // Filter by Date Range (startDate, endDate)
@@ -817,6 +921,7 @@ const getProducts = async (req, res) => {
         oldPrice: 1,
         discountedPrice: 1,
         isVisible: 1,
+        isTopSelling: 1,
         tax: 1,
         totalAmountWithTax: 1,
         totalAmountWithOutTax: 1,
@@ -898,6 +1003,13 @@ const getProductsForUser = async (req, res) => {
       model,
       minPrice,
       maxPrice,
+      brand,
+      brandId,
+      subCategory,
+      subCategoryId,
+      isTopSelling,
+      topSellingOnly,
+      includeAll,
       limit = 10,
       page = 1,
     } = req.query;
@@ -915,14 +1027,68 @@ const getProductsForUser = async (req, res) => {
       { isVisible: { $ne: false } },
     ];
 
+    const targetBrand = brandId || brand;
+    const hasBrandFilter =
+      targetBrand !== undefined && targetBrand !== "" && targetBrand !== "null" && targetBrand !== null;
+    if (hasBrandFilter) {
+      if (mongoose.Types.ObjectId.isValid(targetBrand)) {
+        matchConditions.push({
+          $or: [
+            { brandId: new mongoose.Types.ObjectId(targetBrand) },
+            { brand: targetBrand },
+          ],
+        });
+      } else {
+        matchConditions.push({ brand: { $regex: new RegExp(`^${targetBrand}$`, "i") } });
+      }
+    }
+
     // Filter by category or type
     const targetCategory = category !== undefined ? category : type;
+    const hasCategoryFilter =
+      targetCategory !== undefined && targetCategory !== "" && targetCategory !== "null" && targetCategory !== null;
     if (targetCategory !== undefined && targetCategory !== "") {
       if (targetCategory === "null" || targetCategory === null) {
-        matchConditions.push({ category: null });
+        matchConditions.push({ categoryId: null, $or: [{ category: null }, { category: "" }] });
       } else {
         matchConditions.push({ category: targetCategory });
       }
+    }
+
+    const targetSubCategory = subCategoryId || subCategory;
+    const hasSubCategoryFilter =
+      targetSubCategory !== undefined && targetSubCategory !== "" && targetSubCategory !== "null" && targetSubCategory !== null;
+    if (hasSubCategoryFilter) {
+      if (mongoose.Types.ObjectId.isValid(targetSubCategory)) {
+        matchConditions.push({
+          $or: [
+            { subCategoryId: new mongoose.Types.ObjectId(targetSubCategory) },
+            { subCategory: targetSubCategory },
+          ],
+        });
+      } else {
+        matchConditions.push({ subCategory: { $regex: new RegExp(`^${targetSubCategory}$`, "i") } });
+      }
+    }
+
+    const searchTermCheck = (searchTitle || search || q || name || model || "").toString().trim();
+    const targetIdCheck = id || productId;
+    const hasAnyCatalogOrSearchFilter = Boolean(
+      hasBrandFilter ||
+        hasCategoryFilter ||
+        hasSubCategoryFilter ||
+        searchTermCheck ||
+        targetIdCheck
+    );
+
+    const explicitTopTrue = isTopSelling === "true" || topSellingOnly === "true";
+    const explicitTopFalse =
+      isTopSelling === "false" || topSellingOnly === "false" || includeAll === "true";
+    if (
+      explicitTopTrue ||
+      (!explicitTopFalse && (req.topSellingOnlyDefault || !hasAnyCatalogOrSearchFilter))
+    ) {
+      matchConditions.push({ isTopSelling: true });
     }
 
     // Filter by specific product ID (id or productId)
@@ -1044,6 +1210,7 @@ const getProductsForUser = async (req, res) => {
         deliveryCharge: 1,
         oldPrice: 1,
         discountedPrice: 1,
+        isTopSelling: 1,
         tax: 1,
         totalAmountWithTax: 1,
         totalAmountWithOutTax: 1,
@@ -1168,6 +1335,7 @@ const getAdminProducts = async (req, res) => {
       categoryId,
       subCategory,
       subCategoryId,
+      isTopSelling,
     } = req.query;
     const currentPage = parseInt(page) || 1;
     const pageSize = parseInt(limit) || 10;
@@ -1228,6 +1396,17 @@ const getAdminProducts = async (req, res) => {
       }
       query.push({ $match: subCategoryFilter });
       countMatchConditions.push(subCategoryFilter);
+    }
+
+    // Filter by Top Selling status
+    if (isTopSelling === "true") {
+      const topFilter = { isTopSelling: true };
+      query.push({ $match: topFilter });
+      countMatchConditions.push(topFilter);
+    } else if (isTopSelling === "false") {
+      const nonTopFilter = { isTopSelling: { $ne: true } };
+      query.push({ $match: nonTopFilter });
+      countMatchConditions.push(nonTopFilter);
     }
 
     // Filter by searchTitle / search
@@ -1292,6 +1471,7 @@ const getAdminProducts = async (req, res) => {
         _id: 1,
         name: 1,
         isVisible: 1,
+        isTopSelling: 1,
         description: 1,
         price: 1,
         tax: 1,
@@ -1579,6 +1759,7 @@ const addProductForSupplier = async (req, res) => {
       quantity: quantityNumber,
       hsnCode: hsnCode ? String(hsnCode).trim() : "8708",
       unitPerBox: unitPerBox !== undefined && unitPerBox !== "" ? Math.max(1, parseInt(unitPerBox, 10) || 1) : 1,
+      isTopSelling: req.body.isTopSelling === true || req.body.isTopSelling === "true",
     });
  
     await product.save();
@@ -2207,6 +2388,7 @@ module.exports = {
   //admin functions for customer products
   addProduct,
   makeProductVisibleOrHiddenForApp,
+  toggleTopSellingProduct,
   getAdminProductById,
   updateProduct,
   deleteProduct,

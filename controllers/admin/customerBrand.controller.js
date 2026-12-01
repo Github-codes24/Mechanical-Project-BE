@@ -66,36 +66,45 @@ const createCustomerBrand = async (req, res) => {
       });
     }
 
-    if (categoriesFound.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: "At least one valid parent category must be selected.",
-      });
-    }
-
     const categoriesData = categoriesFound.map((cat) => ({
       categoryId: cat._id,
       categoryName: cat.name,
     }));
     const categoryIds = categoriesFound.map((cat) => cat._id);
-    const primaryCategoryId = categoriesFound[0]._id;
-    const primaryCategoryName = categoriesFound.map((c) => c.name).join(", ");
+    const primaryCategoryId = categoriesFound.length > 0 ? categoriesFound[0]._id : null;
+    const primaryCategoryName = categoriesFound.length > 0
+      ? categoriesFound.map((c) => c.name).join(", ")
+      : "";
 
-    // Check duplicate brand in any of the selected categories
+    // Check duplicate brand: if categories selected, check within those categories;
+    // if standalone (no category), check standalone brands with same name.
     const cleanName = name.trim();
-    const existingBrand = await Brand.findOne({
-      $or: [
+    const escBrandName = cleanName.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
+    const dupFilter = {
+      name: { $regex: new RegExp(`^${escBrandName}$`, "i") },
+    };
+    if (categoryIds.length > 0) {
+      dupFilter.$or = [
         { categoryIds: { $in: categoryIds } },
         { categoryId: { $in: categoryIds } },
         { "categories.categoryId": { $in: categoryIds } },
-      ],
-      name: { $regex: new RegExp(`^${cleanName}$`, "i") },
-    });
+      ];
+    } else {
+      dupFilter.$or = [
+        { categoryIds: { $size: 0 } },
+        { categoryIds: { $exists: false } },
+      ];
+      dupFilter.categoryId = null;
+    }
+
+    const existingBrand = await Brand.findOne(dupFilter);
 
     if (existingBrand) {
       return res.status(400).json({
         success: false,
-        message: `Brand '${cleanName}' already exists under one of the selected categories`,
+        message: categoryIds.length > 0
+          ? `Brand '${cleanName}' already exists under one of the selected categories`
+          : `Standalone brand '${cleanName}' already exists`,
       });
     }
 
@@ -370,7 +379,15 @@ const updateCustomerBrand = async (req, res) => {
       });
     }
 
-    // Update categories if provided
+    // Update categories if provided or explicitly cleared
+    const hasCategoryPayload =
+      req.body.categoryIds !== undefined ||
+      req.body["categoryIds[]"] !== undefined ||
+      req.body.categoryId !== undefined ||
+      req.body.categoryName !== undefined ||
+      req.body.clearCategories === "true" ||
+      req.body.clearCategories === true;
+
     const rawCategoryIds = extractCategoryIds(req.body);
     const validObjectIds = rawCategoryIds.filter((cid) =>
       mongoose.isValidObjectId(cid)
@@ -387,29 +404,48 @@ const updateCustomerBrand = async (req, res) => {
         brand.categoryId = categoriesFound[0]._id;
         brand.categoryName = categoriesFound.map((c) => c.name).join(", ");
       }
+    } else if (hasCategoryPayload) {
+      brand.categories = [];
+      brand.categoryIds = [];
+      brand.categoryId = null;
+      brand.categoryName = "";
     }
 
     if (name && name.trim()) {
       const cleanName = name.trim();
+      const escBrandName = cleanName.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
       const currentCatIds =
         brand.categoryIds && brand.categoryIds.length > 0
           ? brand.categoryIds
           : [brand.categoryId].filter(Boolean);
 
-      const existing = await Brand.findOne({
+      const dupFilter = {
         _id: { $ne: brand._id },
-        $or: [
+        name: { $regex: new RegExp(`^${escBrandName}$`, "i") },
+      };
+
+      if (currentCatIds.length > 0) {
+        dupFilter.$or = [
           { categoryIds: { $in: currentCatIds } },
           { categoryId: { $in: currentCatIds } },
           { "categories.categoryId": { $in: currentCatIds } },
-        ],
-        name: { $regex: new RegExp(`^${cleanName}$`, "i") },
-      });
+        ];
+      } else {
+        dupFilter.$or = [
+          { categoryIds: { $size: 0 } },
+          { categoryIds: { $exists: false } },
+        ];
+        dupFilter.categoryId = null;
+      }
+
+      const existing = await Brand.findOne(dupFilter);
 
       if (existing) {
         return res.status(400).json({
           success: false,
-          message: `Brand '${cleanName}' already exists under one of the selected categories`,
+          message: currentCatIds.length > 0
+            ? `Brand '${cleanName}' already exists under one of the selected categories`
+            : `Standalone brand '${cleanName}' already exists`,
         });
       }
       brand.name = cleanName;

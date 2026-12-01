@@ -1,5 +1,5 @@
 const express = require('express')
-const { addProduct, makeProductVisibleOrHiddenForApp, getProducts, getProductById, updateProduct, deleteProduct, getAdminProducts, getAdminProductById, 
+const { addProduct, makeProductVisibleOrHiddenForApp, toggleTopSellingProduct, getProducts, getProductById, updateProduct, deleteProduct, getAdminProducts, getAdminProductById, 
     getProductsForUser, getCategoriesForAdmin,  getCategories, addProductForSupplier, getAdminProductsForSupplier,getAdminProductByIdForSupplier, updateProductForSupplier, deleteProductForSupplier, getCategoriesForSupplier, transferSupplierProductToCustomer } = require('../../controllers/common/product.controller')
 const multer = require("multer");
 const { storage } = require("../../utils/cloudinary");
@@ -11,6 +11,7 @@ const adminProductRouter = express.Router()
 // admin product routes
 adminProductRouter.post('/addProduct', upload.fields([{ name: 'image' }]),addProduct)
 adminProductRouter.put('/makeProductVisibleOrHiddenForApp/:id', makeProductVisibleOrHiddenForApp)
+adminProductRouter.put('/toggleTopSelling/:id', toggleTopSellingProduct)
 adminProductRouter.put('/updateProduct/:id',upload.fields([{ name: 'image' }]),updateProduct)
 adminProductRouter.delete('/deleteProduct/:id',deleteProduct)
 adminProductRouter.get('/getProducts',getAdminProducts)
@@ -32,13 +33,20 @@ userProductRouter.get('/getProductsCategories',getCategories)
 // supplier product categories
 adminProductRouter.get('/getProductsCategoriesForSupplier',getCategoriesForSupplier)
 
+const markTopSellingDefault = (req, _res, next) => {
+  req.topSellingOnlyDefault = true;
+  next();
+};
+
 adminProductRouter.get('/getProductById/:id',getAdminProductById)
 userProductRouter.get('/getProducts/:userId',getProducts)
-userProductRouter.get('/getAllProducts/:userId',getProducts)
+userProductRouter.get('/getAllProducts/:userId', markTopSellingDefault, getProducts)
+userProductRouter.get('/topSelling/:userId', markTopSellingDefault, getProducts)
 userProductRouter.get('/getProductById/:id/:userId',getProductById)
 userProductRouter.get('/getProductById/:id',getProductById)
 userProductRouter.get('/getProducts',getProductsForUser)
-userProductRouter.get('/getAllProducts',getProductsForUser)
+userProductRouter.get('/getAllProducts', markTopSellingDefault, getProductsForUser)
+userProductRouter.get('/topSelling', markTopSellingDefault, getProductsForUser)
  
  
 module.exports = {userProductRouter,adminProductRouter}

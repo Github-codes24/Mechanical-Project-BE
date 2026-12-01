@@ -34,7 +34,8 @@ const productSchema = new mongoose.Schema(
     },
     category: {
       type: String,
-      required: true,
+      default: null,
+      trim: true,
     },
     categoryId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -170,6 +171,11 @@ const productSchema = new mongoose.Schema(
     isVisible: {
       type: Boolean,
       default: true,
+    },
+    isTopSelling: {
+      type: Boolean,
+      default: false,
+      index: true,
     },
     points: {
       type: Number,

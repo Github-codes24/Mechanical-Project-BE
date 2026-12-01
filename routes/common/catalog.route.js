@@ -7,6 +7,7 @@ const {
   getPublicSubCategories,
   getPublicBrands,
   getPublicProducts,
+  explorePublicCatalog,
 } = require("../../controllers/common/catalog.controller");
 
 const publicCatalogRouter = express.Router();
@@ -49,6 +50,10 @@ publicCatalogRouter.get("/brands/:categoryId", (req, res, next) => {
 
 // 6. Public Products Catalog (search, filter, sort, price resolution)
 publicCatalogRouter.get("/products", getPublicProducts);
+
+// 7. Unified Dynamic Catalog Drill-down (Brands -> Categories/DirectProducts -> SubCategories/DirectProducts -> Products)
+publicCatalogRouter.get("/explore", explorePublicCatalog);
+publicCatalogRouter.get("/drilldown", explorePublicCatalog);
 
 module.exports = { publicCatalogRouter };
 

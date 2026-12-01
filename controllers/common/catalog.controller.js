@@ -7,6 +7,114 @@ const Banner = require("../../models/bannerModel");
 const User = require("../../models/userModel");
 const { resolveProductPrice, formatIndianCurrency, buildUserProductPriceFields } = require("../../utils/productPricingHelper");
 
+const escapeRegex = (val = "") => String(val).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const buildEmptyFieldFilter = (idField, nameField) => ({
+  $and: [
+    { [idField]: null },
+    { $or: [{ [nameField]: null }, { [nameField]: "" }, { [nameField]: { $exists: false } }] },
+  ],
+});
+
+const resolveEntityByIdOrName = async (Model, identifier) => {
+  const clean = (identifier || "").toString().trim();
+  if (!clean || clean === "all" || clean === "null") return null;
+  if (mongoose.isValidObjectId(clean)) {
+    const byId = await Model.findById(clean).lean();
+    if (byId) return byId;
+  }
+  return Model.findOne({ name: new RegExp(`^${escapeRegex(clean)}$`, "i") }).lean();
+};
+
+const buildBrandFilter = (targetBrand, foundBrand = null) => {
+  const clean = (targetBrand || "").toString().trim();
+  if (!clean || clean === "all" || clean === "null") return null;
+
+  const orClauses = [];
+  if (foundBrand) {
+    orClauses.push({ brandId: foundBrand._id });
+    if (foundBrand.name) {
+      orClauses.push({ brand: new RegExp(`^${escapeRegex(foundBrand.name)}$`, "i") });
+    }
+  } else if (mongoose.isValidObjectId(clean)) {
+    orClauses.push({ brandId: new mongoose.Types.ObjectId(clean) });
+    orClauses.push({ brand: clean });
+  } else {
+    orClauses.push({ brand: new RegExp(`^${escapeRegex(clean)}$`, "i") });
+  }
+
+  return orClauses.length === 1 ? orClauses[0] : { $or: orClauses };
+};
+
+const buildCategoryFilter = (targetCategory, foundCategory = null) => {
+  const clean = (targetCategory || "").toString().trim();
+  if (!clean || clean === "all" || clean === "null") return null;
+
+  const orClauses = [];
+  if (foundCategory) {
+    orClauses.push({ categoryId: foundCategory._id });
+    if (foundCategory.name) {
+      orClauses.push({ category: new RegExp(`^${escapeRegex(foundCategory.name)}$`, "i") });
+    }
+  } else if (mongoose.isValidObjectId(clean)) {
+    orClauses.push({ categoryId: new mongoose.Types.ObjectId(clean) });
+    orClauses.push({ category: clean });
+  } else {
+    orClauses.push({ category: new RegExp(`^${escapeRegex(clean)}$`, "i") });
+  }
+
+  return orClauses.length === 1 ? orClauses[0] : { $or: orClauses };
+};
+
+const buildSubCategoryFilter = (targetSubCategory, foundSubCategory = null) => {
+  const clean = (targetSubCategory || "").toString().trim();
+  if (!clean || clean === "all" || clean === "null") return null;
+
+  const orClauses = [];
+  if (foundSubCategory) {
+    orClauses.push({ subCategoryId: foundSubCategory._id });
+    if (foundSubCategory.name) {
+      orClauses.push({ subCategory: new RegExp(`^${escapeRegex(foundSubCategory.name)}$`, "i") });
+    }
+  } else if (mongoose.isValidObjectId(clean)) {
+    orClauses.push({ subCategoryId: new mongoose.Types.ObjectId(clean) });
+    orClauses.push({ subCategory: clean });
+  } else {
+    orClauses.push({ subCategory: new RegExp(`^${escapeRegex(clean)}$`, "i") });
+  }
+
+  return orClauses.length === 1 ? orClauses[0] : { $or: orClauses };
+};
+
+const formatCatalogProduct = (p, resolvedType) => {
+  const resolved = resolveProductPrice(p, resolvedType, "withTax");
+  return {
+    _id: p._id,
+    name: p.name,
+    brand: p.brand,
+    brandId: p.brandId || null,
+    category: p.category || null,
+    categoryId: p.categoryId || null,
+    subCategory: p.subCategory || null,
+    subCategoryId: p.subCategoryId || null,
+    model: p.model,
+    hsnCode: p.hsnCode,
+    unitPerBox: p.unitPerBox,
+    stock: p.stock ?? 0,
+    isTopSelling: Boolean(p.isTopSelling),
+    image: p.image || [],
+    ...buildUserProductPriceFields(p, resolvedType),
+    pricing: resolved.pricing,
+  };
+};
+
+const resolveDisplayMode = (hasChildren, hasDirectProducts, childType) => {
+  if (hasChildren && hasDirectProducts) return "mixed";
+  if (hasChildren) return `${childType}_only`;
+  if (hasDirectProducts) return "products_only";
+  return "empty";
+};
+
 /**
  * Helper to resolve customer type for pricing
  */
@@ -369,7 +477,8 @@ const getPublicCatalogTree = async (req, res) => {
 
 /**
  * GET /api/public/catalog/categories
- * Public endpoint to get paginated categories with search and product counts
+ * Public endpoint to get paginated categories with search, product counts,
+ * and (when filtered by brand) any direct brand products that have no category.
  */
 const getPublicCategories = async (req, res) => {
   try {
@@ -381,27 +490,31 @@ const getPublicCategories = async (req, res) => {
       sortOrder = 1,
       brandId,
       brand,
+      productsLimit = 50,
+      userId,
+      customerType,
     } = req.query;
     const currentPage = Math.max(1, parseInt(page, 10) || 1);
     const pageSize = Math.max(1, Math.min(100, parseInt(limit, 10) || 20));
+    const directProdLimit = Math.max(1, Math.min(100, parseInt(productsLimit, 10) || 50));
     const parsedOrder = parseInt(sortOrder, 10) === -1 ? -1 : 1;
+    const cleanSearch = (search || "").toString().trim();
 
     const matchConditions = {};
-    if (search && search.trim()) {
-      matchConditions.name = { $regex: search.trim(), $options: "i" };
+    if (cleanSearch) {
+      matchConditions.name = { $regex: cleanSearch, $options: "i" };
     }
 
-    // Optional Brand filter: return only categories linked to or containing products of this brand
     const targetBrand = (brandId || brand || "").toString().trim();
-    if (targetBrand && targetBrand !== "all") {
+    const hasBrandFilter = Boolean(targetBrand && targetBrand !== "all" && targetBrand !== "null");
+    let foundBrand = null;
+    let brandProductFilter = null;
+
+    if (hasBrandFilter) {
+      foundBrand = await resolveEntityByIdOrName(Brand, targetBrand);
+      brandProductFilter = buildBrandFilter(targetBrand, foundBrand);
+
       let catIds = [];
-      let foundBrand = null;
-      if (mongoose.isValidObjectId(targetBrand)) {
-        foundBrand = await Brand.findById(targetBrand).lean();
-      }
-      if (!foundBrand) {
-        foundBrand = await Brand.findOne({ name: new RegExp(`^${targetBrand}$`, "i") }).lean();
-      }
       if (foundBrand) {
         if (Array.isArray(foundBrand.categoryIds) && foundBrand.categoryIds.length > 0) {
           catIds = catIds.concat(foundBrand.categoryIds);
@@ -409,37 +522,83 @@ const getPublicCategories = async (req, res) => {
         if (foundBrand.categoryId) {
           catIds.push(foundBrand.categoryId);
         }
+        if (Array.isArray(foundBrand.categories)) {
+          foundBrand.categories.forEach((c) => {
+            if (c?.categoryId) catIds.push(c.categoryId);
+          });
+        }
       }
-      // Also discover categories from products with this brand
-      const productCatIds = await Product.distinct("categoryId", {
-        isVisible: { $ne: false },
-        $or: [
-          mongoose.isValidObjectId(targetBrand) ? { brandId: new mongoose.Types.ObjectId(targetBrand) } : null,
-          { brand: new RegExp(`^${targetBrand}$`, "i") },
-        ].filter(Boolean),
-      });
+
+      const [productCatIds, productCatNames] = await Promise.all([
+        Product.distinct("categoryId", { isVisible: { $ne: false }, ...brandProductFilter }),
+        Product.distinct("category", { isVisible: { $ne: false }, ...brandProductFilter }),
+      ]);
+
       catIds = Array.from(
-        new Set([...catIds.map((id) => id.toString()), ...productCatIds.filter(Boolean).map((id) => id.toString())])
+        new Set([...catIds.filter(Boolean).map((id) => id.toString()), ...productCatIds.filter(Boolean).map((id) => id.toString())])
       )
         .filter((id) => mongoose.isValidObjectId(id))
         .map((id) => new mongoose.Types.ObjectId(id));
 
-      matchConditions._id = { $in: catIds };
-    }
+      const cleanCatNames = productCatNames
+        .filter((n) => typeof n === "string" && n.trim() !== "")
+        .map((n) => new RegExp(`^${escapeRegex(n.trim())}$`, "i"));
 
-    const prodCountMatch = { isVisible: { $ne: false } };
-    if (targetBrand && targetBrand !== "all") {
-      if (mongoose.isValidObjectId(targetBrand)) {
-        prodCountMatch.$or = [
-          { brandId: new mongoose.Types.ObjectId(targetBrand) },
-          { brand: targetBrand },
-        ];
+      const brandCatOr = [];
+      if (catIds.length > 0) brandCatOr.push({ _id: { $in: catIds } });
+      if (cleanCatNames.length > 0) brandCatOr.push({ name: { $in: cleanCatNames } });
+
+      if (brandCatOr.length === 0) {
+        matchConditions._id = { $in: [] };
+      } else if (brandCatOr.length === 1) {
+        Object.assign(matchConditions, brandCatOr[0]);
       } else {
-        prodCountMatch.brand = new RegExp(`^${targetBrand}$`, "i");
+        matchConditions.$and = [...(cleanSearch ? [{ name: matchConditions.name }] : []), { $or: brandCatOr }];
+        delete matchConditions.name;
       }
     }
 
-    const [categories, totalCategories, categoryProductCounts, categorySubCountData] = await Promise.all([
+    const prodCountMatch = {
+      isVisible: { $ne: false },
+      ...(brandProductFilter || {}),
+    };
+
+    // Build query for direct products (products linked to this brand WITHOUT any category)
+    let directProductsPromise = Promise.resolve([]);
+    let directProductCountPromise = Promise.resolve(0);
+    if (hasBrandFilter && brandProductFilter) {
+      const directMatchParts = [
+        { isVisible: { $ne: false } },
+        brandProductFilter,
+        buildEmptyFieldFilter("categoryId", "category"),
+      ];
+      if (cleanSearch) {
+        directMatchParts.push({
+          $or: [
+            { name: { $regex: cleanSearch, $options: "i" } },
+            { model: { $regex: cleanSearch, $options: "i" } },
+            { description: { $regex: cleanSearch, $options: "i" } },
+          ],
+        });
+      }
+      const directFilter = { $and: directMatchParts };
+      directProductsPromise = Product.find(directFilter)
+        .sort({ createdAt: -1 })
+        .limit(directProdLimit)
+        .lean();
+      directProductCountPromise = Product.countDocuments(directFilter);
+    }
+
+    const [
+      categories,
+      totalCategories,
+      categoryProductCounts,
+      categoryDirectCounts,
+      categorySubCountData,
+      rawDirectProducts,
+      directProductCount,
+      resolvedType,
+    ] = await Promise.all([
       Category.find(matchConditions)
         .sort({ [sortBy]: parsedOrder })
         .skip((currentPage - 1) * pageSize)
@@ -455,7 +614,22 @@ const getPublicCategories = async (req, res) => {
               { $group: { _id: "$categoryId", count: { $sum: 1 } } },
             ],
             byName: [
-              { $match: { category: { $ne: null } } },
+              { $match: { category: { $nin: [null, ""] } } },
+              { $group: { _id: { $toLower: "$category" }, count: { $sum: 1 } } },
+            ],
+          },
+        },
+      ]),
+      Product.aggregate([
+        { $match: { ...prodCountMatch, ...buildEmptyFieldFilter("subCategoryId", "subCategory") } },
+        {
+          $facet: {
+            byId: [
+              { $match: { categoryId: { $ne: null } } },
+              { $group: { _id: "$categoryId", count: { $sum: 1 } } },
+            ],
+            byName: [
+              { $match: { category: { $nin: [null, ""] } } },
               { $group: { _id: { $toLower: "$category" }, count: { $sum: 1 } } },
             ],
           },
@@ -469,51 +643,77 @@ const getPublicCategories = async (req, res) => {
               { $group: { _id: "$categoryId", count: { $sum: 1 } } },
             ],
             byName: [
-              { $match: { categoryName: { $ne: null } } },
+              { $match: { categoryName: { $nin: [null, ""] } } },
               { $group: { _id: { $toLower: "$categoryName" }, count: { $sum: 1 } } },
             ],
           },
         },
       ]),
+      directProductsPromise,
+      directProductCountPromise,
+      resolveCustomerType(userId, customerType),
     ]);
 
-    const catCountMap = new Map();
-    (categoryProductCounts[0]?.byId || []).forEach((item) => {
-      if (item._id) catCountMap.set(item._id.toString(), item.count);
-    });
-    (categoryProductCounts[0]?.byName || []).forEach((item) => {
-      if (item._id) {
-        const existing = catCountMap.get(item._id) || 0;
-        catCountMap.set(item._id, Math.max(existing, item.count));
-      }
+    const buildFacetMap = (facetResult) => {
+      const map = new Map();
+      (facetResult?.[0]?.byId || []).forEach((item) => {
+        if (item._id) map.set(item._id.toString(), item.count);
+      });
+      (facetResult?.[0]?.byName || []).forEach((item) => {
+        if (item._id) {
+          const existing = map.get(item._id) || 0;
+          map.set(item._id, Math.max(existing, item.count));
+        }
+      });
+      return map;
+    };
+
+    const catCountMap = buildFacetMap(categoryProductCounts);
+    const catDirectCountMap = buildFacetMap(categoryDirectCounts);
+    const subCatCountPerCategoryMap = buildFacetMap(categorySubCountData);
+
+    const enriched = categories.map((c) => {
+      const subCount =
+        subCatCountPerCategoryMap.get(c._id.toString()) ||
+        subCatCountPerCategoryMap.get(c.name.toLowerCase()) ||
+        0;
+      const directInCat =
+        catDirectCountMap.get(c._id.toString()) || catDirectCountMap.get(c.name.toLowerCase()) || 0;
+
+      return {
+        _id: c._id,
+        name: c.name,
+        image: c.image || null,
+        productCount: catCountMap.get(c._id.toString()) || catCountMap.get(c.name.toLowerCase()) || 0,
+        subcategoryCount: subCount,
+        subcategoriesCount: subCount,
+        directProductCount: directInCat,
+        hasSubCategories: subCount > 0,
+        hasDirectProducts: directInCat > 0,
+        displayMode: resolveDisplayMode(subCount > 0, directInCat > 0, "subcategories"),
+        createdAt: c.createdAt,
+      };
     });
 
-    const subCatCountPerCategoryMap = new Map();
-    (categorySubCountData[0]?.byId || []).forEach((item) => {
-      if (item._id) subCatCountPerCategoryMap.set(item._id.toString(), item.count);
-    });
-    (categorySubCountData[0]?.byName || []).forEach((item) => {
-      if (item._id) {
-        const existing = subCatCountPerCategoryMap.get(item._id) || 0;
-        subCatCountPerCategoryMap.set(item._id, Math.max(existing, item.count));
-      }
-    });
-
-    const enriched = categories.map((c) => ({
-      _id: c._id,
-      name: c.name,
-      image: c.image || null,
-      productCount: catCountMap.get(c._id.toString()) || catCountMap.get(c.name.toLowerCase()) || 0,
-      subcategoryCount: subCatCountPerCategoryMap.get(c._id.toString()) || subCatCountPerCategoryMap.get(c.name.toLowerCase()) || 0,
-      subcategoriesCount: subCatCountPerCategoryMap.get(c._id.toString()) || subCatCountPerCategoryMap.get(c.name.toLowerCase()) || 0,
-      createdAt: c.createdAt,
-    }));
+    const directProducts = rawDirectProducts.map((p) => formatCatalogProduct(p, resolvedType));
+    const hasCategories = totalCategories > 0;
+    const hasDirectProducts = directProductCount > 0;
 
     return res.status(200).json({
       success: true,
       message: "Categories fetched successfully",
       data: enriched,
       categories: enriched,
+      directProducts,
+      products: directProducts,
+      directProductCount,
+      hasCategories,
+      hasDirectProducts,
+      displayMode: resolveDisplayMode(hasCategories, hasDirectProducts, "categories"),
+      brand: foundBrand
+        ? { _id: foundBrand._id, name: foundBrand.name, image: foundBrand.image || null }
+        : null,
+      customerTier: resolvedType,
       total: totalCategories,
       currentPage,
       totalPages: Math.ceil(totalCategories / pageSize) || (totalCategories === 0 ? 0 : 1),
@@ -598,44 +798,107 @@ const getPublicCategoryById = async (req, res) => {
 
 /**
  * GET /api/public/catalog/subcategories
- * Public endpoint to list subcategories with optional category filter
+ * Public endpoint to list subcategories with optional category & brand filter,
+ * plus any direct products inside the category that have no subcategory.
  */
 const getPublicSubCategories = async (req, res) => {
   try {
-    const { categoryId, categoryName, brandId, brand, search = "", page = 1, limit = 50 } = req.query;
-    const filter = {};
+    const {
+      categoryId,
+      categoryName,
+      category,
+      brandId,
+      brand,
+      search = "",
+      page = 1,
+      limit = 50,
+      productsLimit = 50,
+      userId,
+      customerType,
+    } = req.query;
 
-    if (categoryId && mongoose.isValidObjectId(categoryId)) {
-      filter.categoryId = new mongoose.Types.ObjectId(categoryId);
-    } else if (categoryName && categoryName.trim()) {
-      filter.categoryName = { $regex: new RegExp(`^${categoryName.trim()}$`, "i") };
+    const filter = {};
+    const targetCategory = (categoryId || categoryName || category || "").toString().trim();
+    const hasCategoryFilter = Boolean(targetCategory && targetCategory !== "all" && targetCategory !== "null");
+    const foundCategory = hasCategoryFilter ? await resolveEntityByIdOrName(Category, targetCategory) : null;
+
+    if (hasCategoryFilter) {
+      if (foundCategory) {
+        filter.$or = [
+          { categoryId: foundCategory._id },
+          { categoryName: new RegExp(`^${escapeRegex(foundCategory.name)}$`, "i") },
+        ];
+      } else if (mongoose.isValidObjectId(targetCategory)) {
+        filter.categoryId = new mongoose.Types.ObjectId(targetCategory);
+      } else {
+        filter.categoryName = new RegExp(`^${escapeRegex(targetCategory)}$`, "i");
+      }
     }
 
-    if (search && search.trim()) {
-      filter.$or = [
-        { name: { $regex: search.trim(), $options: "i" } },
-        { categoryName: { $regex: search.trim(), $options: "i" } },
+    const cleanSearch = (search || "").toString().trim();
+    if (cleanSearch) {
+      const searchOr = [
+        { name: { $regex: cleanSearch, $options: "i" } },
+        { categoryName: { $regex: cleanSearch, $options: "i" } },
       ];
+      if (filter.$or) {
+        filter.$and = [{ $or: filter.$or }, { $or: searchOr }];
+        delete filter.$or;
+      } else {
+        filter.$or = searchOr;
+      }
     }
 
     const currentPage = Math.max(1, parseInt(page, 10) || 1);
     const pageSize = Math.max(1, Math.min(100, parseInt(limit, 10) || 50));
+    const directProdLimit = Math.max(1, Math.min(100, parseInt(productsLimit, 10) || 50));
 
-    // Optional brand scoping on product counts
-    const prodCountMatch = { isVisible: { $ne: false } };
     const targetBrand = (brandId || brand || "").toString().trim();
-    if (targetBrand && targetBrand !== "all") {
-      if (mongoose.isValidObjectId(targetBrand)) {
-        prodCountMatch.$or = [
-          { brandId: new mongoose.Types.ObjectId(targetBrand) },
-          { brand: targetBrand },
-        ];
-      } else {
-        prodCountMatch.brand = new RegExp(`^${targetBrand}$`, "i");
+    const hasBrandFilter = Boolean(targetBrand && targetBrand !== "all" && targetBrand !== "null");
+    const foundBrand = hasBrandFilter ? await resolveEntityByIdOrName(Brand, targetBrand) : null;
+    const brandProductFilter = hasBrandFilter ? buildBrandFilter(targetBrand, foundBrand) : null;
+    const categoryProductFilter = hasCategoryFilter ? buildCategoryFilter(targetCategory, foundCategory) : null;
+
+    const prodCountMatch = {
+      isVisible: { $ne: false },
+      ...(brandProductFilter || {}),
+    };
+
+    // Direct products within this category (+ optional brand) that have NO subCategory
+    let directProductsPromise = Promise.resolve([]);
+    let directProductCountPromise = Promise.resolve(0);
+    if (hasCategoryFilter && categoryProductFilter) {
+      const directMatchParts = [
+        { isVisible: { $ne: false } },
+        categoryProductFilter,
+        buildEmptyFieldFilter("subCategoryId", "subCategory"),
+      ];
+      if (brandProductFilter) directMatchParts.push(brandProductFilter);
+      if (cleanSearch) {
+        directMatchParts.push({
+          $or: [
+            { name: { $regex: cleanSearch, $options: "i" } },
+            { model: { $regex: cleanSearch, $options: "i" } },
+            { description: { $regex: cleanSearch, $options: "i" } },
+          ],
+        });
       }
+      const directFilter = { $and: directMatchParts };
+      directProductsPromise = Product.find(directFilter)
+        .sort({ createdAt: -1 })
+        .limit(directProdLimit)
+        .lean();
+      directProductCountPromise = Product.countDocuments(directFilter);
     }
 
-    const [subcategories, total, subCategoryProductCounts] = await Promise.all([
+    const [
+      subcategories,
+      total,
+      subCategoryProductCounts,
+      rawDirectProducts,
+      directProductCount,
+      resolvedType,
+    ] = await Promise.all([
       SubCategory.find(filter)
         .sort({ name: 1 })
         .skip((currentPage - 1) * pageSize)
@@ -651,12 +914,15 @@ const getPublicSubCategories = async (req, res) => {
               { $group: { _id: "$subCategoryId", count: { $sum: 1 } } },
             ],
             byName: [
-              { $match: { subCategory: { $ne: null } } },
+              { $match: { subCategory: { $nin: [null, ""] } } },
               { $group: { _id: { $toLower: "$subCategory" }, count: { $sum: 1 } } },
             ],
           },
         },
       ]),
+      directProductsPromise,
+      directProductCountPromise,
+      resolveCustomerType(userId, customerType),
     ]);
 
     const subCatCountMap = new Map();
@@ -675,11 +941,28 @@ const getPublicSubCategories = async (req, res) => {
       productCount: subCatCountMap.get(s._id.toString()) || subCatCountMap.get(s.name.toLowerCase()) || 0,
     }));
 
+    const directProducts = rawDirectProducts.map((p) => formatCatalogProduct(p, resolvedType));
+    const hasSubCategories = total > 0;
+    const hasDirectProducts = directProductCount > 0;
+
     return res.status(200).json({
       success: true,
       message: "Subcategories fetched successfully",
       data: enrichedSubcategories,
       subcategories: enrichedSubcategories,
+      directProducts,
+      products: directProducts,
+      directProductCount,
+      hasSubCategories,
+      hasDirectProducts,
+      displayMode: resolveDisplayMode(hasSubCategories, hasDirectProducts, "subcategories"),
+      category: foundCategory
+        ? { _id: foundCategory._id, name: foundCategory.name, image: foundCategory.image || null }
+        : null,
+      brand: foundBrand
+        ? { _id: foundBrand._id, name: foundBrand.name, image: foundBrand.image || null }
+        : null,
+      customerTier: resolvedType,
       count: enrichedSubcategories.length,
       total,
       currentPage,
@@ -697,7 +980,7 @@ const getPublicSubCategories = async (req, res) => {
 
 /**
  * GET /api/public/catalog/brands
- * Public endpoint to list brands with optional category filter
+ * Public endpoint to list brands with category/direct product counts and displayMode
  */
 const getPublicBrands = async (req, res) => {
   try {
@@ -712,7 +995,7 @@ const getPublicBrands = async (req, res) => {
         { "categories.categoryId": catObjId },
       ];
     } else if (categoryName && categoryName.trim()) {
-      const reg = new RegExp(`^${categoryName.trim()}$`, "i");
+      const reg = new RegExp(`^${escapeRegex(categoryName.trim())}$`, "i");
       filter.$or = [{ categoryName: reg }, { "categories.categoryName": reg }];
     }
 
@@ -723,21 +1006,118 @@ const getPublicBrands = async (req, res) => {
     const currentPage = Math.max(1, parseInt(page, 10) || 1);
     const pageSize = Math.max(1, Math.min(100, parseInt(limit, 10) || 50));
 
-    const [brands, total] = await Promise.all([
+    const [brands, total, productStats] = await Promise.all([
       Brand.find(filter)
         .sort({ name: 1 })
         .skip((currentPage - 1) * pageSize)
         .limit(pageSize)
         .lean(),
       Brand.countDocuments(filter),
+      Product.aggregate([
+        { $match: { isVisible: { $ne: false } } },
+        {
+          $project: {
+            brandId: 1,
+            brandLower: { $toLower: { $ifNull: ["$brand", ""] } },
+            isDirect: {
+              $and: [
+                { $eq: [{ $ifNull: ["$categoryId", null] }, null] },
+                { $in: [{ $ifNull: ["$category", ""] }, ["", null]] },
+              ],
+            },
+            catKey: {
+              $cond: [
+                { $ne: [{ $ifNull: ["$categoryId", null] }, null] },
+                { $toString: "$categoryId" },
+                { $toLower: { $ifNull: ["$category", ""] } },
+              ],
+            },
+          },
+        },
+        {
+          $facet: {
+            byId: [
+              { $match: { brandId: { $ne: null } } },
+              {
+                $group: {
+                  _id: { $toString: "$brandId" },
+                  totalProducts: { $sum: 1 },
+                  directProducts: { $sum: { $cond: ["$isDirect", 1, 0] } },
+                  catKeys: { $addToSet: "$catKey" },
+                },
+              },
+            ],
+            byName: [
+              { $match: { brandLower: { $ne: "" } } },
+              {
+                $group: {
+                  _id: "$brandLower",
+                  totalProducts: { $sum: 1 },
+                  directProducts: { $sum: { $cond: ["$isDirect", 1, 0] } },
+                  catKeys: { $addToSet: "$catKey" },
+                },
+              },
+            ],
+          },
+        },
+      ]),
     ]);
+
+    const statsMap = new Map();
+    const mergeStats = (entries = []) => {
+      entries.forEach((entry) => {
+        if (!entry._id) return;
+        statsMap.set(entry._id, {
+          totalProducts: entry.totalProducts || 0,
+          directProducts: entry.directProducts || 0,
+          catKeys: (entry.catKeys || []).filter((k) => k && k !== ""),
+        });
+      });
+    };
+    mergeStats(productStats[0]?.byId);
+    mergeStats(productStats[0]?.byName);
+
+    const enrichedBrands = brands.map((b) => {
+      const idStats = statsMap.get(b._id.toString());
+      const nameStats = statsMap.get((b.name || "").toLowerCase());
+      const linkedCatCount = new Set(
+        [
+          ...(Array.isArray(b.categoryIds) ? b.categoryIds.map((id) => id.toString()) : []),
+          b.categoryId ? b.categoryId.toString() : null,
+          ...(idStats?.catKeys || []),
+          ...(nameStats?.catKeys || []),
+        ].filter(Boolean)
+      ).size;
+
+      const directProductCount = Math.max(
+        idStats?.directProducts || 0,
+        nameStats?.directProducts || 0
+      );
+      const productCount = Math.max(
+        idStats?.totalProducts || 0,
+        nameStats?.totalProducts || 0
+      );
+      const hasCategories = linkedCatCount > 0;
+      const hasDirectProducts = directProductCount > 0;
+
+      return {
+        ...b,
+        categoryCount: linkedCatCount,
+        categoriesCount: linkedCatCount,
+        directProductCount,
+        productCount,
+        hasCategories,
+        hasDirectProducts,
+        displayMode: resolveDisplayMode(hasCategories, hasDirectProducts, "categories"),
+      };
+    });
 
     return res.status(200).json({
       success: true,
       message: "Brands fetched successfully",
-      data: brands,
-      brands,
-      count: brands.length,
+      data: enrichedBrands,
+      brands: enrichedBrands,
+      count: enrichedBrands.length,
       total,
       currentPage,
       totalPages: Math.ceil(total / pageSize) || (total === 0 ? 0 : 1),
@@ -774,6 +1154,12 @@ const getPublicProducts = async (req, res) => {
       sort,
       userId,
       customerType,
+      directOnly,
+      uncategorizedOnly,
+      withoutCategory,
+      withoutSubCategory,
+      isTopSelling,
+      topSellingOnly,
     } = req.query;
 
     const currentPage = Math.max(1, parseInt(page, 10) || 1);
@@ -781,57 +1167,43 @@ const getPublicProducts = async (req, res) => {
 
     const matchConditions = [{ isVisible: { $ne: false } }];
 
-    // Brand filter
-    const targetBrand = (brandId || brand || "").trim();
+    const targetBrand = (brandId || brand || "").toString().trim();
     if (targetBrand && targetBrand !== "all" && targetBrand !== "null") {
-      if (mongoose.isValidObjectId(targetBrand)) {
-        matchConditions.push({
-          $or: [
-            { brandId: new mongoose.Types.ObjectId(targetBrand) },
-            { brand: targetBrand },
-          ],
-        });
-      } else {
-        matchConditions.push({ brand: { $regex: new RegExp(`^${targetBrand}$`, "i") } });
-      }
+      const foundBrand = await resolveEntityByIdOrName(Brand, targetBrand);
+      const brandFilter = buildBrandFilter(targetBrand, foundBrand);
+      if (brandFilter) matchConditions.push(brandFilter);
     }
 
-    // Category filter
-    const targetCategory = (categoryId || category || "").trim();
+    const targetCategory = (categoryId || category || "").toString().trim();
     if (targetCategory && targetCategory !== "all" && targetCategory !== "null") {
-      if (mongoose.isValidObjectId(targetCategory)) {
-        matchConditions.push({
-          $or: [
-            { categoryId: new mongoose.Types.ObjectId(targetCategory) },
-            { category: targetCategory },
-          ],
-        });
-      } else {
-        matchConditions.push({ category: { $regex: new RegExp(`^${targetCategory}$`, "i") } });
-      }
+      const foundCat = await resolveEntityByIdOrName(Category, targetCategory);
+      const catFilter = buildCategoryFilter(targetCategory, foundCat);
+      if (catFilter) matchConditions.push(catFilter);
     }
 
-    // Subcategory filter
-    const targetSubCategory = (subCategoryId || subCategory || "").trim();
+    const targetSubCategory = (subCategoryId || subCategory || "").toString().trim();
     if (targetSubCategory && targetSubCategory !== "all" && targetSubCategory !== "null") {
-      if (mongoose.isValidObjectId(targetSubCategory)) {
-        matchConditions.push({
-          $or: [
-            { subCategoryId: new mongoose.Types.ObjectId(targetSubCategory) },
-            { subCategory: targetSubCategory },
-          ],
-        });
-      } else {
-        matchConditions.push({ subCategory: { $regex: new RegExp(`^${targetSubCategory}$`, "i") } });
-      }
+      const foundSub = await resolveEntityByIdOrName(SubCategory, targetSubCategory);
+      const subFilter = buildSubCategoryFilter(targetSubCategory, foundSub);
+      if (subFilter) matchConditions.push(subFilter);
     }
 
-    // Model filter
+    const isDirect = directOnly === "true" || directOnly === true || uncategorizedOnly === "true";
+    if (withoutCategory === "true" || (isDirect && !targetCategory && !targetSubCategory)) {
+      matchConditions.push(buildEmptyFieldFilter("categoryId", "category"));
+    }
+    if (withoutSubCategory === "true" || (isDirect && targetCategory && !targetSubCategory)) {
+      matchConditions.push(buildEmptyFieldFilter("subCategoryId", "subCategory"));
+    }
+
+    if (isTopSelling === "true" || topSellingOnly === "true") {
+      matchConditions.push({ isTopSelling: true });
+    }
+
     if (model && model.trim()) {
       matchConditions.push({ model: { $regex: model.trim(), $options: "i" } });
     }
 
-    // Keyword Search
     const cleanSearch = (search || "").trim();
     if (cleanSearch) {
       matchConditions.push({
@@ -846,7 +1218,6 @@ const getPublicProducts = async (req, res) => {
       });
     }
 
-    // Price range
     if (minPrice !== undefined && minPrice !== "" && !isNaN(minPrice)) {
       matchConditions.push({ price: { $gte: parseFloat(minPrice) } });
     }
@@ -856,7 +1227,6 @@ const getPublicProducts = async (req, res) => {
 
     const finalMatch = matchConditions.length === 1 ? matchConditions[0] : { $and: matchConditions };
 
-    // Sorting
     const sortStage = {};
     if (sort === "lowprice") sortStage.price = 1;
     else if (sort === "highprice") sortStage.price = -1;
@@ -873,27 +1243,7 @@ const getPublicProducts = async (req, res) => {
       resolveCustomerType(userId, customerType),
     ]);
 
-    const mappedProducts = products.map((p) => {
-      const resolved = resolveProductPrice(p, resolvedType, "withTax");
-      return {
-        _id: p._id,
-        name: p.name,
-        brand: p.brand,
-        brandId: p.brandId,
-        category: p.category,
-        categoryId: p.categoryId,
-        subCategory: p.subCategory,
-        subCategoryId: p.subCategoryId,
-        model: p.model,
-        hsnCode: p.hsnCode,
-        unitPerBox: p.unitPerBox,
-        stock: p.stock ?? 0,
-        image: p.image || [],
-        ...buildUserProductPriceFields(p, resolvedType),
-        pricing: resolved.pricing,
-      };
-    });
-
+    const mappedProducts = products.map((p) => formatCatalogProduct(p, resolvedType));
     const totalPages = Math.ceil(totalProducts / pageSize) || (totalProducts === 0 ? 0 : 1);
 
     return res.status(200).json({
@@ -919,6 +1269,42 @@ const getPublicProducts = async (req, res) => {
   }
 };
 
+/**
+ * GET /api/public/catalog/explore (alias: /drilldown)
+ * Unified dynamic catalog drill-down endpoint:
+ * - No params -> returns Brands
+ * - brandId / brand -> returns Categories + Direct brand products (displayMode: categories_only | products_only | mixed | empty)
+ * - categoryId / category -> returns SubCategories + Direct category products (displayMode: subcategories_only | products_only | mixed | empty)
+ * - subCategoryId / subCategory -> returns Products
+ */
+const explorePublicCatalog = async (req, res) => {
+  try {
+    const { brandId, brand, categoryId, category, categoryName, subCategoryId, subCategory } = req.query;
+
+    const hasSub = Boolean((subCategoryId || subCategory || "").toString().trim());
+    const hasCat = Boolean((categoryId || category || categoryName || "").toString().trim());
+    const hasBrand = Boolean((brandId || brand || "").toString().trim());
+
+    if (hasSub) {
+      return getPublicProducts(req, res);
+    }
+    if (hasCat) {
+      return getPublicSubCategories(req, res);
+    }
+    if (hasBrand) {
+      return getPublicCategories(req, res);
+    }
+    return getPublicBrands(req, res);
+  } catch (error) {
+    console.error("Error in catalog explore:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error exploring catalog",
+      error: error.message,
+    });
+  }
+};
+
 module.exports = {
   getPublicCatalog,
   getPublicCatalogTree,
@@ -927,4 +1313,5 @@ module.exports = {
   getPublicSubCategories,
   getPublicBrands,
   getPublicProducts,
+  explorePublicCatalog,
 };
