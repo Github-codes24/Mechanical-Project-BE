@@ -67,7 +67,7 @@ In customer ledger accounting (dues / receivable balance):
 | `type`      | String | No         | `all` | `all` (returns complete ledger), `payment` (only payments), or `order` (only orders) |
 | `page`      | Number | No         | `1`   | Page number for pagination                                                                 |
 | `limit`     | Number | No         | `50`  | Number of records per page (use `100` for full statement)                                |
-| `sort`      | String | No         | `asc` | `asc` (oldest first - recommended for statement) or `desc` (newest first)              |
+| `sort`      | String | No         | `desc` | `desc` (newest first - default) or `asc` (oldest first)              |
 | `startDate` | String | No         | -       | Filter from date (`YYYY-MM-DD`)                                                          |
 | `endDate`   | String | No         | -       | Filter to date (`YYYY-MM-DD`)                                                            |
 

@@ -281,4 +281,172 @@ describe('Order, Payment & SupplierOrder Controllers - Unit Tests', () => {
       assert.strictEqual(jsonResponse.message, 'Valid userId is required');
     });
   });
+
+  describe('Payment Summary & History newest-first sorting + Order stock guards', () => {
+    it('paymentSummary should return newest entries first by default and with sort=newest, and oldest first with sort=asc/oldest', async () => {
+      const User = require('../../models/userModel');
+      const Payment = require('../../models/paymentModel');
+      const Order = require('../../models/orderModel');
+
+      const origUserFindById = User.findById;
+      const origPaymentFind = Payment.find;
+      const origOrderFind = Order.find;
+
+      const userId = '507f1f77bcf86cd799439011';
+      User.findById = async () => ({
+        _id: userId,
+        fullName: 'Sort Test User',
+        phone: '9876543210',
+        totalWithTaxOrdersPendingAmount: 0,
+        totalWithoutTaxOrdersPendingAmount: 700,
+      });
+
+      const mockPayments = [
+        {
+          _id: '68adb29ac5418b2ab1e37501',
+          ordersPendingAmount: 1000,
+          paymentAmount: 0,
+          taxType: 'withoutTax',
+          date: new Date('2026-10-01T00:00:00.000Z'),
+          createdAt: new Date('2026-10-01T10:00:00.000Z'),
+        },
+        {
+          _id: '68adb29ac5418b2ab1e37502',
+          ordersPendingAmount: 0,
+          paymentAmount: 300,
+          taxType: 'withoutTax',
+          paymentMode: 'Online',
+          date: new Date('2026-11-15T00:00:00.000Z'),
+          createdAt: new Date('2026-11-15T12:00:00.000Z'),
+        },
+      ];
+
+      Payment.find = () => ({ lean: async () => mockPayments.map((p) => ({ ...p })) });
+      Order.find = () => ({ select: () => ({ lean: async () => [] }) });
+
+      const makeRes = () => {
+        const out = { status: 0, body: null };
+        return {
+          out,
+          res: {
+            status: (code) => {
+              out.status = code;
+              return {
+                json: (data) => {
+                  out.body = data;
+                  return data;
+                },
+              };
+            },
+          },
+        };
+      };
+
+      try {
+        // Default (no sort query param) -> newest first
+        const def = makeRes();
+        await orderController.paymentSummary({ params: { userId }, query: {} }, def.res);
+        assert.strictEqual(def.out.status, 200);
+        assert.strictEqual(def.out.body.ledger.length, 2);
+        assert.strictEqual(String(def.out.body.ledger[0]._id), '68adb29ac5418b2ab1e37502');
+        assert.strictEqual(def.out.body.ledger[0].balanceRemaining, 700);
+        assert.strictEqual(def.out.body.ledger[1].balanceRemaining, 1000);
+
+        // Explicit sort=newest -> newest first
+        const newest = makeRes();
+        await orderController.paymentSummary({ params: { userId }, query: { sort: 'newest' } }, newest.res);
+        assert.strictEqual(String(newest.out.body.ledger[0]._id), '68adb29ac5418b2ab1e37502');
+
+        // Explicit sort=oldest -> oldest first
+        const oldest = makeRes();
+        await orderController.paymentSummary({ params: { userId }, query: { sort: 'oldest' } }, oldest.res);
+        assert.strictEqual(String(oldest.out.body.ledger[0]._id), '68adb29ac5418b2ab1e37501');
+
+        // paymentHistory with sort=newest -> newest first
+        const hist = makeRes();
+        await orderController.paymentHistory({ params: { userId }, query: { sort: 'newest', type: 'all' } }, hist.res);
+        assert.strictEqual(hist.out.status, 200);
+        assert.strictEqual(String(hist.out.body.payments[0]._id), '68adb29ac5418b2ab1e37502');
+      } finally {
+        User.findById = origUserFindById;
+        Payment.find = origPaymentFind;
+        Order.find = origOrderFind;
+      }
+    });
+
+    it('addOrder should block out-of-stock (0 stock) and cumulative excess quantity orders', async () => {
+      const User = require('../../models/userModel');
+      const Product = require('../../models/productModel');
+
+      const origUserFindById = User.findById;
+      const origProductFindById = Product.findById;
+
+      const userId = '507f1f77bcf86cd799439011';
+      const zeroStockProdId = '507f1f77bcf86cd799439021';
+      const limitedStockProdId = '507f1f77bcf86cd799439022';
+
+      User.findById = async () => ({
+        _id: userId,
+        fullName: 'Order User',
+        phone: '9876543210',
+        address: 'Nagpur',
+      });
+
+      Product.findById = async (id) => {
+        if (String(id) === zeroStockProdId) {
+          return { _id: zeroStockProdId, name: 'Zero Stock Plug', stock: 0, isVisible: true };
+        }
+        if (String(id) === limitedStockProdId) {
+          return { _id: limitedStockProdId, name: 'Limited Filter', stock: 5, isVisible: true };
+        }
+        return null;
+      };
+
+      const callAddOrder = async (products) => {
+        let statusCode = 0;
+        let jsonResponse = null;
+        const req = {
+          body: {
+            userId,
+            totalAmount: 100,
+            paidAmount: 0,
+            products,
+          },
+        };
+        const res = {
+          status: (code) => {
+            statusCode = code;
+            return {
+              json: (data) => {
+                jsonResponse = data;
+                return data;
+              },
+            };
+          },
+        };
+        await orderController.addOrder(req, res);
+        return { statusCode, jsonResponse };
+      };
+
+      try {
+        const resZero = await callAddOrder([
+          { productId: zeroStockProdId, quantity: 1, withoutTax: false, amount: 100, productsTotalAmount: 100 },
+        ]);
+        assert.strictEqual(resZero.statusCode, 400);
+        assert.strictEqual(resZero.jsonResponse.success, false);
+        assert.match(resZero.jsonResponse.message, /out of stock/i);
+
+        const resCumulative = await callAddOrder([
+          { productId: limitedStockProdId, quantity: 3, withoutTax: false, amount: 50, productsTotalAmount: 150 },
+          { productId: limitedStockProdId, quantity: 3, withoutTax: false, amount: 50, productsTotalAmount: 150 },
+        ]);
+        assert.strictEqual(resCumulative.statusCode, 400);
+        assert.strictEqual(resCumulative.jsonResponse.success, false);
+        assert.match(resCumulative.jsonResponse.message, /Insufficient stock/i);
+      } finally {
+        User.findById = origUserFindById;
+        Product.findById = origProductFindById;
+      }
+    });
+  });
 });

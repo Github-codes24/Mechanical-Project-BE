@@ -104,8 +104,11 @@ const createOrder = async (req, res) => {
     const items = [];
     const taxTypeForPayment = req.body.taxType || "withTax";
 
+    const requestedQtyByProduct = new Map();
+    const productDetailsMap = new Map();
+
     for (const product of products) {
-      const { productId, quantity, amount, productsTotalAmount, remark } = product;
+      const { productId, quantity } = product;
 
       if (!productId || quantity === undefined || quantity === null) {
         return res.status(400).json({
@@ -114,7 +117,6 @@ const createOrder = async (req, res) => {
         });
       }
 
-      // Validate MongoDB ObjectId for productId
       if (!mongoose.Types.ObjectId.isValid(productId)) {
         return res.status(400).json({
           message: `Invalid productId: ${productId}`,
@@ -122,7 +124,6 @@ const createOrder = async (req, res) => {
         });
       }
 
-      // Validate quantity
       const parsedQuantity = parseInt(quantity);
       if (isNaN(parsedQuantity) || parsedQuantity <= 0) {
         return res.status(400).json({
@@ -131,13 +132,16 @@ const createOrder = async (req, res) => {
         });
       }
 
-      // Fetch product details from DB
-      const productDetails = await Product.findById(productId);
+      let productDetails = productDetailsMap.get(String(productId));
       if (!productDetails) {
-        return res.status(404).json({
-          message: `Product with ID ${productId} not found`,
-          success: false,
-        });
+        productDetails = await Product.findById(productId);
+        if (!productDetails) {
+          return res.status(404).json({
+            message: `Product with ID ${productId} not found`,
+            success: false,
+          });
+        }
+        productDetailsMap.set(String(productId), productDetails);
       }
 
       if (productDetails.isVisible === false) {
@@ -147,13 +151,29 @@ const createOrder = async (req, res) => {
         });
       }
 
-      // Check product availability
-      if (productDetails.stock < parsedQuantity) {
+      const prevRequested = requestedQtyByProduct.get(String(productId)) || 0;
+      const totalRequested = prevRequested + parsedQuantity;
+      requestedQtyByProduct.set(String(productId), totalRequested);
+
+      const availableStock = Number(productDetails.stock || 0);
+      if (availableStock <= 0) {
         return res.status(400).json({
-          message: `Insufficient stock for product: ${productDetails.name}`,
+          message: `Product '${productDetails.name}' is out of stock (0 available). Please add stock first.`,
           success: false,
         });
       }
+      if (availableStock < totalRequested) {
+        return res.status(400).json({
+          message: `Insufficient stock for '${productDetails.name}'. Available: ${availableStock}, Requested: ${totalRequested}. Please add stock first.`,
+          success: false,
+        });
+      }
+    }
+
+    for (const product of products) {
+      const { productId, quantity, amount, productsTotalAmount, remark } = product;
+      const parsedQuantity = parseInt(quantity);
+      const productDetails = productDetailsMap.get(String(productId));
 
       // Resolve product price: dynamically resolve according to customer's account type (Wholesaler vs Retailer)
       const customerType = (userExists && userExists.customerType && String(userExists.customerType).trim()) || "retailer";
@@ -912,8 +932,10 @@ const orderHistory = async (req, res) => {
       });
     }
 
-    // Apply sort
-    if (sort === "asc") {
+    // Apply sort (default: newest first; only asc/oldest sorts oldest-first)
+    const rawOrderSort = (sort || req.query.sortOrder || req.query.sortBy || "desc").toString().trim().toLowerCase();
+    const isOrderAsc = rawOrderSort === "asc" || rawOrderSort === "oldest" || rawOrderSort === "1";
+    if (isOrderAsc) {
       allOrders.sort((a, b) => new Date(a.createdAt || a.date) - new Date(b.createdAt || b.date));
     } else {
       allOrders.sort((a, b) => new Date(b.createdAt || b.date) - new Date(a.createdAt || a.date));
@@ -1099,43 +1121,42 @@ const addOrder = async (req, res) => {
     const items = [];
 
     let taxTypeForPayment;
-    for (const product of products) {
-      const { productId, quantity, withoutTax, amount, productsTotalAmount, remark } = product;
+    const requestedQtyByProduct = new Map();
+    const productDetailsMap = new Map();
 
-      if (!productId || !quantity || withoutTax === undefined, amount === undefined, productsTotalAmount === undefined) {
+    for (const product of products) {
+      const { productId, quantity, withoutTax, amount, productsTotalAmount } = product;
+
+      if (!productId || !quantity || withoutTax === undefined || amount === undefined || productsTotalAmount === undefined) {
         return res.status(400).json({
           message: "productId, quantity, amount, productsTotalAmount, and withoutTax are required for each product",
           success: false,
         });
       }
-      if (withoutTax === true) {
-        taxTypeForPayment = "withoutTax";
-      } else {
-        taxTypeForPayment = "withTax";
-      }
-      // Validate MongoDB ObjectId for productId
       if (!mongoose.Types.ObjectId.isValid(productId)) {
         return res.status(400).json({
           message: `Invalid productId: ${productId}`,
           success: false,
         });
       }
-
-      // Validate quantity
-      if (!quantity || quantity <= 0) {
+      const parsedQuantity = Number(quantity);
+      if (!parsedQuantity || parsedQuantity <= 0) {
         return res.status(400).json({
           message: `Invalid quantity for product: ${productId}`,
           success: false,
         });
       }
 
-      // Fetch product details
-      const productDetails = await Product.findById(productId);
+      let productDetails = productDetailsMap.get(String(productId));
       if (!productDetails) {
-        return res.status(404).json({
-          message: `Product with ID ${productId} not found`,
-          success: false,
-        });
+        productDetails = await Product.findById(productId);
+        if (!productDetails) {
+          return res.status(404).json({
+            message: `Product with ID ${productId} not found`,
+            success: false,
+          });
+        }
+        productDetailsMap.set(String(productId), productDetails);
       }
 
       if (productDetails.isVisible === false) {
@@ -1145,13 +1166,35 @@ const addOrder = async (req, res) => {
         });
       }
 
-      // Check product availability
-      if (productDetails.stock < quantity) {
+      const prevRequested = requestedQtyByProduct.get(String(productId)) || 0;
+      const totalRequested = prevRequested + parsedQuantity;
+      requestedQtyByProduct.set(String(productId), totalRequested);
+
+      const availableStock = Number(productDetails.stock || 0);
+      if (availableStock <= 0) {
         return res.status(400).json({
-          message: `Insufficient stock for product: ${productDetails.name}`,
+          message: `Product '${productDetails.name}' is out of stock (0 available). Please add stock first.`,
           success: false,
         });
       }
+      if (availableStock < totalRequested) {
+        return res.status(400).json({
+          message: `Insufficient stock for '${productDetails.name}'. Available: ${availableStock}, Requested: ${totalRequested}. Please add stock first.`,
+          success: false,
+        });
+      }
+    }
+
+    for (const product of products) {
+      const { productId, quantity, withoutTax, amount, productsTotalAmount, remark } = product;
+
+      if (withoutTax === true) {
+        taxTypeForPayment = "withoutTax";
+      } else {
+        taxTypeForPayment = "withTax";
+      }
+
+      const productDetails = productDetailsMap.get(String(productId));
 
       // Calculate total price for the product
       const productFinalPrice = withoutTax
@@ -3858,11 +3901,13 @@ const paymentHistory = async (req, res) => {
       }
     }
 
-    // Apply sort
-    if (sort === "desc") {
-      filtered.sort((a, b) => b.effectiveTime - a.effectiveTime);
+    // Apply sort (default: newest first; only asc/oldest sorts oldest-first)
+    const rawHistorySort = (sort || req.query.sortOrder || req.query.sortBy || "desc").toString().trim().toLowerCase();
+    const isHistoryAsc = rawHistorySort === "asc" || rawHistorySort === "oldest" || rawHistorySort === "1";
+    if (isHistoryAsc) {
+      filtered.sort((a, b) => (a.effectiveTime - b.effectiveTime) || a._id.toString().localeCompare(b._id.toString()));
     } else {
-      filtered.sort((a, b) => a.effectiveTime - b.effectiveTime);
+      filtered.sort((a, b) => (b.effectiveTime - a.effectiveTime) || b._id.toString().localeCompare(a._id.toString()));
     }
 
     const totalCount = filtered.length;
@@ -4205,12 +4250,19 @@ const paymentSummary = async (req, res) => {
       });
     }
 
-    const sortOrder = (sort || "desc").toString().toLowerCase();
-    if (sortOrder === "asc") {
-      filtered.sort((a, b) => a.effectiveTime - b.effectiveTime);
-    } else {
-      filtered.sort((a, b) => b.effectiveTime - a.effectiveTime);
-    }
+    const rawSummarySort = (sort || req.query.sortOrder || req.query.sortBy || "desc").toString().trim().toLowerCase();
+    const isSummaryAsc = rawSummarySort === "asc" || rawSummarySort === "oldest" || rawSummarySort === "1";
+    const compareSummaryItems = (a, b) => {
+      const diff = isSummaryAsc
+        ? a.effectiveTime - b.effectiveTime
+        : b.effectiveTime - a.effectiveTime;
+      if (diff !== 0) return diff;
+      return isSummaryAsc
+        ? a._id.toString().localeCompare(b._id.toString())
+        : b._id.toString().localeCompare(a._id.toString());
+    };
+
+    filtered.sort(compareSummaryItems);
 
     const totalTransactions = filtered.length;
     const skip = (currentPage - 1) * pageSize;
@@ -4219,23 +4271,21 @@ const paymentSummary = async (req, res) => {
       srNo: skip + idx + 1,
     }));
 
-    let paymentsList = ledger.filter((t) => t.type === "payment" || t.paymentAmount > 0);
-    let ordersListEntries = ledger.filter((t) => t.type === "order" || (t.orderTotalAmount > 0 && t.paymentAmount === 0));
+    const paymentsList = ledger
+      .filter((t) => t.type === "payment" || t.paymentAmount > 0)
+      .sort(compareSummaryItems)
+      .slice(skip, skip + pageSize)
+      .map((t, idx) => ({ ...t, srNo: skip + idx + 1 }));
+    const ordersListEntries = ledger
+      .filter((t) => t.type === "order" || (t.orderTotalAmount > 0 && t.paymentAmount === 0))
+      .sort(compareSummaryItems)
+      .slice(skip, skip + pageSize)
+      .map((t, idx) => ({ ...t, srNo: skip + idx + 1 }));
 
-    if (sortOrder === "asc") {
-      paymentsList.sort((a, b) => a.effectiveTime - b.effectiveTime);
-      ordersListEntries.sort((a, b) => a.effectiveTime - b.effectiveTime);
-    } else {
-      paymentsList.sort((a, b) => b.effectiveTime - a.effectiveTime);
-      ordersListEntries.sort((a, b) => b.effectiveTime - a.effectiveTime);
-    }
-
-    let sortedFullLedger = [...ledger];
-    if (sortOrder === "asc") {
-      sortedFullLedger.sort((a, b) => a.effectiveTime - b.effectiveTime);
-    } else {
-      sortedFullLedger.sort((a, b) => b.effectiveTime - a.effectiveTime);
-    }
+    const sortedFullLedger = [...ledger]
+      .sort(compareSummaryItems)
+      .slice(skip, skip + pageSize)
+      .map((t, idx) => ({ ...t, srNo: skip + idx + 1 }));
 
     const summary = {
       customerName: user.fullName || user.userId || "Customer",
@@ -4259,9 +4309,9 @@ const paymentSummary = async (req, res) => {
       summary,
       ledger: paginated,
       transactions: paginated,
-      payments: paymentsList.slice(skip, skip + pageSize),
-      orders: ordersListEntries.slice(skip, skip + pageSize),
-      fullLedger: sortedFullLedger.slice(skip, skip + pageSize),
+      payments: paymentsList,
+      orders: ordersListEntries,
+      fullLedger: sortedFullLedger,
       pagination: {
         currentPage,
         totalPages: Math.ceil(totalTransactions / pageSize) || 1,
@@ -4847,8 +4897,10 @@ const getAllPaymentSlips = async (req, res) => {
       });
     }
 
-    // Apply sort
-    if (sort === "asc") {
+    // Apply sort (default: newest first; only asc/oldest sorts oldest-first)
+    const rawSlipSort = (sort || req.query.sortOrder || req.query.sortBy || "desc").toString().trim().toLowerCase();
+    const isSlipAsc = rawSlipSort === "asc" || rawSlipSort === "oldest" || rawSlipSort === "1";
+    if (isSlipAsc) {
       filteredSlips.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
     } else {
       filteredSlips.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
