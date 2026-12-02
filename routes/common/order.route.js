@@ -6,8 +6,13 @@ const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrde
   checkInvoiceNumber,
   updateInvoiceDetails,
   downloadInvoicePdf,
+  generateOrderInvoiceManual,
   downloadSampleInvoicePdf,
   generateCustomInvoicePdf,
+  downloadOrViewPaymentSlipPdf,
+  generatePaymentSlipManual,
+  downloadSamplePaymentSlipPdf,
+  generateCustomPaymentSlipPdf,
   createCustomInvoice, viewOrderSummaryDetails, paymentSlip, paymentHistory,
    paymentSummary, downloadCustomerStatementPdf,
    getProductFromOrderHistory, userOrderSummary, getOrderById, getAllPendingPayments, deleteOrder, getAllPaymentSlips,
@@ -29,8 +34,15 @@ adminOrderRouter.delete("/deleteDummyOrder/:dummyOrderId",deleteDummyOrder);
 adminOrderRouter.get("/getOrderSummary",orderSummary);
 adminOrderRouter.get("/invoice/:orderId",invoice);
 adminOrderRouter.get("/invoice-pdf/:orderId", downloadInvoicePdf);
+adminOrderRouter.post("/invoice/generate/:orderId", generateOrderInvoiceManual);
 adminOrderRouter.get("/sample-invoice-pdf", downloadSampleInvoicePdf);
 adminOrderRouter.post("/generate-custom-invoice-pdf", generateCustomInvoicePdf);
+adminOrderRouter.get("/payment-slip/:paymentId", downloadOrViewPaymentSlipPdf);
+adminOrderRouter.post("/payment-slip/generate/:paymentId", generatePaymentSlipManual);
+adminOrderRouter.get("/sample-payment-slip-pdf", downloadSamplePaymentSlipPdf);
+adminOrderRouter.post("/generate-custom-payment-slip-pdf", generateCustomPaymentSlipPdf);
+userOrderRouter.get("/invoice-pdf/:orderId", downloadInvoicePdf);
+userOrderRouter.get("/payment-slip/:paymentId", downloadOrViewPaymentSlipPdf);
 adminOrderRouter.get("/checkInvoiceNumber", checkInvoiceNumber);
 adminOrderRouter.put("/updateInvoiceDetails/:orderId", updateInvoiceDetails);
 adminOrderRouter.post("/createCustomInvoice", createCustomInvoice);

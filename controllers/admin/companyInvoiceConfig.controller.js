@@ -40,6 +40,20 @@ const DEFAULT_CONFIG = {
     signatureImage: null,
     qrCode: null,
   },
+  paymentSlipConfig: {
+    receiptTitle: "Payment Receipt",
+    companyName: "MAHARASHTRA AUTO SALE CORPORATION",
+    address: "Near Punyai Hall, Ramkrishna Nagar, Dattawadi, Nagpur-23",
+    phone: "+91 9921118893",
+    receiptPrefix: "26-27 /",
+    nextReceiptNumber: 1,
+    customerSignatureLabel: "Customer Signature :",
+    authorizedSignatureLabel: "Signature By",
+    defaultOnlineName: "",
+    autoGenerateOnApproval: true,
+    autoGenerateInvoiceOnOrderApproval: true,
+    signatureImage: null,
+  },
   isConfigured: true,
 };
 
@@ -72,12 +86,25 @@ const getCompanyInvoiceConfig = async (req, res) => {
 
     if (!config) {
       config = await CompanyInvoiceConfig.create(DEFAULT_CONFIG);
-    } else if (!config.deliveryMemoConfig || !config.deliveryMemoConfig.memoTitle) {
-      config.deliveryMemoConfig = {
-        ...DEFAULT_CONFIG.deliveryMemoConfig,
-        ...(config.deliveryMemoConfig?.toObject ? config.deliveryMemoConfig.toObject() : config.deliveryMemoConfig || {}),
-      };
-      await config.save().catch(() => {});
+    } else {
+      let dirty = false;
+      if (!config.deliveryMemoConfig || !config.deliveryMemoConfig.memoTitle) {
+        config.deliveryMemoConfig = {
+          ...DEFAULT_CONFIG.deliveryMemoConfig,
+          ...(config.deliveryMemoConfig?.toObject ? config.deliveryMemoConfig.toObject() : config.deliveryMemoConfig || {}),
+        };
+        dirty = true;
+      }
+      if (!config.paymentSlipConfig || !config.paymentSlipConfig.companyName) {
+        config.paymentSlipConfig = {
+          ...DEFAULT_CONFIG.paymentSlipConfig,
+          ...(config.paymentSlipConfig?.toObject ? config.paymentSlipConfig.toObject() : config.paymentSlipConfig || {}),
+        };
+        dirty = true;
+      }
+      if (dirty) {
+        await config.save().catch(() => {});
+      }
     }
 
     const isConfigured = checkIsConfigured(config);
@@ -199,6 +226,73 @@ const updateCompanyInvoiceConfig = async (req, res) => {
       }
     }
 
+    // Process Payment Slip Configuration
+    if (body.paymentSlipConfig) {
+      let psc = body.paymentSlipConfig;
+      if (typeof psc === "string") {
+        try {
+          psc = JSON.parse(psc);
+        } catch {
+          psc = {};
+        }
+      }
+      if (typeof psc === "object" && psc !== null) {
+        const existingPsc = config.paymentSlipConfig?.toObject
+          ? config.paymentSlipConfig.toObject()
+          : (config.paymentSlipConfig || {});
+        config.paymentSlipConfig = {
+          receiptTitle:
+            psc.receiptTitle !== undefined
+              ? String(psc.receiptTitle).trim()
+              : (existingPsc.receiptTitle || "Payment Receipt"),
+          companyName:
+            psc.companyName !== undefined
+              ? String(psc.companyName).trim()
+              : (existingPsc.companyName || config.companyName || "MAHARASHTRA AUTO SALE CORPORATION"),
+          address:
+            psc.address !== undefined
+              ? String(psc.address).trim()
+              : (existingPsc.address || "Near Punyai Hall, Ramkrishna Nagar, Dattawadi, Nagpur-23"),
+          phone:
+            psc.phone !== undefined
+              ? String(psc.phone).trim()
+              : (existingPsc.phone || "+91 9921118893"),
+          receiptPrefix:
+            psc.receiptPrefix !== undefined
+              ? String(psc.receiptPrefix).trim()
+              : (existingPsc.receiptPrefix || "26-27 /"),
+          nextReceiptNumber:
+            psc.nextReceiptNumber !== undefined && !isNaN(Number(psc.nextReceiptNumber))
+              ? Math.max(1, parseInt(psc.nextReceiptNumber, 10))
+              : (existingPsc.nextReceiptNumber || 1),
+          customerSignatureLabel:
+            psc.customerSignatureLabel !== undefined
+              ? String(psc.customerSignatureLabel).trim()
+              : (existingPsc.customerSignatureLabel || "Customer Signature :"),
+          authorizedSignatureLabel:
+            psc.authorizedSignatureLabel !== undefined
+              ? String(psc.authorizedSignatureLabel).trim()
+              : (existingPsc.authorizedSignatureLabel || "Signature By"),
+          defaultOnlineName:
+            psc.defaultOnlineName !== undefined
+              ? String(psc.defaultOnlineName).trim()
+              : (existingPsc.defaultOnlineName || ""),
+          autoGenerateOnApproval:
+            psc.autoGenerateOnApproval !== undefined
+              ? (psc.autoGenerateOnApproval === true || psc.autoGenerateOnApproval === "true")
+              : (existingPsc.autoGenerateOnApproval !== false),
+          autoGenerateInvoiceOnOrderApproval:
+            psc.autoGenerateInvoiceOnOrderApproval !== undefined
+              ? (psc.autoGenerateInvoiceOnOrderApproval === true || psc.autoGenerateInvoiceOnOrderApproval === "true")
+              : (existingPsc.autoGenerateInvoiceOnOrderApproval !== false),
+          signatureImage:
+            psc.signatureImage !== undefined
+              ? psc.signatureImage
+              : (existingPsc.signatureImage || null),
+        };
+      }
+    }
+
     // Process Terms & Conditions
     if (body.termsAndConditions) {
       let terms = body.termsAndConditions;
@@ -232,6 +326,13 @@ const updateCompanyInvoiceConfig = async (req, res) => {
           qrCode: dmcQr,
         };
       }
+      if (req.files.paymentSlipSignatureImage && req.files.paymentSlipSignatureImage[0]) {
+        const slipSig = req.files.paymentSlipSignatureImage[0].path || req.files.paymentSlipSignatureImage[0].secure_url;
+        config.paymentSlipConfig = {
+          ...(config.paymentSlipConfig?.toObject ? config.paymentSlipConfig.toObject() : config.paymentSlipConfig || {}),
+          signatureImage: slipSig,
+        };
+      }
     }
 
     // Handle explicit image removals
@@ -247,6 +348,11 @@ const updateCompanyInvoiceConfig = async (req, res) => {
     if (body.removeDeliveryMemoQrCode === "true") {
       if (config.deliveryMemoConfig) {
         config.deliveryMemoConfig.qrCode = null;
+      }
+    }
+    if (body.removePaymentSlipSignature === "true") {
+      if (config.paymentSlipConfig) {
+        config.paymentSlipConfig.signatureImage = null;
       }
     }
 

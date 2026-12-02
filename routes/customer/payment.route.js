@@ -1,6 +1,13 @@
 const express = require("express"); 
 const { getAllPendingPayments } = require("../../controllers/customer/payment.controller");
-const { paymentHistory, paymentSummary, downloadCustomerStatementPdf, getUserPayments } = require("../../controllers/common/order.controller");
+const {
+  paymentHistory,
+  paymentSummary,
+  downloadCustomerStatementPdf,
+  getUserPayments,
+  downloadOrViewPaymentSlipPdf,
+  downloadInvoicePdf,
+} = require("../../controllers/common/order.controller");
 const paymentRouter = express.Router();
  
 paymentRouter.get("/getAllPendingPayments", getAllPendingPayments);
@@ -10,5 +17,7 @@ paymentRouter.get("/paymentLedger/:userId", paymentSummary);
 paymentRouter.get("/statement/pdf/:userId", downloadCustomerStatementPdf);
 paymentRouter.get("/downloadStatementPdf/:userId", downloadCustomerStatementPdf);
 paymentRouter.get("/payments/user/:userId", getUserPayments);
+paymentRouter.get("/payment-slip/:paymentId", downloadOrViewPaymentSlipPdf);
+paymentRouter.get("/invoice-pdf/:orderId", downloadInvoicePdf);
  
 module.exports = paymentRouter;

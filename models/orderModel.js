@@ -259,6 +259,18 @@ const orderSchema = new mongoose.Schema(
     type: mongoose.Schema.Types.Mixed,
     default: null,
   },
+  invoicePdfUrl: {
+    type: String,
+    default: null,
+  },
+  invoicePdfPublicId: {
+    type: String,
+    default: null,
+  },
+  invoicePdfGeneratedAt: {
+    type: Date,
+    default: null,
+  },
 },
   {
     timestamps: true, // Automatically manage createdAt and updatedAt fields

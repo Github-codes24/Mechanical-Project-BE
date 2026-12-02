@@ -11,6 +11,11 @@ const generateOrderId = require("../../utils/generateOrderId");
 const generateInvoiceNo = require("../../utils/generateInvoic");
 const InventoryAdjustmentLog = require("../../models/inventoryAdjustmentLogModel");
 const { checkAndNotifyLowStock } = require("../../utils/inventoryNotificationHelper");
+const {
+  ensureOrderInvoicePdf,
+  ensurePaymentSlipPdf,
+  getOrSeedCompanyConfig,
+} = require("../../services/documentPdfStorageService");
 
 /**
  * 1. GET ALL SALES ORDERS FOR ADMIN
@@ -631,6 +636,7 @@ const confirmSalesOrderAdmin = async (req, res) => {
       const savedOrder = await newOrder.save();
 
       // If customer paid something, record a Payment record
+      let savedPayment = null;
       if (finalPaidAmount > 0) {
         const payment = new Payment({
           customerName: customerName,
@@ -644,7 +650,20 @@ const confirmSalesOrderAdmin = async (req, res) => {
           date: savedOrder.date ? new Date(savedOrder.date) : new Date(),
           paymentMode: finalPaymentMode,
         });
-        await payment.save();
+        savedPayment = await payment.save();
+      }
+
+      // Non-blocking auto-generation of Invoice PDF & Payment Slip PDF according to config
+      try {
+        const cfg = await getOrSeedCompanyConfig();
+        if (cfg?.paymentSlipConfig?.autoGenerateInvoiceOnOrderApproval !== false) {
+          await ensureOrderInvoicePdf(savedOrder._id);
+        }
+        if (savedPayment && cfg?.paymentSlipConfig?.autoGenerateOnApproval !== false) {
+          await ensurePaymentSlipPdf(savedPayment._id);
+        }
+      } catch (pdfErr) {
+        console.warn("Sales order auto PDF generation skipped:", pdfErr.message);
       }
 
       // Update SalesOrder record

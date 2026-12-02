@@ -1,5 +1,52 @@
 const { buildInvoicePdf } = require("../../services/invoicePdfService");
 const { buildCustomerStatementPdf } = require("../../services/customerStatementPdfService");
+const { buildPaymentSlipPdf } = require("../../services/paymentSlipPdfService");
+const {
+  ensurePaymentSlipPdf,
+  ensureOrderInvoicePdf,
+  getOrSeedCompanyConfig,
+  isOrderEligibleForInvoice,
+  isPaymentEligibleForSlip,
+} = require("../../services/documentPdfStorageService");
+
+const maybeAutoGenerateOrderInvoicePdf = async (orderId) => {
+  try {
+    if (!orderId || mongoose.connection?.readyState !== 1) return null;
+    const cfg = await getOrSeedCompanyConfig();
+    if (cfg?.paymentSlipConfig?.autoGenerateInvoiceOnOrderApproval === false) return null;
+    return await ensureOrderInvoicePdf(orderId);
+  } catch (err) {
+    console.warn("Auto-generate order invoice PDF skipped:", err.message);
+    return null;
+  }
+};
+
+const maybeAutoGeneratePaymentSlipPdf = async (paymentId) => {
+  try {
+    if (!paymentId || mongoose.connection?.readyState !== 1) return null;
+    const cfg = await getOrSeedCompanyConfig();
+    if (cfg?.paymentSlipConfig?.autoGenerateOnApproval === false) return null;
+    return await ensurePaymentSlipPdf(paymentId);
+  } catch (err) {
+    console.warn("Auto-generate payment slip PDF skipped:", err.message);
+    return null;
+  }
+};
+
+const buildPaymentSlipMeta = (paymentDoc) => {
+  const eligibility = isPaymentEligibleForSlip(paymentDoc);
+  const slipEligible = eligibility.ok;
+  const idStr = paymentDoc?._id ? paymentDoc._id.toString() : "";
+  return {
+    receiptNo: paymentDoc?.receiptNo || null,
+    hasPaymentSlip: slipEligible,
+    paymentSlipEligible: slipEligible,
+    paymentSlipGenerated: Boolean(paymentDoc?.paymentSlipUrl),
+    paymentSlipUrl: slipEligible ? paymentDoc?.paymentSlipUrl || null : null,
+    paymentSlipViewUrl: slipEligible && idStr ? `/api/user/orders/payment-slip/${idStr}?download=false` : null,
+    paymentSlipDownloadUrl: slipEligible && idStr ? `/api/user/orders/payment-slip/${idStr}?download=true` : null,
+  };
+};
 const Product = require("../../models/productModel");
 const { resolveProductPrice, formatIndianCurrency, formatTwoDecimalString } = require("../../utils/productPricingHelper");
 const Order = require("../../models/orderModel");
@@ -599,6 +646,12 @@ const confirmOrder = async (req, res) => {
       });
       await payment.save();
 
+      // Auto-generate & persist Order Invoice PDF (and Payment Slip PDF if paid upfront)
+      await maybeAutoGenerateOrderInvoicePdf(savedOrder._id);
+      if (finalPaidAmount > 0) {
+        await maybeAutoGeneratePaymentSlipPdf(payment._id);
+      }
+
       // Update DummyOrder
       newdummyOrder.status = "approved";
       newdummyOrder.products = updatedProducts;
@@ -811,6 +864,7 @@ const orderHistory = async (req, res) => {
       const formattedTotal = formatIndianCurrency(numericTotal);
       const formattedPaid = formatIndianCurrency(numericPaid);
       const formattedPending = formatIndianCurrency(numericPending);
+      const isConfirmedEligible = isOrderEligibleForInvoice(order, false).ok;
       return {
         _id: order._id,
         productsName: formatOrderProductsForCustomer(order.products || []),
@@ -829,6 +883,11 @@ const orderHistory = async (req, res) => {
         status: order.status === "Pending" ? "Approved" : (order.status || "Approved"),
         orderId: order.orderId || `ORD-${order._id.toString().slice(-6).toUpperCase()}`,
         invoiceNo: order.invoiceNo || null,
+        hasInvoice: isConfirmedEligible,
+        invoicePdfGenerated: Boolean(order.invoicePdfUrl),
+        invoicePdfUrl: order.invoicePdfUrl || null,
+        invoiceViewUrl: isConfirmedEligible ? `/api/user/orders/invoice-pdf/${order._id}?download=false` : null,
+        invoiceDownloadUrl: isConfirmedEligible ? `/api/user/orders/invoice-pdf/${order._id}?download=true` : null,
         taxType: order.taxType || "withoutTax",
         paymentMode: order.paymentMode || "Cash",
         date: new Date(createdDate).toLocaleDateString("en-US", {
@@ -871,6 +930,11 @@ const orderHistory = async (req, res) => {
         status: orderStatus,
         orderId: `APP-${order._id.toString().slice(-6).toUpperCase()}`,
         invoiceNo: null,
+        hasInvoice: false,
+        invoicePdfGenerated: false,
+        invoicePdfUrl: null,
+        invoiceViewUrl: null,
+        invoiceDownloadUrl: null,
         taxType: order.taxType || "withoutTax",
         paymentMode: order.paymentMode || "Cash",
         date: new Date(createdDate).toLocaleDateString("en-US", {
@@ -1302,6 +1366,7 @@ const addOrder = async (req, res) => {
     });
 
     // Add initial payment if paidAmount > 0
+    let createdAdminPayment = null;
     if (roundedPaidAmount > 0) {
       newOrder.payments.push({
         amount: roundedPaidAmount
@@ -1320,7 +1385,7 @@ const addOrder = async (req, res) => {
         date: date ? new Date(date) : new Date(),
         ...(req.body.paymentMode && { paymentMode: req.body.paymentMode })
       });
-      await payment.save();
+      createdAdminPayment = await payment.save();
     } else {
       // Create a payment record for pending amount
       const payment = new Payment({
@@ -1338,6 +1403,12 @@ const addOrder = async (req, res) => {
 
     // Save the order
     const savedOrder = await newOrder.save();
+
+    // Auto-generate & persist Invoice PDF (and Payment Slip if upfront payment > 0)
+    await maybeAutoGenerateOrderInvoicePdf(savedOrder._id);
+    if (createdAdminPayment) {
+      await maybeAutoGeneratePaymentSlipPdf(createdAdminPayment._id);
+    }
 
     // DEDUCT INVENTORY & LOG ADJUSTMENT FOR DIRECT ADMIN ORDER
     for (const item of items) {
@@ -3111,6 +3182,8 @@ const invoice = async (req, res) => {
       invoiceNo: order.invoiceNo,
       invoiceDate: order.date || order.createdAt,
       withoutTax: isNoTax,
+      invoicePdfUrl: order.invoicePdfUrl || null,
+      invoicePdfGenerated: Boolean(order.invoicePdfUrl),
       isCompanyConfigured: Boolean(companyConfig && companyConfig.isConfigured),
     };
 
@@ -3132,98 +3205,246 @@ const invoice = async (req, res) => {
 
 
 /**
- * Stream/Download Generated GST Tax Invoice PDF for an existing Order
- * Uses snapshotted company profile if available.
+ * Stream/Download Generated GST Tax Invoice PDF for an existing Accepted Order.
+ * Reuses persisted Cloudinary URL if already generated; otherwise generates, uploads & saves URL, then streams.
  */
 const downloadInvoicePdf = async (req, res) => {
   try {
     const { orderId } = req.params;
-    const { copyType = "Original", download = "false", withoutTax } = req.query;
+    const {
+      copyType = "Original",
+      download = "false",
+      withoutTax,
+      forceRegenerate = "false",
+      responseType = "pdf",
+    } = req.query;
 
-    if (!mongoose.Types.ObjectId.isValid(orderId)) {
-      return res.status(400).json({ message: "Invalid orderId", success: false });
-    }
+    let effectiveWithoutTax = withoutTax;
+    if (req.query.taxType === "withoutTax") effectiveWithoutTax = "true";
+    else if (req.query.taxType === "withTax") effectiveWithoutTax = "false";
 
-    const order = await Order.findById(orderId).populate("userId");
-    if (!order) {
-      return res.status(404).json({ message: "Order not found", success: false });
-    }
-
-    // Resolve or snapshot company invoice config
-    let companyConfig;
-    if (order.invoiceConfigSnapshot && order.invoiceConfigSnapshot.companyName) {
-      companyConfig = order.invoiceConfigSnapshot;
-    } else {
-      companyConfig = await CompanyInvoiceConfig.findOne().lean();
-      if (!companyConfig) {
-        companyConfig = await CompanyInvoiceConfig.create(DEFAULT_CONFIG);
-      }
-      await Order.updateOne({ _id: order._id }, { $set: { invoiceConfigSnapshot: companyConfig } });
-    }
-
-    const isNoTax =
-      req.query.taxType === "withoutTax" ||
-      withoutTax === "true" ||
-      (withoutTax !== "false" && (order.withoutTax === true || order.taxType === "withoutTax"));
-
-    const userObj = order.userId || {};
-    const userDetails = {
-      name: userObj.fullName || order.deliveryDetails?.name || "Customer",
-      phone: userObj.phone || order.deliveryDetails?.phone || "N/A",
-      address: userObj.address || order.deliveryDetails?.address || "N/A",
-      city: userObj.city || order.deliveryDetails?.city || "Nagpur",
-      pincode: userObj.pincode || order.deliveryDetails?.pincode || "440001",
-      state: userObj.state || order.deliveryDetails?.state || "Maharashtra",
-      stateCode: userObj.stateCode || "27",
-      gstin: userObj.gstin || order.deliveryDetails?.gstin || "URP",
-    };
-
-    const products = (order.products || []).map((product) => {
-      const unitRate = isNoTax
-        ? (product.totalAmountWithOutTax || product.amount || 0)
-        : (product.totalAmountWithTax || product.amount || 0);
-      const qty = product.quantity || 1;
-      const productFinalPrice = Number(product.productsTotalAmount) || (unitRate * qty);
-
-      return {
-        name: product.name || "Product Item",
-        hsnCode: product.hsnCode || "8708",
-        box: product.box || 1,
-        quantity: qty,
-        rate: unitRate,
-        value: productFinalPrice,
-      };
+    const result = await ensureOrderInvoicePdf(orderId, {
+      copyType,
+      withoutTax: effectiveWithoutTax,
+      forceRegenerate: forceRegenerate === "true",
     });
 
-    const orderData = {
-      orderId: order.orderId || order._id.toString(),
-      invoiceNo: order.invoiceNo || order.orderId || "INV/2026/001",
-      date: order.date || order.createdAt,
-      invoiceDate: order.date || order.createdAt,
-      withoutTax: isNoTax,
-      deliveryCharge: order.deliveryCharge || 0,
-      transportDetails: order.transportDetails || {
-        transportName: "",
-        transportMode: "Road",
-        vehicleNo: "",
-        reverseCharge: "No",
+    const filename = `Invoice-${result.order?.invoiceNo || result.order?.orderId || orderId}.pdf`;
+    if (responseType === "json") {
+      return res.status(200).json({
+        success: true,
+        cached: result.cached,
+        orderId: result.order?.orderId || orderId,
+        invoiceNo: result.order?.invoiceNo || null,
+        invoicePdfUrl: result.url || null,
+        viewUrl: `/api/user/orders/invoice-pdf/${orderId}?download=false`,
+        downloadUrl: `/api/user/orders/invoice-pdf/${orderId}?download=true`,
+      });
+    }
+
+    const disposition = download === "true" ? "attachment" : "inline";
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `${disposition}; filename="${filename}"`);
+    if (result.url) res.setHeader("X-Pdf-Url", result.url);
+    res.setHeader("X-Pdf-Cached", String(Boolean(result.cached)));
+    return res.send(result.buffer);
+  } catch (error) {
+    console.error("Error generating invoice PDF:", error);
+    const status = error.statusCode || 500;
+    if (!res.headersSent) {
+      return res.status(status).json({
+        success: false,
+        message: error.statusCode ? error.message : "Error generating PDF",
+        error: error.message,
+      });
+    }
+  }
+};
+
+/**
+ * Manually Generate / Regenerate & Save Invoice PDF for an Accepted Order (Admin Action)
+ */
+const generateOrderInvoiceManual = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const copyType = req.body?.copyType || req.query?.copyType || "Original";
+    const withoutTax = req.body?.withoutTax ?? req.query?.withoutTax;
+    const forceRegenerate =
+      req.body?.forceRegenerate === true || req.query?.forceRegenerate === "true";
+
+    const result = await ensureOrderInvoicePdf(orderId, {
+      copyType,
+      withoutTax,
+      forceRegenerate,
+    });
+
+    return res.status(200).json({
+      success: true,
+      cached: result.cached,
+      message: result.cached
+        ? "Invoice PDF already generated and retrieved."
+        : "Invoice PDF generated and saved successfully.",
+      data: {
+        _id: result.order?._id || orderId,
+        orderId: result.order?.orderId || orderId,
+        invoiceNo: result.order?.invoiceNo || null,
+        invoicePdfUrl: result.url || null,
+        generatedAt: result.order?.invoicePdfGeneratedAt || new Date(),
       },
-      userDetails,
-      deliveryDetails: userDetails,
-      products,
+    });
+  } catch (error) {
+    console.error("Error generating order invoice manually:", error);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Error generating order invoice PDF",
+    });
+  }
+};
+
+/**
+ * Stream/Download Persisted Payment Slip PDF for an Approved Payment (paymentAmount > 0).
+ * If already generated & saved, serves cached PDF; otherwise generates, saves URL & streams.
+ */
+const downloadOrViewPaymentSlipPdf = async (req, res) => {
+  try {
+    const { paymentId } = req.params;
+    const {
+      download = "false",
+      forceRegenerate = "false",
+      responseType = "pdf",
+    } = req.query;
+
+    const result = await ensurePaymentSlipPdf(paymentId, {
+      forceRegenerate: forceRegenerate === "true",
+    });
+
+    const cleanReceipt = (result.receiptNo || paymentId).replace(/[^a-zA-Z0-9_-]/g, "_");
+    const filename = `Payment-Slip-${cleanReceipt}.pdf`;
+
+    if (responseType === "json") {
+      return res.status(200).json({
+        success: true,
+        cached: result.cached,
+        paymentId,
+        receiptNo: result.receiptNo || null,
+        paymentSlipUrl: result.url || null,
+        viewUrl: `/api/user/orders/payment-slip/${paymentId}?download=false`,
+        downloadUrl: `/api/user/orders/payment-slip/${paymentId}?download=true`,
+      });
+    }
+
+    const disposition = download === "true" ? "attachment" : "inline";
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `${disposition}; filename="${filename}"`);
+    if (result.url) res.setHeader("X-Pdf-Url", result.url);
+    res.setHeader("X-Pdf-Cached", String(Boolean(result.cached)));
+    return res.send(result.buffer);
+  } catch (error) {
+    console.error("Error generating payment slip PDF:", error);
+    const status = error.statusCode || 500;
+    if (!res.headersSent) {
+      return res.status(status).json({
+        success: false,
+        message: error.statusCode ? error.message : "Error generating payment slip PDF",
+        error: error.message,
+      });
+    }
+  }
+};
+
+/**
+ * Manually Generate / Regenerate & Save Payment Slip PDF for an Approved Payment (Admin Action)
+ */
+const generatePaymentSlipManual = async (req, res) => {
+  try {
+    const { paymentId } = req.params;
+    const forceRegenerate =
+      req.body?.forceRegenerate === true || req.query?.forceRegenerate === "true";
+
+    const result = await ensurePaymentSlipPdf(paymentId, { forceRegenerate });
+
+    return res.status(200).json({
+      success: true,
+      cached: result.cached,
+      message: result.cached
+        ? "Payment slip PDF already generated and retrieved."
+        : "Payment slip PDF generated and saved successfully.",
+      data: {
+        paymentId,
+        receiptNo: result.receiptNo || null,
+        paymentSlipUrl: result.url || null,
+        generatedAt: result.payment?.paymentSlipGeneratedAt || new Date(),
+      },
+    });
+  } catch (error) {
+    console.error("Error generating payment slip manually:", error);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Error generating payment slip PDF",
+    });
+  }
+};
+
+/**
+ * Stream/Download Sample Payment Slip PDF using Current Active Config
+ */
+const downloadSamplePaymentSlipPdf = async (req, res) => {
+  try {
+    const { download = "false" } = req.query;
+    const companyConfig = await getOrSeedCompanyConfig();
+    const prefix = companyConfig?.paymentSlipConfig?.receiptPrefix || "26-27 /";
+    const sampleSlipData = {
+      receiptNo: `${prefix} 001`.trim(),
+      date: new Date().toISOString(),
+      customerName: "SHRI BALAJI AUTOMOBILES (SAMPLE)",
+      amountReceived: 5000,
+      totalAmountDue: 15000,
+      balanceDue: 10000,
+      paymentMode: "Online",
+      transactionId: "TRN2627001",
+      referenceNumber: "UTR418920112233",
+      channelName: companyConfig?.paymentSlipConfig?.defaultOnlineName || "HDFC Bank UPI",
     };
 
     const disposition = download === "true" ? "attachment" : "inline";
-    const filename = "Invoice-" + (order.invoiceNo || order.orderId || orderId) + ".pdf";
-
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", disposition + '; filename="' + filename + '"');
-
-    await buildInvoicePdf({ companyConfig, orderData, copyType }, res);
+    res.setHeader("Content-Disposition", `${disposition}; filename="Sample-Payment-Slip.pdf"`);
+    await buildPaymentSlipPdf({ companyConfig, slipData: sampleSlipData }, res);
   } catch (error) {
-    console.error("Error generating invoice PDF:", error);
+    console.error("Error generating sample payment slip PDF:", error);
     if (!res.headersSent) {
-      return res.status(500).json({ success: false, message: "Error generating PDF", error: error.message });
+      return res.status(500).json({
+        success: false,
+        message: "Error generating sample payment slip PDF",
+        error: error.message,
+      });
+    }
+  }
+};
+
+/**
+ * Generate Custom Payment Slip PDF On-the-Fly (Admin preview/custom override)
+ */
+const generateCustomPaymentSlipPdf = async (req, res) => {
+  try {
+    const { companyConfig: customConfig, slipData, download = "false" } = req.body || {};
+    const companyConfig =
+      customConfig && (customConfig.paymentSlipConfig || customConfig.companyName)
+        ? customConfig
+        : await getOrSeedCompanyConfig();
+
+    const disposition = download === "true" ? "attachment" : "inline";
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `${disposition}; filename="Custom-Payment-Slip.pdf"`);
+    await buildPaymentSlipPdf({ companyConfig, slipData: slipData || {} }, res);
+  } catch (error) {
+    console.error("Error generating custom payment slip PDF:", error);
+    if (!res.headersSent) {
+      return res.status(500).json({
+        success: false,
+        message: "Error generating custom payment slip PDF",
+        error: error.message,
+      });
     }
   }
 };
@@ -3803,7 +4024,11 @@ const paymentHistory = async (req, res) => {
       const txDate = p.date ? new Date(p.date) : new Date(p.createdAt || Date.now());
 
       let status = "Outstanding Payment";
-      if (isPayment) {
+      if (p.status === "Pending") {
+        status = "Pending";
+      } else if (p.status === "Rejected") {
+        status = "Rejected";
+      } else if (isPayment) {
         status = "Paid";
       } else if (matchedOrder && matchedOrder.status === "Completed") {
         status = "Payment Completed";
@@ -3818,6 +4043,7 @@ const paymentHistory = async (req, res) => {
       const formattedBalanceRemaining = formatIndianCurrency(Math.max(0, Number(currentTypeBalance.toFixed(2))));
       const formattedTotalBalanceRemaining = formatIndianCurrency(Math.max(0, Number(totalRunningBalance.toFixed(2))));
       const txPaymentMode = payAmt > 0 ? (p.paymentMode || "Cash") : (matchedOrder?.paymentMode || "-");
+      const slipMeta = buildPaymentSlipMeta(p);
 
       return {
         _id: p._id,
@@ -3852,6 +4078,9 @@ const paymentHistory = async (req, res) => {
         taxType: p.taxType || "withoutTax",
         remark: p.remark || "",
         status,
+        approvalStatus: p.status || "Approved",
+        proofImage: p.cashVoucherImage || p.chequeImage || p.upiScreenImage || null,
+        ...slipMeta,
         productsName,
         productName: productsName?.[0]?.name || (isPayment ? `Payment (${txPaymentMode})` : "Order"),
         products: matchedOrder?.products || [],
@@ -4145,13 +4374,18 @@ const paymentSummary = async (req, res) => {
       const signedDisplayAmount = `${sign} ₹${formatIndianCurrency(displayTotal)}`;
 
       let status = "Outstanding Payment";
-      if (isPayment) {
+      if (p.status === "Pending") {
+        status = "Pending";
+      } else if (p.status === "Rejected") {
+        status = "Rejected";
+      } else if (isPayment) {
         status = "Paid";
       } else if (matchedOrder && matchedOrder.status === "Completed") {
         status = "Payment Completed";
       } else if (orderAmt > 0 && payAmt >= orderAmt) {
         status = "Payment Completed";
       }
+      const slipMeta = buildPaymentSlipMeta(p);
 
       const formattedOrderTotalAmount = formatIndianCurrency(orderAmt);
       const formattedPaymentAmount = formatIndianCurrency(payAmt);
@@ -4219,6 +4453,8 @@ const paymentSummary = async (req, res) => {
         paymentMode: txPaymentMode,
         remark: p.remark || "-",
         status,
+        approvalStatus: p.status || "Approved",
+        ...slipMeta,
         taxType: p.taxType || "withoutTax",
         products: matchedOrder?.products || [],
         productsName,
@@ -4507,13 +4743,18 @@ const downloadCustomerStatementPdf = async (req, res) => {
       const sign = (isPayment || isPartialPayment) ? "-" : "+";
 
       let status = "Outstanding Payment";
-      if (isPayment) {
+      if (p.status === "Pending") {
+        status = "Pending";
+      } else if (p.status === "Rejected") {
+        status = "Rejected";
+      } else if (isPayment) {
         status = "Paid";
       } else if (matchedOrder && matchedOrder.status === "Completed") {
         status = "Payment Completed";
       } else if (orderAmt > 0 && payAmt >= orderAmt) {
         status = "Payment Completed";
       }
+      const slipMeta = buildPaymentSlipMeta(p);
 
       const txDate = p.date ? new Date(p.date) : new Date(p.createdAt || Date.now());
 
@@ -4785,7 +5026,7 @@ const getAllPaymentSlips = async (req, res) => {
 
     // 1. Fetch confirmed orders
     const confirmedOrders = await Order.find({ userId: resolvedUserId })
-      .select("invoiceNo orderId totalAmount paidAmount pendingAmount taxType paymentMode createdAt date deliveryDetails status products")
+      .select("invoiceNo orderId totalAmount paidAmount pendingAmount taxType paymentMode createdAt date deliveryDetails status products invoicePdfUrl")
       .lean();
 
     // 2. Fetch dummy orders
@@ -4825,6 +5066,9 @@ const getAllPaymentSlips = async (req, res) => {
           paymentMode: o.paymentMode || "Cash",
           taxType: o.taxType || "withoutTax",
           status: o.status === "pending" ? "Pending" : (o.status === "rejected" ? "Rejected" : (o.status === "approved" ? "Approved" : o.status)),
+          hasInvoice: false,
+          invoicePdfGenerated: false,
+          invoicePdfUrl: null,
           proofImage: null,
           title: `Order APP-${o._id.toString().slice(-6).toUpperCase()}`,
           createdAt: txDate,
@@ -4840,6 +5084,7 @@ const getAllPaymentSlips = async (req, res) => {
         const displayTotal = Number((Number(o.totalAmount) || 0).toFixed(2));
         const fixedTotal = formatTwoDecimalString(displayTotal);
         const formattedTotal = formatIndianCurrency(displayTotal);
+        const invoiceEligible = isOrderEligibleForInvoice(o, false).ok;
         return {
           _id: o._id,
           slipId: o._id,
@@ -4854,7 +5099,12 @@ const getAllPaymentSlips = async (req, res) => {
           formattedAmount: formattedTotal,
           paymentMode: o.paymentMode || "Cash",
           taxType: o.taxType || "withoutTax",
-          status: o.status || "Approved",
+          status: o.status === "Pending" ? "Approved" : (o.status || "Approved"),
+          hasInvoice: invoiceEligible,
+          invoicePdfGenerated: Boolean(o.invoicePdfUrl),
+          invoicePdfUrl: invoiceEligible ? o.invoicePdfUrl || null : null,
+          invoiceViewUrl: invoiceEligible ? `/api/user/orders/invoice-pdf/${o._id}?download=false` : null,
+          invoiceDownloadUrl: invoiceEligible ? `/api/user/orders/invoice-pdf/${o._id}?download=true` : null,
           proofImage: null,
           title: o.products?.[0]?.name ? `${o.products[0].name}${o.products.length > 1 ? ` (+${o.products.length - 1} items)` : ""}` : `Invoice ${o.invoiceNo || o.orderId}`,
           createdAt: txDate,
@@ -4873,6 +5123,7 @@ const getAllPaymentSlips = async (req, res) => {
           const fixedPay = formatTwoDecimalString(payAmt);
           const formattedPay = formatIndianCurrency(payAmt);
           const proofImage = p.cashVoucherImage || p.chequeImage || p.upiScreenImage || null;
+          const slipMeta = buildPaymentSlipMeta(p);
           return {
             _id: p._id,
             slipId: p._id,
@@ -4892,6 +5143,7 @@ const getAllPaymentSlips = async (req, res) => {
             taxType: p.taxType || "withoutTax",
             status: p.status === "Pending" ? "Pending" : (p.status === "Rejected" ? "Rejected" : "Paid"),
             proofImage,
+            ...slipMeta,
             title: `Payment Receipt (${p.paymentMode || "Online"})`,
             createdAt: txDate,
             date: new Date(txDate).toLocaleDateString("en-GB", {
@@ -5429,6 +5681,7 @@ const addOrderPayment = async (req, res) => {
 
     // Save payment
     await payment.save();
+    await maybeAutoGeneratePaymentSlipPdf(payment._id);
 
     // Update user's total pending amount
     if (withoutTax) {
@@ -5438,9 +5691,10 @@ const addOrderPayment = async (req, res) => {
     }
     await user.save();
 
+    const updatedPayment = (await Payment.findById(payment._id)) || payment;
     return res.status(201).json({
       message: "Payment added successfully",
-      payment,
+      payment: updatedPayment,
       user,
       success: true,
     });
@@ -5512,14 +5766,16 @@ const addOrderWithTaxPayment = async (req, res) => {
 
     // Save payment
     await payment.save();
+    await maybeAutoGeneratePaymentSlipPdf(payment._id);
 
     // Update user's total pending amount
     user.totalWithTaxOrdersPendingAmount = user.totalWithTaxOrdersPendingAmount - paymentAmount;
     await user.save();
 
+    const updatedPayment = (await Payment.findById(payment._id)) || payment;
     return res.status(201).json({
       message: "With tax Payment added successfully",
-      payment,
+      payment: updatedPayment,
       user,
       success: true,
     });
@@ -5591,14 +5847,16 @@ const addOrderWithoutTaxPayment = async (req, res) => {
 
     // Save payment
     await payment.save();
+    await maybeAutoGeneratePaymentSlipPdf(payment._id);
 
     // Update user's total pending amount
     user.totalWithoutTaxOrdersPendingAmount = user.totalWithoutTaxOrdersPendingAmount - paymentAmount;
     await user.save();
 
+    const updatedPayment = (await Payment.findById(payment._id)) || payment;
     return res.status(201).json({
       message: "Without tax Payment added successfully",
-      payment,
+      payment: updatedPayment,
       user,
       success: true,
     });
@@ -6461,6 +6719,7 @@ const getUserPayments = async (req, res) => {
           paymentAmount: payment.paymentAmount || 0,
           balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
           status: payment.status || "Approved",
+          ...buildPaymentSlipMeta(payment),
           createdBy: payment.createdBy || "admin",
           salesExecutiveId: payment.salesExecutiveId || null,
           salesExecutiveName: payment.salesExecutiveName || "",
@@ -6554,6 +6813,7 @@ const getUserPayments = async (req, res) => {
           balanceAfterPayment: balanceAfterPayment < 0 ? 0 : balanceAfterPayment,
           products: normalizedProducts,
           status: payment.status || "Approved",
+          ...buildPaymentSlipMeta(payment),
           createdBy: payment.createdBy || "admin",
           salesExecutiveId: payment.salesExecutiveId || null,
           salesExecutiveName: payment.salesExecutiveName || "",
@@ -6883,12 +7143,14 @@ const approveCustomerPayment = async (req, res) => {
       adminName: req.user?.fullName || req.admin?.name || "Admin",
     };
     await payment.save();
+    await maybeAutoGeneratePaymentSlipPdf(payment._id);
+    const updatedPayment = (await Payment.findById(payment._id)) || payment;
 
     return res.status(200).json({
       success: true,
       message: `Payment #${payment.transactionId || payment._id} approved successfully!`,
       data: {
-        payment,
+        payment: updatedPayment,
         remainingWithTaxPendingAmount: user.totalWithTaxOrdersPendingAmount,
         remainingWithoutTaxPendingAmount: user.totalWithoutTaxOrdersPendingAmount,
       },
@@ -6980,8 +7242,13 @@ module.exports = {
   viewOrderSummaryDetails,
   invoice,
   downloadInvoicePdf,
+  generateOrderInvoiceManual,
   downloadSampleInvoicePdf,
   generateCustomInvoicePdf,
+  downloadOrViewPaymentSlipPdf,
+  generatePaymentSlipManual,
+  downloadSamplePaymentSlipPdf,
+  generateCustomPaymentSlipPdf,
   checkInvoiceNumber,
   updateInvoiceDetails,
   createCustomInvoice,

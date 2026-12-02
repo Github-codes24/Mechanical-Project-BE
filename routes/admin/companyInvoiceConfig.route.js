@@ -21,6 +21,7 @@ companyInvoiceConfigRouter.put(
     { name: "signatureImage", maxCount: 1 },
     { name: "qrCode", maxCount: 1 },
     { name: "deliveryMemoQrCode", maxCount: 1 },
+    { name: "paymentSlipSignatureImage", maxCount: 1 },
   ]),
   updateCompanyInvoiceConfig
 );
@@ -33,6 +34,7 @@ companyInvoiceConfigRouter.post(
     { name: "signatureImage", maxCount: 1 },
     { name: "qrCode", maxCount: 1 },
     { name: "deliveryMemoQrCode", maxCount: 1 },
+    { name: "paymentSlipSignatureImage", maxCount: 1 },
   ]),
   updateCompanyInvoiceConfig
 );

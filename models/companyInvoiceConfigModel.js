@@ -182,6 +182,67 @@ const companyInvoiceConfigSchema = new mongoose.Schema(
       },
     },
 
+    // Payment Slip Configuration (Receipt Format)
+    paymentSlipConfig: {
+      receiptTitle: {
+        type: String,
+        trim: true,
+        default: "Payment Receipt",
+      },
+      companyName: {
+        type: String,
+        trim: true,
+        default: "MAHARASHTRA AUTO SALE CORPORATION",
+      },
+      address: {
+        type: String,
+        trim: true,
+        default: "Near Punyai Hall, Ramkrishna Nagar, Dattawadi, Nagpur-23",
+      },
+      phone: {
+        type: String,
+        trim: true,
+        default: "+91 9921118893",
+      },
+      receiptPrefix: {
+        type: String,
+        trim: true,
+        default: "26-27 /",
+      },
+      nextReceiptNumber: {
+        type: Number,
+        default: 1,
+        min: 1,
+      },
+      customerSignatureLabel: {
+        type: String,
+        trim: true,
+        default: "Customer Signature :",
+      },
+      authorizedSignatureLabel: {
+        type: String,
+        trim: true,
+        default: "Signature By",
+      },
+      defaultOnlineName: {
+        type: String,
+        trim: true,
+        default: "",
+      },
+      autoGenerateOnApproval: {
+        type: Boolean,
+        default: true,
+      },
+      autoGenerateInvoiceOnOrderApproval: {
+        type: Boolean,
+        default: true,
+      },
+      signatureImage: {
+        type: String,
+        default: null,
+      },
+    },
+
     // Status flag: whether invoice configuration is complete and enabled
     isConfigured: {
       type: Boolean,

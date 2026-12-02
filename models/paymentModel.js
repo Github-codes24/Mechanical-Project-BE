@@ -145,7 +145,29 @@ const paymentSchema = new mongoose.Schema(
     date: {
       type: Date,
       default: Date.now,
-    }
+    },
+    receiptNo: {
+      type: String,
+      trim: true,
+      default: null,
+      index: true,
+    },
+    paymentSlipUrl: {
+      type: String,
+      default: null,
+    },
+    paymentSlipPublicId: {
+      type: String,
+      default: null,
+    },
+    paymentSlipGeneratedAt: {
+      type: Date,
+      default: null,
+    },
+    paymentSlipConfigSnapshot: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
   },
   {
     timestamps: true,
