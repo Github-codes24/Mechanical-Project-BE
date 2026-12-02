@@ -10,6 +10,8 @@ const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrde
   downloadSampleInvoicePdf,
   generateCustomInvoicePdf,
   downloadOrViewPaymentSlipPdf,
+  getPaymentSlipDetails,
+  updateAndGeneratePaymentSlip,
   generatePaymentSlipManual,
   downloadSamplePaymentSlipPdf,
   generateCustomPaymentSlipPdf,
@@ -38,6 +40,8 @@ adminOrderRouter.post("/invoice/generate/:orderId", generateOrderInvoiceManual);
 adminOrderRouter.get("/sample-invoice-pdf", downloadSampleInvoicePdf);
 adminOrderRouter.post("/generate-custom-invoice-pdf", generateCustomInvoicePdf);
 adminOrderRouter.get("/payment-slip/:paymentId", downloadOrViewPaymentSlipPdf);
+adminOrderRouter.get("/payment-slip-details/:paymentId", getPaymentSlipDetails);
+adminOrderRouter.put("/payment-slip/:paymentId", updateAndGeneratePaymentSlip);
 adminOrderRouter.post("/payment-slip/generate/:paymentId", generatePaymentSlipManual);
 adminOrderRouter.get("/sample-payment-slip-pdf", downloadSamplePaymentSlipPdf);
 adminOrderRouter.post("/generate-custom-payment-slip-pdf", generateCustomPaymentSlipPdf);

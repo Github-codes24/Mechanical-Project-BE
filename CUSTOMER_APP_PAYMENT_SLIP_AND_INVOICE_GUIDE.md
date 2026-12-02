@@ -62,10 +62,17 @@ Supports both Order Router and Payment Router mounts:
 
 ---
 
-### C. Admin Manual Generation (`POST`)
+### C. Admin Edit & Manual Generation / Regeneration (`GET` / `POST` / `PUT`)
+- **Get Editable Payment Slip Data**: `GET /api/admin/orders/payment-slip-details/:paymentId`
+  - Response: `{ success, data: { payment, companyConfig, slipData } }`
+- **Edit & Generate New Payment Slip PDF**: `PUT /api/admin/orders/payment-slip/:paymentId`
+  - Body (editable overrides): `{ receiptNo, date, customerName, totalAmountDue, amountReceived, balanceDue, paymentMode, channelName, referenceNumber, companyName, address, phone, customerSignatureLabel, authorizedSignatureLabel }`
+  - Saves `paymentSlipOverrides` on `Payment` and regenerates/overwrites persisted Cloudinary PDF + `paymentSlipUrl`.
 - **Generate/Regenerate Payment Slip**: `POST /api/admin/orders/payment-slip/generate/:paymentId`
-  - Optional body/query: `{ forceRegenerate: true }`
+  - Optional body/query: `{ forceRegenerate: true, overrides }`
   - Response: `{ success, cached, message, data: { paymentId, receiptNo, paymentSlipUrl, generatedAt } }`
+- **Edit & Auto-Regenerate Order Invoice PDF**: `PUT /api/admin/orders/updateInvoiceDetails/:orderId`
+  - Saves updated `invoiceNo`, `invoiceDate`, `transportDetails`, `deliveryDetails`, `products`, `deliveryCharge` AND immediately regenerates/saves the new `invoicePdfUrl`.
 - **Generate/Regenerate Order Invoice**: `POST /api/admin/orders/invoice/generate/:orderId`
   - Optional body/query: `{ forceRegenerate: true, copyType: "Original" }`
   - Response: `{ success, cached, message, data: { _id, orderId, invoiceNo, invoicePdfUrl, generatedAt } }`

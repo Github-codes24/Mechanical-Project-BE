@@ -269,9 +269,145 @@ const allocateNextReceiptNo = async () => {
 };
 
 /**
+ * Merges saved Payment fields, ledger balance context, Company config, and Admin overrides
+ * into { effectiveCompanyConfig, slipData, resolvedReceiptNo }.
+ */
+const buildResolvedSlipPayload = (payment, companyConfig, ledgerCtx, overrides = null) => {
+  const merged = {
+    ...(payment.paymentSlipOverrides && typeof payment.paymentSlipOverrides === "object"
+      ? payment.paymentSlipOverrides
+      : {}),
+    ...(overrides && typeof overrides === "object" ? overrides : {}),
+  };
+
+  const basePsc = companyConfig?.paymentSlipConfig || {};
+  const effectiveCompanyConfig = {
+    ...(companyConfig || {}),
+    paymentSlipConfig: {
+      ...basePsc,
+      ...(merged.companyName ? { companyName: String(merged.companyName).trim() } : {}),
+      ...(merged.address ? { address: String(merged.address).trim() } : {}),
+      ...(merged.phone ? { phone: String(merged.phone).trim() } : {}),
+      ...(merged.customerSignatureLabel
+        ? { customerSignatureLabel: String(merged.customerSignatureLabel).trim() }
+        : {}),
+      ...(merged.authorizedSignatureLabel
+        ? { authorizedSignatureLabel: String(merged.authorizedSignatureLabel).trim() }
+        : {}),
+      ...(merged.defaultOnlineName
+        ? { defaultOnlineName: String(merged.defaultOnlineName).trim() }
+        : {}),
+    },
+  };
+
+  const toFiniteNum = (val, fallback) => {
+    if (val === undefined || val === null || val === "") return fallback;
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
+  };
+
+  const { customer, totalAmountDue, balanceDue } = ledgerCtx;
+  const resolvedAmountReceived = toFiniteNum(
+    merged.amountReceived,
+    Number(payment.paymentAmount || 0)
+  );
+  const resolvedTotalAmountDue = toFiniteNum(merged.totalAmountDue, totalAmountDue);
+  const resolvedBalanceDue = toFiniteNum(merged.balanceDue, balanceDue);
+
+  const slipData = {
+    receiptNo:
+      (merged.receiptNo && String(merged.receiptNo).trim()) ||
+      payment.receiptNo ||
+      null,
+    date: merged.date || payment.date || payment.createdAt || new Date(),
+    customerName:
+      (merged.customerName && String(merged.customerName).trim()) ||
+      customer?.fullName ||
+      payment.customerName ||
+      "Customer",
+    amountReceived: resolvedAmountReceived,
+    totalAmountDue: resolvedTotalAmountDue,
+    balanceDue: resolvedBalanceDue,
+    paymentMode:
+      (merged.paymentMode && String(merged.paymentMode).trim()) ||
+      payment.paymentMode ||
+      "Cash",
+    taxType: payment.taxType || (payment.deliveryMemo ? "withoutTax" : "withTax"),
+    deliveryMemo: Boolean(payment.deliveryMemo),
+    transactionId:
+      payment.transactionId || `TRN${payment._id.toString().slice(-7).toUpperCase()}`,
+    referenceNumber:
+      merged.referenceNumber !== undefined && merged.referenceNumber !== null
+        ? String(merged.referenceNumber).trim()
+        : payment.transactionReferenceNumber ||
+          payment.chequeReferenceNumber ||
+          payment.transactionId ||
+          payment.orderId ||
+          "-",
+    channelName:
+      merged.channelName !== undefined && merged.channelName !== null
+        ? String(merged.channelName).trim()
+        : payment.salesExecutiveName ||
+          effectiveCompanyConfig.paymentSlipConfig.defaultOnlineName ||
+          customer?.fullName ||
+          payment.customerName ||
+          "",
+  };
+
+  return { effectiveCompanyConfig, slipData, mergedOverrides: merged };
+};
+
+/**
+ * Returns pre-filled editable Payment Slip details for Admin Edit & Generate UI.
+ */
+const getPaymentSlipEditableDetails = async (paymentId) => {
+  if (!paymentId || !mongoose.Types.ObjectId.isValid(paymentId)) {
+    throw createHttpError(400, "Invalid paymentId");
+  }
+
+  const payment = await Payment.findById(paymentId).lean();
+  if (!payment) {
+    throw createHttpError(404, "Payment record not found");
+  }
+
+  const eligibility = isPaymentEligibleForSlip(payment);
+  if (!eligibility.ok) {
+    throw createHttpError(400, eligibility.reason);
+  }
+
+  const companyConfig =
+    payment.paymentSlipConfigSnapshot && payment.paymentSlipConfigSnapshot.paymentSlipConfig
+      ? payment.paymentSlipConfigSnapshot
+      : await getOrSeedCompanyConfig();
+
+  const ledgerCtx = await resolvePaymentLedgerContext(payment);
+  const { effectiveCompanyConfig, slipData } = buildResolvedSlipPayload(
+    payment,
+    companyConfig,
+    ledgerCtx
+  );
+
+  if (!slipData.receiptNo) {
+    const psc = effectiveCompanyConfig.paymentSlipConfig || {};
+    const prefix = (psc.receiptPrefix || "26-27 /").trim();
+    const seq = String(Math.max(1, Number(psc.nextReceiptNumber || 1))).padStart(3, "0");
+    slipData.receiptNo = `${prefix} ${seq}`.trim();
+  }
+
+  return {
+    payment,
+    companyConfig: effectiveCompanyConfig,
+    slipData,
+  };
+};
+
+/**
  * Generates (or returns cached) Payment Slip PDF and persists URL/receiptNo on Payment.
  */
-const ensurePaymentSlipPdf = async (paymentId, { forceRegenerate = false } = {}) => {
+const ensurePaymentSlipPdf = async (
+  paymentId,
+  { forceRegenerate = false, overrides = null } = {}
+) => {
   if (!paymentId || !mongoose.Types.ObjectId.isValid(paymentId)) {
     throw createHttpError(400, "Invalid paymentId");
   }
@@ -286,7 +422,11 @@ const ensurePaymentSlipPdf = async (paymentId, { forceRegenerate = false } = {})
     throw createHttpError(400, eligibility.reason);
   }
 
-  if (payment.paymentSlipUrl && !forceRegenerate) {
+  const hasOverrides =
+    overrides && typeof overrides === "object" && Object.keys(overrides).length > 0;
+  const shouldForce = Boolean(forceRegenerate || hasOverrides);
+
+  if (payment.paymentSlipUrl && !shouldForce) {
     const cachedBuffer = await fetchPdfBufferFromUrl(payment.paymentSlipUrl);
     if (cachedBuffer) {
       return {
@@ -300,47 +440,35 @@ const ensurePaymentSlipPdf = async (paymentId, { forceRegenerate = false } = {})
   }
 
   const companyConfig =
-    payment.paymentSlipConfigSnapshot && !forceRegenerate
+    payment.paymentSlipConfigSnapshot && !shouldForce
       ? payment.paymentSlipConfigSnapshot
       : await getOrSeedCompanyConfig();
 
-  const receiptNo = payment.receiptNo || (await allocateNextReceiptNo());
-  const { customer, totalAmountDue, balanceDue } = await resolvePaymentLedgerContext(payment);
+  const ledgerCtx = await resolvePaymentLedgerContext(payment);
+  const { effectiveCompanyConfig, slipData, mergedOverrides } = buildResolvedSlipPayload(
+    payment,
+    companyConfig,
+    ledgerCtx,
+    hasOverrides ? overrides : null
+  );
 
-  const slipData = {
-    receiptNo,
-    date: payment.date || payment.createdAt || new Date(),
-    customerName: customer?.fullName || payment.customerName || "Customer",
-    amountReceived: Number(payment.paymentAmount || 0),
-    totalAmountDue,
-    balanceDue,
-    paymentMode: payment.paymentMode || "Cash",
-    taxType: payment.taxType || (payment.deliveryMemo ? "withoutTax" : "withTax"),
-    deliveryMemo: Boolean(payment.deliveryMemo),
-    transactionId:
-      payment.transactionId || `TRN${payment._id.toString().slice(-7).toUpperCase()}`,
-    referenceNumber:
-      payment.transactionReferenceNumber ||
-      payment.chequeReferenceNumber ||
-      payment.transactionId ||
-      payment.orderId ||
-      "-",
-    channelName:
-      payment.salesExecutiveName ||
-      companyConfig?.paymentSlipConfig?.defaultOnlineName ||
-      customer?.fullName ||
-      payment.customerName ||
-      "",
-  };
+  const receiptNo = slipData.receiptNo || (await allocateNextReceiptNo());
+  slipData.receiptNo = receiptNo;
 
-  const buffer = await buildPaymentSlipPdf({ companyConfig, slipData });
+  const buffer = await buildPaymentSlipPdf({
+    companyConfig: effectiveCompanyConfig,
+    slipData,
+  });
   const uploadResult = await uploadPdfBufferToCloudinary(buffer, {
     folder: "Mechanical-App-Project/payment-slips",
     publicId: `payment_slip_${payment._id.toString()}`,
   });
 
   payment.receiptNo = receiptNo;
-  payment.paymentSlipConfigSnapshot = companyConfig;
+  payment.paymentSlipConfigSnapshot = effectiveCompanyConfig;
+  if (Object.keys(mergedOverrides).length > 0) {
+    payment.paymentSlipOverrides = mergedOverrides;
+  }
   payment.paymentSlipGeneratedAt = new Date();
   if (uploadResult?.url) {
     payment.paymentSlipUrl = uploadResult.url;
@@ -350,6 +478,7 @@ const ensurePaymentSlipPdf = async (paymentId, { forceRegenerate = false } = {})
 
   return {
     payment: payment.toObject(),
+    slipData,
     buffer,
     url: payment.paymentSlipUrl || null,
     receiptNo,
@@ -509,6 +638,7 @@ module.exports = {
   isOrderEligibleForInvoice,
   isPaymentEligibleForSlip,
   allocateNextReceiptNo,
+  getPaymentSlipEditableDetails,
   ensurePaymentSlipPdf,
   ensureOrderInvoicePdf,
 };

@@ -27,6 +27,9 @@ const {
   getAllPaymentSlips,
   downloadInvoicePdf,
   downloadOrViewPaymentSlipPdf,
+  getPaymentSlipDetails,
+  updateAndGeneratePaymentSlip,
+  updateInvoiceDetails,
 } = require("../../controllers/common/order.controller");
 
 const mockRes = () => {
@@ -475,5 +478,168 @@ describe("Payment Slip & Invoice PDF Persistence Rules", () => {
     await getCompanyInvoiceConfig({}, getRes);
     assert.equal(getRes.statusCode, 200);
     assert.equal(getRes.body.data.paymentSlipConfig.receiptPrefix, "27-28 /");
+  });
+
+  it("loads editable payment slip details and saves edited overrides to generate a new persisted PDF", async () => {
+    const paymentId = new mongoose.Types.ObjectId();
+    const origCloudEnv = {
+      CLOUD_NAME: process.env.CLOUD_NAME,
+      CLOUD_API_KEY: process.env.CLOUD_API_KEY,
+      CLOUD_API_SECRET: process.env.CLOUD_API_SECRET,
+    };
+    process.env.CLOUD_NAME = "demo";
+    process.env.CLOUD_API_KEY = "key";
+    process.env.CLOUD_API_SECRET = "sec";
+    restores.push(() => {
+      process.env.CLOUD_NAME = origCloudEnv.CLOUD_NAME;
+      process.env.CLOUD_API_KEY = origCloudEnv.CLOUD_API_KEY;
+      process.env.CLOUD_API_SECRET = origCloudEnv.CLOUD_API_SECRET;
+    });
+
+    const paymentDoc = {
+      _id: paymentId,
+      status: "Approved",
+      paymentAmount: 5000,
+      paymentMode: "Online",
+      customerName: "Old Auto Traders",
+      phoneNumber: "9876500001",
+      receiptNo: "26-27 / 010",
+      paymentSlipUrl: "https://cdn.example.com/old_slip.pdf",
+      date: new Date("2026-11-20"),
+      toObject() {
+        return { ...this };
+      },
+      async save() {
+        return this;
+      },
+    };
+
+    stub(Payment, "findById", () => makeChain(paymentDoc));
+    stub(Payment, "find", () => makeChain([paymentDoc]));
+    stub(User, "findOne", () => makeChain(null));
+    stub(CompanyInvoiceConfig, "findOne", async () => ({
+      ...DEFAULT_CONFIG,
+      toObject: () => DEFAULT_CONFIG,
+    }));
+    stub(cloudinary.uploader, "upload_stream", (_opts, cb) => ({
+      end: () =>
+        cb(null, {
+          secure_url: "https://res.cloudinary.com/demo/raw/upload/edited_slip_010.pdf",
+          public_id: "Mechanical-App-Project/payment-slips/payment_slip_edited",
+        }),
+    }));
+
+    const detailsRes = mockRes();
+    await getPaymentSlipDetails({ params: { paymentId: paymentId.toString() } }, detailsRes);
+    assert.equal(detailsRes.statusCode, 200);
+    assert.equal(detailsRes.body.data.slipData.customerName, "Old Auto Traders");
+    assert.equal(detailsRes.body.data.slipData.receiptNo, "26-27 / 010");
+
+    const updateRes = mockRes();
+    await updateAndGeneratePaymentSlip(
+      {
+        params: { paymentId: paymentId.toString() },
+        body: {
+          receiptNo: "26-27 / 099",
+          customerName: "Edited Auto Traders",
+          amountReceived: 6500,
+          totalAmountDue: 12000,
+          balanceDue: 5500,
+          paymentMode: "UPI",
+          channelName: "SBI Business UPI",
+          referenceNumber: "UTR88776655",
+        },
+      },
+      updateRes
+    );
+
+    assert.equal(updateRes.statusCode, 200);
+    assert.equal(updateRes.body.success, true);
+    assert.equal(updateRes.body.data.receiptNo, "26-27 / 099");
+    assert.equal(
+      updateRes.body.data.paymentSlipUrl,
+      "https://res.cloudinary.com/demo/raw/upload/edited_slip_010.pdf"
+    );
+    assert.equal(paymentDoc.paymentSlipOverrides.customerName, "Edited Auto Traders");
+    assert.equal(paymentDoc.paymentSlipOverrides.amountReceived, 6500);
+    assert.equal(updateRes.body.data.slipData.channelName, "SBI Business UPI");
+  });
+
+  it("regenerates and persists updated Order Invoice PDF when Admin saves invoice edits via updateInvoiceDetails", async () => {
+    const orderId = new mongoose.Types.ObjectId();
+    const origCloudEnv = {
+      CLOUD_NAME: process.env.CLOUD_NAME,
+      CLOUD_API_KEY: process.env.CLOUD_API_KEY,
+      CLOUD_API_SECRET: process.env.CLOUD_API_SECRET,
+    };
+    process.env.CLOUD_NAME = "demo";
+    process.env.CLOUD_API_KEY = "key";
+    process.env.CLOUD_API_SECRET = "sec";
+    restores.push(() => {
+      process.env.CLOUD_NAME = origCloudEnv.CLOUD_NAME;
+      process.env.CLOUD_API_KEY = origCloudEnv.CLOUD_API_KEY;
+      process.env.CLOUD_API_SECRET = origCloudEnv.CLOUD_API_SECRET;
+    });
+
+    const orderDoc = {
+      _id: orderId,
+      orderId: "ORD-EDIT-1",
+      invoiceNo: "INV-OLD-1",
+      status: "Approved",
+      withoutTax: false,
+      taxType: "withTax",
+      paidAmount: 0,
+      deliveryCharge: 0,
+      invoicePdfUrl: "https://cdn.example.com/old_invoice.pdf",
+      products: [{ name: "Piston Kit", quantity: 2, amount: 500, productsTotalAmount: 1000 }],
+      toObject() {
+        return { ...this };
+      },
+      async save() {
+        return this;
+      },
+    };
+
+    stub(Order, "findById", () => makeChain(orderDoc));
+    stub(Order, "findOne", () => makeChain(null));
+    let updatedUrlSet = null;
+    stub(Order, "updateOne", async (_q, u) => {
+      updatedUrlSet = u.$set;
+      if (u.$set?.invoicePdfUrl) orderDoc.invoicePdfUrl = u.$set.invoicePdfUrl;
+      return { acknowledged: true };
+    });
+    stub(CompanyInvoiceConfig, "findOne", () => makeChain(DEFAULT_CONFIG));
+    stub(cloudinary.uploader, "upload_stream", (_opts, cb) => ({
+      end: () =>
+        cb(null, {
+          secure_url: "https://res.cloudinary.com/demo/raw/upload/invoice_edited.pdf",
+          public_id: "Mechanical-App-Project/invoices/invoice_edited",
+        }),
+    }));
+
+    const res = mockRes();
+    await updateInvoiceDetails(
+      {
+        params: { orderId: orderId.toString() },
+        body: {
+          invoiceNo: "INV-NEW-99",
+          deliveryDetails: { name: "Updated Buyer", city: "Nagpur" },
+          products: [{ name: "Piston Kit", quantity: 3, rate: 500, value: 1500 }],
+        },
+      },
+      res
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.success, true);
+    assert.equal(orderDoc.invoiceNo, "INV-NEW-99");
+    assert.equal(
+      res.body.invoicePdfUrl,
+      "https://res.cloudinary.com/demo/raw/upload/invoice_edited.pdf"
+    );
+    assert.equal(
+      updatedUrlSet.invoicePdfUrl,
+      "https://res.cloudinary.com/demo/raw/upload/invoice_edited.pdf"
+    );
   });
 });

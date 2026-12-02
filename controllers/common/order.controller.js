@@ -3,6 +3,7 @@ const { buildCustomerStatementPdf } = require("../../services/customerStatementP
 const { buildPaymentSlipPdf } = require("../../services/paymentSlipPdfService");
 const {
   ensurePaymentSlipPdf,
+  getPaymentSlipEditableDetails,
   ensureOrderInvoicePdf,
   getOrSeedCompanyConfig,
   isOrderEligibleForInvoice,
@@ -3353,6 +3354,59 @@ const downloadOrViewPaymentSlipPdf = async (req, res) => {
 };
 
 /**
+ * Get Editable Payment Slip Details for an Approved Payment (Admin Edit Modal)
+ */
+const getPaymentSlipDetails = async (req, res) => {
+  try {
+    const { paymentId } = req.params;
+    const details = await getPaymentSlipEditableDetails(paymentId);
+    return res.status(200).json({
+      success: true,
+      data: details,
+    });
+  } catch (error) {
+    console.error("Error fetching editable payment slip details:", error);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Error loading payment slip details",
+    });
+  }
+};
+
+/**
+ * Update Payment Slip Overrides & Regenerate New Persisted PDF (Admin Edit & Generate)
+ */
+const updateAndGeneratePaymentSlip = async (req, res) => {
+  try {
+    const { paymentId } = req.params;
+    const overrides = req.body?.slipData || req.body || {};
+
+    const result = await ensurePaymentSlipPdf(paymentId, {
+      forceRegenerate: true,
+      overrides,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Payment slip updated & new PDF generated successfully!",
+      data: {
+        paymentId,
+        receiptNo: result.receiptNo || null,
+        paymentSlipUrl: result.url || null,
+        generatedAt: result.payment?.paymentSlipGeneratedAt || new Date(),
+        slipData: result.slipData || null,
+      },
+    });
+  } catch (error) {
+    console.error("Error updating & generating payment slip PDF:", error);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Error updating & generating payment slip PDF",
+    });
+  }
+};
+
+/**
  * Manually Generate / Regenerate & Save Payment Slip PDF for an Approved Payment (Admin Action)
  */
 const generatePaymentSlipManual = async (req, res) => {
@@ -3360,8 +3414,9 @@ const generatePaymentSlipManual = async (req, res) => {
     const { paymentId } = req.params;
     const forceRegenerate =
       req.body?.forceRegenerate === true || req.query?.forceRegenerate === "true";
+    const overrides = req.body?.overrides || req.body?.slipData || null;
 
-    const result = await ensurePaymentSlipPdf(paymentId, { forceRegenerate });
+    const result = await ensurePaymentSlipPdf(paymentId, { forceRegenerate, overrides });
 
     return res.status(200).json({
       success: true,
@@ -3641,7 +3696,7 @@ const updateInvoiceDetails = async (req, res) => {
       const cleanInvoiceNo = invoiceNo.trim();
       const existing = await Order.findOne({
         _id: { $ne: order._id },
-        invoiceNo: { $regex: new RegExp("^" + cleanInvoiceNo.replace(/[-[\]{}()*+?.,\\^$|String(cleanInvoiceNo).replace(/[.*+?^${}()|[\]\\]/g, (m) => "\\" + m) + "$", "i") },
+        invoiceNo: { $regex: new RegExp("^" + escapeInvoiceRegex(cleanInvoiceNo) + "$", "i") },
       });
 
       if (existing) {
@@ -3711,10 +3766,23 @@ const updateInvoiceDetails = async (req, res) => {
 
     await order.save();
 
+    // Regenerate persisted Invoice PDF so both Admin & Customer App serve the updated version
+    let regeneratedPdf = null;
+    try {
+      regeneratedPdf = await ensureOrderInvoicePdf(order._id, { forceRegenerate: true });
+    } catch (pdfErr) {
+      console.warn("Regenerate order invoice PDF after edit skipped:", pdfErr.message);
+    }
+
+    const updatedOrder = (await Order.findById(order._id)) || order;
+
     return res.status(200).json({
       success: true,
-      message: "Invoice details updated successfully",
-      order,
+      message: regeneratedPdf?.url
+        ? "Invoice details updated & new PDF generated successfully!"
+        : "Invoice details updated successfully",
+      order: updatedOrder,
+      invoicePdfUrl: regeneratedPdf?.url || updatedOrder.invoicePdfUrl || null,
     });
   } catch (error) {
     console.error("Error updating invoice details:", error);
@@ -7246,6 +7314,8 @@ module.exports = {
   downloadSampleInvoicePdf,
   generateCustomInvoicePdf,
   downloadOrViewPaymentSlipPdf,
+  getPaymentSlipDetails,
+  updateAndGeneratePaymentSlip,
   generatePaymentSlipManual,
   downloadSamplePaymentSlipPdf,
   generateCustomPaymentSlipPdf,
