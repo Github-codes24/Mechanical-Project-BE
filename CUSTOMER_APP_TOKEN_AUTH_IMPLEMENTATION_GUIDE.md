@@ -112,21 +112,23 @@ Revokes the active session (`tokenVersion` incremented + `refreshToken` cleared 
 
 ## 4. Complete Table of All Modified Existing Customer APIs (Now Require Token)
 
-Previously these endpoints worked without any `Authorization` header. **Every single one below now requires `Authorization: Bearer <token>`** (or `x-access-token` / `?token=`):
+Previously these endpoints worked without any `Authorization` header. **Every single one below now requires `Authorization: Bearer <token>`** (or `x-access-token` / `?token=`).
+
+> **`:userId` in URL is now OPTIONAL!** Both `/endpoint/:userId` *(legacy)* and `/endpoint` *(token auto-resolved)* work seamlessly via `injectCustomerUserId`.
 
 | Module | Endpoint Prefix / Examples | Before | Now |
 | :--- | :--- | :--- | :--- |
-| **Customer Profile & KYC** | `GET /api/user/getUserById/:userId`, `PUT /api/user/update/:userId`, `POST /api/user/createKYC` | No Auth | **Token Required** (`createKYC` also auto-resolves `userId` from token if omitted) |
+| **Customer Profile & KYC** | `GET /api/user/getUserById` *(or `/:userId`, `/profile`)*, `PUT /api/user/update` *(or `/:userId`, `/profile`)*, `POST /api/user/createKYC` | No Auth | **Token Required** (`:userId` optional; resolved from token) |
 | **Products** | `GET /api/user/products/getAllProducts`, `GET /api/user/products/getProductById/:id`, etc. | No Auth | **Token Required** |
 | **Catalog (4-Screen Flow)** | `GET /api/user/catalog/*` (`/brands`, `/categories`, `/subcategories`, `/products`, `/search`) | No Auth | **Token Required** (`/api/public/catalog/*` stays public) |
 | **Categories / Brands / SubCategories** | `GET /api/user/categories/*`, `GET /api/user/brands/*`, `GET /api/user/subCategories/*` | No Auth | **Token Required** |
-| **Cart** | `GET /api/user/cart/:userId`, `POST /api/user/cart/*`, `PUT /api/user/cart/*`, `DELETE /api/user/cart/*` | No Auth | **Token Required** |
-| **Orders & Order History** | `POST /api/user/orders/createOrder`, `GET /api/user/orders/orderHistory/:userId`, `GET /api/user/orders/order-summary/:orderId`, `GET /api/user/orders/getAllOrdersOverview/:userId` | No Auth | **Token Required** |
-| **Payments & Ledger** | `GET /api/user/orders/paymentHistory/:userId`, `GET /api/user/orders/paymentSummary/:userId`, `GET /api/user/payment/*`, `GET /api/user/paymnet/*`, `GET /api/user/orders/getAllPendingAmount/:userId` | No Auth | **Token Required** |
-| **PDF View & Download** | `GET /api/user/orders/payment-slip/:paymentId`, `GET /api/user/orders/invoice-pdf/:orderId`, `GET /api/user/orders/statement/pdf/:userId`, `GET /api/user/payment/payment-slip/:paymentId`, `GET /api/user/payment/invoice-pdf/:orderId` | No Auth | **Token Required** (`Authorization: Bearer` header OR `?token=<jwt>` query param) |
+| **Cart** | `GET /api/user/cart` *(or `/:userId`)*, `POST /api/user/cart/*`, `PUT /api/user/cart/*`, `DELETE /api/user/cart/*` | No Auth | **Token Required** (`:userId` & `body.userId` optional) |
+| **Orders & Order History** | `POST /api/user/orders/createOrder`, `GET /api/user/orders/orderHistory` *(or `/:userId`)*, `GET /api/user/orders/order-summary/:orderId`, `GET /api/user/orders/getAllOrdersOverview` *(or `/:userId`)* | No Auth | **Token Required** (`:userId` & `body.userId` optional) |
+| **Payments & Ledger** | `GET /api/user/orders/paymentHistory` *(or `/:userId`)*, `GET /api/user/orders/paymentSummary` *(or `/:userId`)*, `GET /api/user/payment/*`, `GET /api/user/orders/getAllPendingAmount` *(or `/:userId`)*, `GET /api/user/orders/getAllPaymentSlips` *(or `/:userId`)* | No Auth | **Token Required** (`:userId` optional) |
+| **PDF View & Download** | `GET /api/user/orders/payment-slip/:paymentId`, `GET /api/user/orders/invoice-pdf/:orderId`, `GET /api/user/orders/statement/pdf` *(or `/:userId`)*, `GET /api/user/payment/payment-slip/:paymentId`, `GET /api/user/payment/invoice-pdf/:orderId` | No Auth | **Token Required** (`Authorization: Bearer` header OR `?token=<jwt>` query param) |
 | **Notifications** | `GET /api/user/notification/*`, `PUT /api/user/notification/*` | No Auth | **Token Required** |
 | **Banners & App Content** | `GET /api/user/banner/*`, `GET /api/user/aboutUs/*`, `GET /api/user/privacyAndPolicy/*`, `GET /api/user/termsAndConditions/*`, `GET /api/user/referAndEarnPolicy/*` | No Auth | **Token Required** |
-| **Reviews & Referrals** | `POST /api/user/productReview/*`, `GET /api/user/referAndEarn/*` | No Auth | **Token Required** |
+| **Reviews & Referrals** | `POST /api/user/productReview/*`, `GET /api/user/referAndEarn/redeem-status` *(or `/:userId`)*, `/referral-code` *(or `/:userId`)*, `/refer-account` *(or `/:userId`)* | No Auth | **Token Required** (`:userId` optional) |
 
 ### Error Codes Handled by App Interceptor
 | HTTP Status | `code` | Meaning | App Action |

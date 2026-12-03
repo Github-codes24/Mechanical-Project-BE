@@ -9,6 +9,7 @@ const KYC = require("../../models/kycModel");
 const Referral = require("../../models/referralModel");
 const {
   verifyCustomerToken,
+  injectCustomerUserId,
   extractTokenFromRequest,
   getCustomerAccessSecret,
   getCustomerRefreshSecret,
@@ -377,5 +378,23 @@ describe("Customer App Token Auth — Unit Tests", () => {
     assert.equal(res.body.success, true);
     assert.equal(capturedUpdate.$set.refreshToken, null);
     assert.equal(capturedUpdate.$inc.tokenVersion, 1);
+  });
+
+  it("injectCustomerUserId populates params.userId and body.userId only when omitted", () => {
+    const authId = new mongoose.Types.ObjectId();
+
+    const reqOmitted = { customer: { _id: authId }, params: {}, body: {} };
+    injectCustomerUserId(reqOmitted, {}, () => {});
+    assert.equal(reqOmitted.params.userId, authId.toString());
+    assert.equal(reqOmitted.body.userId, authId.toString());
+
+    const reqExplicit = {
+      customer: { _id: authId },
+      params: { userId: "explicit_param" },
+      body: { userId: "explicit_body" },
+    };
+    injectCustomerUserId(reqExplicit, {}, () => {});
+    assert.equal(reqExplicit.params.userId, "explicit_param");
+    assert.equal(reqExplicit.body.userId, "explicit_body");
   });
 });

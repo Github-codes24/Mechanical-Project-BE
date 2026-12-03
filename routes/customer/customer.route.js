@@ -21,7 +21,10 @@ const {
   unassignExecutiveFromWholesaler,
   getAvailableExecutivesForWholesaler,
 } = require("../../controllers/customer/customer.controller");
-const { verifyCustomerToken } = require("../../middleware/customerAuth.middleware");
+const {
+  verifyCustomerToken,
+  injectCustomerUserId,
+} = require("../../middleware/customerAuth.middleware");
 const multer = require("multer");
 const { storage } = require("../../utils/cloudinary");
 const upload = multer({ storage });
@@ -34,13 +37,17 @@ userRouter.post("/register", registerUser);
 userRouter.post("/login", loginUser);
 userRouter.post("/refresh-token", refreshCustomerToken);
 
-// Protected Customer App Endpoints (Access Token Required)
+// Protected Customer App Endpoints (Access Token Required; :userId in URL is optional)
 userRouter.get("/check-status", verifyCustomerToken, checkCustomerStatus);
 userRouter.get("/kyc-status", verifyCustomerToken, checkCustomerStatus);
 userRouter.post("/logout", verifyCustomerToken, logoutCustomer);
-userRouter.put("/update/:userId", verifyCustomerToken, upload.fields([{ name: 'image' }]), updateUser);
-userRouter.get("/getUserById/:userId", verifyCustomerToken, getUserById);
-userRouter.post("/createKYC", verifyCustomerToken, upload.fields([
+userRouter.put("/update", verifyCustomerToken, injectCustomerUserId, upload.fields([{ name: 'image' }]), updateUser);
+userRouter.put("/update/:userId", verifyCustomerToken, injectCustomerUserId, upload.fields([{ name: 'image' }]), updateUser);
+userRouter.put("/profile", verifyCustomerToken, injectCustomerUserId, upload.fields([{ name: 'image' }]), updateUser);
+userRouter.get("/getUserById", verifyCustomerToken, injectCustomerUserId, getUserById);
+userRouter.get("/getUserById/:userId", verifyCustomerToken, injectCustomerUserId, getUserById);
+userRouter.get("/profile", verifyCustomerToken, injectCustomerUserId, getUserById);
+userRouter.post("/createKYC", verifyCustomerToken, injectCustomerUserId, upload.fields([
     { name: 'aadhaarFront', maxCount: 1 },
     { name: 'aadhaarBack', maxCount: 1 },
     { name: 'shopPhoto', maxCount: 1 }

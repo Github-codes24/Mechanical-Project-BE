@@ -24,8 +24,13 @@ const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrde
    getDummyOrderById} = require("../../controllers/common/order.controller");
 const userOrderRouter = express.Router();
 const adminOrderRouter = express.Router();
+const { injectCustomerUserId } = require("../../middleware/customerAuth.middleware");
+
+// Make :userId / body.userId optional on Customer App order & ledger routes
+userOrderRouter.use(injectCustomerUserId);
  
 userOrderRouter.post("/createOrder", createOrder);
+userOrderRouter.get("/orderHistory", orderHistory);
 userOrderRouter.get("/orderHistory/:userId", orderHistory);
 adminOrderRouter.put('/confirmOrder/:dummyOrderId',confirmOrder)
 adminOrderRouter.post("/addOrder", addOrder);
@@ -52,19 +57,28 @@ adminOrderRouter.put("/updateInvoiceDetails/:orderId", updateInvoiceDetails);
 adminOrderRouter.post("/createCustomInvoice", createCustomInvoice);
 adminOrderRouter.get("/getOrderSummuryById/:orderId",viewOrderSummaryDetails);
 userOrderRouter.get('/paymentSlip/:orderId',paymentSlip)
+userOrderRouter.get('/paymentHistory',paymentHistory)
 userOrderRouter.get('/paymentHistory/:userId',paymentHistory)
+userOrderRouter.get('/paymentSummary',paymentSummary)
 userOrderRouter.get('/paymentSummary/:userId',paymentSummary)
+userOrderRouter.get('/paymentLedger',paymentSummary)
 userOrderRouter.get('/paymentLedger/:userId',paymentSummary)
+userOrderRouter.get('/statement/pdf', downloadCustomerStatementPdf)
 userOrderRouter.get('/statement/pdf/:userId', downloadCustomerStatementPdf)
+userOrderRouter.get('/downloadStatementPdf', downloadCustomerStatementPdf)
 userOrderRouter.get('/downloadStatementPdf/:userId', downloadCustomerStatementPdf)
+userOrderRouter.get('/payments/user',getUserPayments)
 userOrderRouter.get('/payments/user/:userId',getUserPayments)
 userOrderRouter.get("/getOrderProductDetails/:orderId/:productId", getProductFromOrderHistory);
 userOrderRouter.get('/order-summary/:orderId',userOrderSummary)
 adminOrderRouter.get('/getOrderById/:orderId',getOrderById)
 adminOrderRouter.get('/getDummyOrderById/:dummyOrderId',getDummyOrderById)
+userOrderRouter.get('/getAllPendingAmount',getAllPendingPayments)
 userOrderRouter.get('/getAllPendingAmount/:userId',getAllPendingPayments)
 adminOrderRouter.delete('/deleteOrder/:orderId', deleteOrder)
+userOrderRouter.get('/getAllPaymentSlips',getAllPaymentSlips)
 userOrderRouter.get('/getAllPaymentSlips/:userId',getAllPaymentSlips)
+userOrderRouter.get("/getAllOrdersOverview",getAllOrdersOverview);
 userOrderRouter.get("/getAllOrdersOverview/:userId",getAllOrdersOverview);
 
 adminOrderRouter.get("/getUserOrderIds/:userId", getUserOrderIds);

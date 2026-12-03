@@ -226,4 +226,56 @@ describe("Customer App Token Auth — Express Route Integration Tests", () => {
     assert.ok(blockedApiResp.status === 401 || blockedApiResp.status === 403);
     assert.equal(blockedApiBody.success, false);
   });
+
+  it("supports token-only parameterless Customer App routes without requiring :userId in URL path", async () => {
+    const userObjId = new mongoose.Types.ObjectId();
+    const userState = {
+      _id: userObjId,
+      userId: "8877665544",
+      fullName: "Token Only Customer",
+      mpin: "1234",
+      isBlock: false,
+      tokenVersion: 0,
+      toObject() {
+        return { _id: this._id, userId: this.userId, fullName: this.fullName, isBlock: false };
+      },
+    };
+
+    stub(User, "findOne", async () => userState);
+    stub(User, "findById", () => ({
+      select: async () => userState,
+      lean: async () => userState,
+      then: (resolve, reject) => Promise.resolve(userState).then(resolve, reject),
+    }));
+    stub(User, "updateOne", async () => ({ acknowledged: true }));
+    stub(KYC, "findOne", async () => ({ status: "approved" }));
+
+    const loginResp = await fetch(`${baseUrl}/api/user/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: "8877665544", mpin: "1234" }),
+    });
+    const { token } = await loginResp.json();
+    assert.ok(token);
+
+    // Parameterless routes must NOT return 401 or 404 (token auto-resolves userId!)
+    const parameterlessPaths = [
+      "/api/user/getUserById",
+      "/api/user/profile",
+      "/api/user/orders/orderHistory",
+      "/api/user/orders/paymentHistory",
+      "/api/user/payment/paymentSummary",
+      "/api/user/orders/getAllPaymentSlips",
+      "/api/user/cart",
+      "/api/user/referAndEarn/redeem-status",
+    ];
+
+    for (const p of parameterlessPaths) {
+      const r = await fetch(`${baseUrl}${p}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.notEqual(r.status, 401, `Unexpected 401 on ${p}`);
+      assert.notEqual(r.status, 404, `Route not found (404) on ${p}`);
+    }
+  });
 });

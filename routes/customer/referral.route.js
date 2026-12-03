@@ -13,8 +13,12 @@ const {
  
 const referralRouter = express.Router();
 const adminRedeemedRouter = express.Router();
+const { injectCustomerUserId } = require('../../middleware/customerAuth.middleware');
+
+referralRouter.use(injectCustomerUserId);
  
-// Get total rewards and referral history (for a specific user)
+// Get total rewards and referral history (for a specific user or authenticated customer)
+referralRouter.get("/redeem-status",getRedeemStatus);
 referralRouter.get("/redeem-status/:userId",getRedeemStatus);
  
 // Get redeemed records for a user
@@ -35,7 +39,9 @@ adminRedeemedRouter.get("/redeemed-records", adminGetRedeemRecords);
  
 // Get a single redeem record by ID
 adminRedeemedRouter.get("/redeemed-record/:redeemId", getSingleRedeemRecord);
+referralRouter.get("/referral-code", getReferralCodeByUserId);
 referralRouter.get("/referral-code/:userId", getReferralCodeByUserId);
+referralRouter.get("/refer-account", getReferAccountByUserId);
 referralRouter.get("/refer-account/:userId", getReferAccountByUserId);
 referralRouter.post("/track-referral", trackReferral);
  

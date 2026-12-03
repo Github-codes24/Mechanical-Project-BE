@@ -155,8 +155,27 @@ const verifyCustomerToken = async (req, res, next) => {
   }
 };
 
+/**
+ * Injects authenticated customer's Mongo _id into req.params.userId and req.body.userId
+ * when omitted by the client, keeping legacy :userId URL paths 100% optional.
+ */
+const injectCustomerUserId = (req, _res, next) => {
+  const authId = req.customer?._id || req.user?._id;
+  if (authId) {
+    const idStr = authId.toString();
+    if (!req.params.userId) {
+      req.params.userId = idStr;
+    }
+    if (req.body && typeof req.body === "object" && !req.body.userId) {
+      req.body.userId = idStr;
+    }
+  }
+  next();
+};
+
 module.exports = {
   verifyCustomerToken,
+  injectCustomerUserId,
   extractTokenFromRequest,
   getCustomerAccessSecret,
   getCustomerRefreshSecret,
