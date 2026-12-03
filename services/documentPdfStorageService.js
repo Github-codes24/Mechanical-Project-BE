@@ -503,7 +503,11 @@ const buildOrderInvoiceDataPayload = (orderDoc, isNoTax) => {
   };
 
   const orderIsNoTax =
-    orderDoc.withoutTax === true || orderDoc.taxType === "withoutTax";
+    orderDoc.withoutTax === true ||
+    orderDoc.taxType === "withoutTax" ||
+    (Array.isArray(orderDoc.products) &&
+      orderDoc.products.length > 0 &&
+      orderDoc.products.every((p) => p?.withoutTax === true));
   const isSameTaxMode = Boolean(orderIsNoTax) === Boolean(isNoTax);
 
   const products = (orderDoc.products || []).map((product) => {
@@ -516,10 +520,13 @@ const buildOrderInvoiceDataPayload = (orderDoc, isNoTax) => {
 
     let unitRate;
     if (isSameTaxMode) {
-      if (explicitAmount > 0) {
+      if (rawLineTotal > 0 && qty > 0) {
+        unitRate =
+          explicitAmount > 0 && Math.abs(explicitAmount * qty - rawLineTotal) < 0.5
+            ? explicitAmount
+            : Number((rawLineTotal / qty).toFixed(2));
+      } else if (explicitAmount > 0) {
         unitRate = explicitAmount;
-      } else if (rawLineTotal > 0 && qty > 0) {
-        unitRate = Number((rawLineTotal / qty).toFixed(2));
       } else {
         unitRate = catalogRate;
       }
