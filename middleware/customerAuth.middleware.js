@@ -1,4 +1,5 @@
 const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
 const User = require("../models/userModel");
 
 const getCustomerAccessSecret = () =>
@@ -30,15 +31,17 @@ const extractTokenFromRequest = (req) => {
     }
     token = authHeader.replace(/^["']|["']$/g, "").trim();
   } else if (req?.headers?.["x-access-token"]) {
-    token = req.headers["x-access-token"]
-      .toString()
-      .trim()
-      .replace(/^["']|["']$/g, "")
-      .trim();
+    let xHeader = req.headers["x-access-token"].toString().trim();
+    while (/^Bearer\s+/i.test(xHeader)) {
+      xHeader = xHeader.replace(/^Bearer\s+/i, "").trim();
+    }
+    token = xHeader.replace(/^["']|["']$/g, "").trim();
   } else if (req?.query?.token) {
     // Allows authenticated PDF view/download links in WebView / external browser tabs
-    token = req.query.token
-      .toString()
+    const rawQueryTok = Array.isArray(req.query.token)
+      ? req.query.token[0]
+      : req.query.token;
+    token = String(rawQueryTok || "")
       .trim()
       .replace(/^["']|["']$/g, "")
       .trim();
@@ -86,11 +89,15 @@ const verifyCustomerToken = async (req, res, next) => {
       });
     }
 
-    if (!decoded?.id || (decoded.tokenType && decoded.tokenType !== "access")) {
+    if (
+      !decoded?.id ||
+      !mongoose.Types.ObjectId.isValid(decoded.id) ||
+      (decoded.tokenType && decoded.tokenType !== "access")
+    ) {
       return res.status(401).json({
         success: false,
         code: "TOKEN_INVALID",
-        message: "Invalid access token type.",
+        message: "Invalid access token.",
       });
     }
 

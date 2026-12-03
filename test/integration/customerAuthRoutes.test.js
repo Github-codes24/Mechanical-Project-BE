@@ -179,6 +179,13 @@ describe("Customer App Token Auth — Express Route Integration Tests", () => {
     assert.equal(refreshResp.status, 200);
     assert.equal(refreshBody.success, true);
     assert.ok(refreshBody.token);
+    assert.notEqual(refreshBody.refreshToken, loginBody.refreshToken);
+
+    // 4b. ?token= query param auth also works (for WebView / direct PDF view links)
+    const queryAuthResp = await fetch(
+      `${baseUrl}/api/user/check-status?token=${encodeURIComponent(refreshBody.token)}`
+    );
+    assert.equal(queryAuthResp.status, 200);
 
     // 5. Logout revokes session -> old token rejected with 401 SESSION_REVOKED
     const logoutResp = await fetch(`${baseUrl}/api/user/logout`, {

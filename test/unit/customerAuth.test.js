@@ -142,6 +142,21 @@ describe("Customer App Token Auth — Unit Tests", () => {
     assert.equal(rRole.statusCode, 403);
     assert.equal(rRole.body.code, "FORBIDDEN_ROLE");
 
+    // 5b. Non-ObjectId user id inside JWT must return 401 TOKEN_INVALID (not 500 CastError)
+    const badIdTok = jwt.sign(
+      { id: "not_an_object_id", role: "customer", tokenType: "access", tokenVersion: 0 },
+      getCustomerAccessSecret(),
+      { expiresIn: "30d" }
+    );
+    const rBadId = mockRes();
+    await verifyCustomerToken(
+      { headers: { authorization: `Bearer ${badIdTok}` }, query: {} },
+      rBadId,
+      () => {}
+    );
+    assert.equal(rBadId.statusCode, 401);
+    assert.equal(rBadId.body.code, "TOKEN_INVALID");
+
     // 6. Revoked token (tokenVersion mismatch)
     const validTok = jwt.sign(
       { id: userId.toString(), role: "customer", tokenType: "access", tokenVersion: 0 },
@@ -271,13 +286,9 @@ describe("Customer App Token Auth — Unit Tests", () => {
     assert.equal(res1.body.success, true);
     assert.ok(res1.body.token);
     assert.ok(res1.body.refreshToken);
+    assert.notEqual(res1.body.refreshToken, initialRefresh);
 
-    // Wait 1s or verify hash changed if rotated within same second
     const resReuse = mockRes();
-    // Force hash difference if generated within same second in fast test runner
-    if (res1.body.refreshToken === initialRefresh) {
-      currentStoredHash = "rotated_different_hash";
-    }
     await refreshCustomerToken({ body: { refreshToken: initialRefresh }, headers: {} }, resReuse);
     assert.equal(resReuse.statusCode, 401);
     assert.equal(resReuse.body.code, "REFRESH_TOKEN_REVOKED");

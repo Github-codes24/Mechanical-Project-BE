@@ -59,13 +59,13 @@ const issueCustomerTokens = async (user) => {
   };
 
   const token = jwt.sign(
-    { ...payload, tokenType: "access" },
+    { ...payload, tokenType: "access", jti: crypto.randomUUID() },
     getCustomerAccessSecret(),
     { expiresIn }
   );
 
   const refreshToken = jwt.sign(
-    { ...payload, tokenType: "refresh" },
+    { ...payload, tokenType: "refresh", jti: crypto.randomUUID() },
     getCustomerRefreshSecret(),
     { expiresIn: refreshExpiresIn }
   );
@@ -252,7 +252,11 @@ exports.refreshCustomerToken = async (req, res) => {
       });
     }
 
-    if (!decoded?.id || decoded.tokenType !== "refresh") {
+    if (
+      !decoded?.id ||
+      !mongoose.Types.ObjectId.isValid(decoded.id) ||
+      decoded.tokenType !== "refresh"
+    ) {
       return res.status(401).json({
         success: false,
         code: "REFRESH_TOKEN_INVALID",
@@ -1514,7 +1518,8 @@ exports.submitKYC = async (req, res) => {
   try {
       const { location, userId, aadhaarNumber } = req.body;
 
-      const cleanUserId = typeof userId === 'string' ? userId.trim() : String(userId || '').trim();
+      const resolvedInputId = userId || req.customer?._id?.toString() || req.user?._id?.toString() || '';
+      const cleanUserId = typeof resolvedInputId === 'string' ? resolvedInputId.trim() : String(resolvedInputId || '').trim();
       const cleanAadhaar = typeof aadhaarNumber === 'string' ? aadhaarNumber.trim() : String(aadhaarNumber || '').trim();
       const cleanLocation = typeof location === 'string' ? location.trim() : location;
 
