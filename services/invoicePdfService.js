@@ -33,6 +33,19 @@ async function getImageBuffer(source) {
   return null;
 }
 
+function resolveLineRateAndTotal(item) {
+  const qty = Number(item.quantity) || 1;
+  const rawRate = Number(item.rate) || Number(item.amount) || Number(item.price) || 0;
+  const rawVal =
+    Number(item.value) || Number(item.totalAmount) || Number(item.productsTotalAmount) || 0;
+  const amount = rawVal > 0 ? rawVal : Number((rawRate * qty).toFixed(2));
+  const rate =
+    rawVal > 0 && qty > 0 && (!rawRate || Math.abs(rawRate * qty - rawVal) >= 0.5)
+      ? Number((rawVal / qty).toFixed(2))
+      : rawRate;
+  return { qty, rate, amount };
+}
+
 function formatMemoDateShort(rawDate) {
   const dt = rawDate ? new Date(rawDate) : new Date();
   if (isNaN(dt.getTime())) return rawDate ? String(rawDate) : new Date().toLocaleDateString("en-GB");
@@ -107,13 +120,7 @@ function buildDeliveryMemoPdf(invoiceData, streamOrRes) {
 
       const rawProducts = Array.isArray(orderData.products) ? orderData.products : [];
       const parsedProducts = rawProducts.map((item, idx) => {
-        const qty = Number(item.quantity) || 1;
-        const rate = Number(item.rate) || Number(item.amount) || Number(item.price) || 0;
-        const amount =
-          Number(item.value) ||
-          Number(item.totalAmount) ||
-          Number(item.productsTotalAmount) ||
-          rate * qty;
+        const { qty, rate, amount } = resolveLineRateAndTotal(item);
         return {
           sr: idx + 1,
           name: item.productName || item.name || "Product Item",
@@ -563,17 +570,7 @@ function buildInvoicePdf(invoiceData, streamOrRes) {
       for (let i = 0; i < rowsCount; i++) {
         const item = rawProducts[i];
         if (item) {
-          const qty = Number(item.quantity) || 1;
-          const rate =
-            Number(item.rate) ||
-            Number(item.amount) ||
-            Number(item.price) ||
-            0;
-          const val =
-            Number(item.value) ||
-            Number(item.totalAmount) ||
-            Number(item.productsTotalAmount) ||
-            rate * qty;
+          const { qty, rate, amount: val } = resolveLineRateAndTotal(item);
           const box = Number(item.box) || 1;
           const hsn = item.hsnCode || "8708";
 
