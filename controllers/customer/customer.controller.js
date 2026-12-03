@@ -1,4 +1,6 @@
 const { default: mongoose } = require("mongoose");
+const crypto = require("crypto");
+const jwt = require("jsonwebtoken");
 const Cart = require("../../models/cartModel");
 const KYC = require("../../models/kycModel");
 const Order = require("../../models/orderModel");
@@ -11,6 +13,80 @@ const { cloudinary } = require("../../utils/cloudinary");
 const Payment = require("../../models/paymentModel");
 const SalesOrder = require("../../models/salesOrderModel");
 const dummyOrder = require("../../models/dummyOrder");
+const { emitCustomerAccountStatus } = require("../../utils/socketHandler");
+const {
+  getCustomerAccessSecret,
+  getCustomerRefreshSecret,
+  getCustomerAccessExpiry,
+  getCustomerRefreshExpiry,
+} = require("../../middleware/customerAuth.middleware");
+
+const hashRefreshToken = (token) =>
+  crypto.createHash("sha256").update(String(token)).digest("hex");
+
+const resolveCustomerKycStatus = async (userId) => {
+  const kyc = await KYC.findOne({ userId });
+  let status = "not_submitted";
+  let statusMessage = "Please submit your KYC verification to access full features.";
+
+  if (kyc) {
+    const kycStatusLower = (kyc.status || "").toLowerCase();
+    if (kycStatusLower === "approved") {
+      status = "approved";
+      statusMessage = "Account verified and active.";
+    } else if (kycStatusLower === "rejected") {
+      status = "rejected";
+      statusMessage = "Your KYC verification was rejected. Please re-submit your documents.";
+    } else {
+      status = "pending";
+      statusMessage = "Your KYC verification is pending admin approval.";
+    }
+  }
+
+  return { kyc: kyc || null, status, statusMessage };
+};
+
+const issueCustomerTokens = async (user) => {
+  const expiresIn = getCustomerAccessExpiry();
+  const refreshExpiresIn = getCustomerRefreshExpiry();
+  const tokenVersion = Number(user.tokenVersion || 0);
+
+  const payload = {
+    id: user._id.toString(),
+    userId: user.userId,
+    role: "customer",
+    tokenVersion,
+  };
+
+  const token = jwt.sign(
+    { ...payload, tokenType: "access" },
+    getCustomerAccessSecret(),
+    { expiresIn }
+  );
+
+  const refreshToken = jwt.sign(
+    { ...payload, tokenType: "refresh" },
+    getCustomerRefreshSecret(),
+    { expiresIn: refreshExpiresIn }
+  );
+
+  await User.updateOne(
+    { _id: user._id },
+    { $set: { refreshToken: hashRefreshToken(refreshToken) } }
+  );
+
+  const decoded = jwt.decode(token);
+  const expiresAt = decoded?.exp ? new Date(decoded.exp * 1000).toISOString() : null;
+
+  return {
+    token,
+    accessToken: token,
+    refreshToken,
+    expiresIn,
+    refreshExpiresIn,
+    expiresAt,
+  };
+};
 
  
 
@@ -61,8 +137,20 @@ exports.registerUser = async (req, res) => {
      const deletedUser = await User.findByIdAndDelete(newUser._id);
       return res.status(400).json({ message: "User not created", success: false });
     }
- 
-    res.status(201).json({ message: "User created successfully", data: newUser, success: true });
+
+    const tokens = await issueCustomerTokens(newUser);
+    const userObj = newUser.toObject ? newUser.toObject() : { ...newUser };
+    delete userObj.refreshToken;
+
+    res.status(201).json({
+      message: "User created successfully",
+      ...tokens,
+      data: userObj,
+      status: "not_submitted",
+      kycStatus: "not_submitted",
+      canAccessApp: false,
+      success: true,
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: "Server error", error: error.message });
   }
@@ -103,40 +191,212 @@ exports.loginUser = async (req, res) => {
     if (user.isBlock) {
       return res.status(403).json({
         success: false,
+        code: "ACCOUNT_BLOCKED",
         isBlocked: true,
+        isBlock: true,
         message: "Your account has been blocked by administrator. Please contact customer support for assistance."
       });
     }
 
-    const kyc = await KYC.findOne({ userId: user._id });
+    const [{ kyc, status, statusMessage }, tokens] = await Promise.all([
+      resolveCustomerKycStatus(user._id),
+      issueCustomerTokens(user),
+    ]);
 
-    let status = "not_submitted";
-    let statusMessage = "Please submit your KYC verification to access full features.";
-
-    if (kyc) {
-      const kycStatusLower = (kyc.status || "").toLowerCase();
-      if (kycStatusLower === "approved") {
-        status = "approved";
-        statusMessage = "Account verified and active.";
-      } else if (kycStatusLower === "rejected") {
-        status = "rejected";
-        statusMessage = "Your KYC verification was rejected. Please re-submit your documents.";
-      } else {
-        status = "pending";
-        statusMessage = "Your KYC verification is pending admin approval.";
-      }
-    }
+    const userObj = user.toObject ? user.toObject() : { ...user };
+    delete userObj.refreshToken;
 
     return res.status(200).json({
       message: "Login successful",
-      data: user,
-      kyc: kyc || null,
+      ...tokens,
+      data: userObj,
+      kyc,
       status,
+      kycStatus: status,
+      canAccessApp: status === "approved",
       statusMessage,
       success: true
     });
   } catch (error) {
     res.status(500).json({ message: error.message, success: false });
+  }
+};
+
+// Refresh Customer Access Token using Refresh Token
+exports.refreshCustomerToken = async (req, res) => {
+  try {
+    const rawRefreshToken =
+      req.body?.refreshToken ||
+      req.headers["x-refresh-token"] ||
+      (req.headers.authorization
+        ? req.headers.authorization.toString().replace(/^Bearer\s+/i, "").trim()
+        : null);
+
+    if (!rawRefreshToken) {
+      return res.status(401).json({
+        success: false,
+        code: "REFRESH_TOKEN_MISSING",
+        message: "Refresh token is required.",
+      });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(rawRefreshToken, getCustomerRefreshSecret());
+    } catch (err) {
+      return res.status(401).json({
+        success: false,
+        code: err.name === "TokenExpiredError" ? "REFRESH_TOKEN_EXPIRED" : "REFRESH_TOKEN_INVALID",
+        expired: err.name === "TokenExpiredError",
+        message: "Refresh token is invalid or expired. Please log in again.",
+      });
+    }
+
+    if (!decoded?.id || decoded.tokenType !== "refresh") {
+      return res.status(401).json({
+        success: false,
+        code: "REFRESH_TOKEN_INVALID",
+        message: "Invalid refresh token.",
+      });
+    }
+
+    const user = await User.findById(decoded.id).select("+refreshToken");
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        code: "USER_NOT_FOUND",
+        message: "Customer account not found.",
+      });
+    }
+
+    if (user.isBlock) {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_BLOCKED",
+        isBlocked: true,
+        isBlock: true,
+        message: "Your account has been blocked by administrator.",
+      });
+    }
+
+    if (
+      user.tokenVersion !== undefined &&
+      decoded.tokenVersion !== undefined &&
+      Number(decoded.tokenVersion) !== Number(user.tokenVersion)
+    ) {
+      return res.status(401).json({
+        success: false,
+        code: "SESSION_REVOKED",
+        message: "Session has been revoked. Please log in again.",
+      });
+    }
+
+    if (!user.refreshToken || user.refreshToken !== hashRefreshToken(rawRefreshToken)) {
+      return res.status(401).json({
+        success: false,
+        code: "REFRESH_TOKEN_REVOKED",
+        message: "Refresh token has been revoked. Please log in again.",
+      });
+    }
+
+    const tokens = await issueCustomerTokens(user);
+    return res.status(200).json({
+      success: true,
+      message: "Token refreshed successfully",
+      ...tokens,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Server error refreshing token",
+      error: error.message,
+    });
+  }
+};
+
+// Check Customer KYC & Block Status (used after login when KYC is pending)
+exports.checkCustomerStatus = async (req, res) => {
+  try {
+    const customer = req.customer || req.user;
+    if (!customer?._id) {
+      return res.status(401).json({
+        success: false,
+        code: "UNAUTHORIZED",
+        message: "Authentication required.",
+      });
+    }
+
+    const freshUser = await User.findById(customer._id).lean();
+    if (!freshUser) {
+      return res.status(404).json({
+        success: false,
+        code: "USER_NOT_FOUND",
+        message: "Customer account not found.",
+      });
+    }
+
+    if (freshUser.isBlock) {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_BLOCKED",
+        isBlock: true,
+        isBlocked: true,
+        canAccessApp: false,
+        message: "Your account has been blocked by administrator.",
+      });
+    }
+
+    const { kyc, status, statusMessage } = await resolveCustomerKycStatus(freshUser._id);
+
+    return res.status(200).json({
+      success: true,
+      _id: freshUser._id,
+      userId: freshUser.userId,
+      fullName: freshUser.fullName || null,
+      isBlock: Boolean(freshUser.isBlock),
+      isBlocked: Boolean(freshUser.isBlock),
+      isKycSubmitted: Boolean(freshUser.isKycSubmitted || kyc),
+      status,
+      kycStatus: status,
+      statusMessage,
+      canAccessApp: !freshUser.isBlock && status === "approved",
+      kyc,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Server error checking customer status",
+      error: error.message,
+    });
+  }
+};
+
+// Logout Customer (revokes current access & refresh tokens)
+exports.logoutCustomer = async (req, res) => {
+  try {
+    const customer = req.customer || req.user;
+    if (!customer?._id) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required.",
+      });
+    }
+
+    await User.updateOne(
+      { _id: customer._id },
+      { $set: { refreshToken: null }, $inc: { tokenVersion: 1 } }
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Logged out successfully",
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Server error during logout",
+      error: error.message,
+    });
   }
 };
 
@@ -1381,15 +1641,28 @@ exports.adminUserBlockUnblock = async (req,res)=>{
       return res.status(404).json({ message: "User not found", success: false });
     }
  
-    // Toggle the isBlock status
+    // Toggle the isBlock status and revoke active tokens on block
     user.isBlock = !user.isBlock;
+    if (user.isBlock) {
+      user.tokenVersion = Number(user.tokenVersion || 0) + 1;
+      user.refreshToken = null;
+    }
     await user.save();
- 
-    return res.status(200).json({ 
-      message: `User ${user.isBlock ? "blocked" : "unblocked"} successfully`, 
-      success: true, 
+
+    // Emit real-time socket notification to force-logout blocked customer immediately
+    emitCustomerAccountStatus(user._id, {
+      isBlock: user.isBlock,
+      code: user.isBlock ? "ACCOUNT_BLOCKED" : "ACCOUNT_ACTIVE",
+      message: user.isBlock
+        ? "Your account has been blocked by administrator. Please contact customer support."
+        : "Your account has been unblocked.",
+    });
+
+    return res.status(200).json({
+      message: `User ${user.isBlock ? "blocked" : "unblocked"} successfully`,
+      success: true,
       userId: user.userId,
-      isBlock: user.isBlock
+      isBlock: user.isBlock,
     });
  
   } catch (error) {

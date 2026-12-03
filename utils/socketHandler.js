@@ -12,15 +12,18 @@ const socketHandler = (io) => {
   io.on("connection", (socket) => {
     console.log(`User connected: ${socket.id}`);
  
-    // user socket ID
-    socket.on("registerUser", (userId) => {
+    // user / customer socket ID & room
+    const registerCustomerRoom = (userId) => {
       if (userId) {
         const idStr = String(userId);
         activeUsers.set(idStr, socket.id);
         activeUsers.set(userId, socket.id);
-        console.log(`User ${userId} registered with socket ID ${socket.id}`);
+        socket.join(`customer_${idStr}`);
+        console.log(`User ${idStr} registered with socket ID ${socket.id} (joined room 'customer_${idStr}')`);
       }
-    });
+    };
+    socket.on("registerUser", registerCustomerRoom);
+    socket.on("registerCustomer", registerCustomerRoom);
 
     // sales executive socket ID
     socket.on("registerExecutive", (executiveId) => {
@@ -220,6 +223,50 @@ const emitExecutiveAccountStatus = (executiveId, data = {}) => {
   console.log(`Emitted account:deactivated to room executive_${executiveId}`);
 };
 
+/**
+ * Emits real-time account status update (e.g. block / unblock) to a specific customer app socket
+ */
+const emitCustomerAccountStatus = (customerId, data = {}) => {
+  if (!ioInstance || typeof ioInstance.to !== "function" || !customerId) return;
+  const idStr = customerId?.toString ? customerId.toString() : String(customerId);
+  const isBlocked = Boolean(data.isBlock ?? data.isBlocked ?? true);
+  const payload = {
+    success: !isBlocked,
+    userId: idStr,
+    code: data.code || (isBlocked ? "ACCOUNT_BLOCKED" : "ACCOUNT_ACTIVE"),
+    isBlock: isBlocked,
+    isBlocked,
+    accountStatus: isBlocked ? "blocked" : "active",
+    message:
+      data.message ||
+      (isBlocked
+        ? "Your account has been blocked by administrator. Please contact customer support."
+        : "Your account has been unblocked."),
+    timestamp: new Date(),
+  };
+
+  const room = `customer_${idStr}`;
+  if (isBlocked) {
+    ioInstance.to(room).emit("account:blocked", payload);
+    ioInstance.to(room).emit("account:deactivated", payload);
+    ioInstance.to(room).emit("forceLogout", payload);
+  } else {
+    ioInstance.to(room).emit("account:unblocked", payload);
+  }
+  ioInstance.to(room).emit("account:status_changed", payload);
+
+  // Fallback direct socket emit if user registered only in activeUsers map
+  const socketId = activeUsers.get(idStr);
+  if (socketId) {
+    if (isBlocked) {
+      ioInstance.to(socketId).emit("account:blocked", payload);
+      ioInstance.to(socketId).emit("forceLogout", payload);
+    }
+    ioInstance.to(socketId).emit("account:status_changed", payload);
+  }
+  console.log(`Emitted customer account status (${payload.code}) to room ${room}`);
+};
+
 module.exports = {
   socketHandler,
   emitNotification,
@@ -227,5 +274,6 @@ module.exports = {
   emitLiveLocationUpdate,
   emitAttendanceUpdate,
   emitExecutiveAccountStatus,
+  emitCustomerAccountStatus,
   getIo: () => ioInstance,
 };

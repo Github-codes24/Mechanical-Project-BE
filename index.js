@@ -48,6 +48,7 @@ const { initAutoCheckoutCron } = require('./cron/autoCheckout.cron');
 const adminBackupRouter = require('./routes/admin/adminBackup.route');
 const { initMonthlyBackupCron } = require('./cron/monthlyBackup.cron');
 const companyInvoiceConfigRouter = require('./routes/admin/companyInvoiceConfig.route');
+const { verifyCustomerToken } = require('./middleware/customerAuth.middleware');
 
 const http = require("http");
 const { socketHandler } = require('./utils/socketHandler');
@@ -85,20 +86,20 @@ app.get('/', (req,res)=>{
 app.get('/health', (req, res) => {
   res.status(200).json({ status: 'ok', uptime: process.uptime() });
 });
-app.use('/api/user',userRouter);
-app.use('/api/user/products',userProductRouter);
-app.use('/api/user/productReview',productReviewRouter);
-app.use('/api/user/aboutUs',userAboutUsRouter);
-app.use('/api/user/notification',userNotificationRouter)
-app.use('/api/user/banner',userBannerRouter); 
-app.use('/api/user/privacyAndPolicy', userPrivacyPolicyRouter)
-app.use('/api/user/termsAndConditions', userTermsAndConditionsRouter)
-app.use('/api/user/referAndEarnPolicy', userReferAndEarnPolicyRouter)
-app.use('/api/user/cart',cartRouter)
-app.use('/api/user/orders',userOrderRouter)
-app.use('/api/user/referAndEarn', referralRouter)
-app.use('/api/user/payment', paymentRouter)
-app.use('/api/user/paymnet', paymentRouter)
+app.use('/api/user', userRouter);
+app.use('/api/user/products', verifyCustomerToken, userProductRouter);
+app.use('/api/user/productReview', verifyCustomerToken, productReviewRouter);
+app.use('/api/user/aboutUs', verifyCustomerToken, userAboutUsRouter);
+app.use('/api/user/notification', verifyCustomerToken, userNotificationRouter);
+app.use('/api/user/banner', verifyCustomerToken, userBannerRouter);
+app.use('/api/user/privacyAndPolicy', verifyCustomerToken, userPrivacyPolicyRouter);
+app.use('/api/user/termsAndConditions', verifyCustomerToken, userTermsAndConditionsRouter);
+app.use('/api/user/referAndEarnPolicy', verifyCustomerToken, userReferAndEarnPolicyRouter);
+app.use('/api/user/cart', verifyCustomerToken, cartRouter);
+app.use('/api/user/orders', verifyCustomerToken, userOrderRouter);
+app.use('/api/user/referAndEarn', verifyCustomerToken, referralRouter);
+app.use('/api/user/payment', verifyCustomerToken, paymentRouter);
+app.use('/api/user/paymnet', verifyCustomerToken, paymentRouter);
 
 app.use('/api/admin',adminRouter);
 app.use('/api/admin/users',adminUserRouter);
@@ -116,18 +117,18 @@ app.use('/api/admin/notifications',adminNotificationsRouter)
 app.use('/api/admin/supplier',supplierRouter);
 
 app.use('/api/admin/customerCategory',customerCategoryRouter);
-app.use('/api/user/categories', customerCategoryRouter);
+app.use('/api/user/categories', verifyCustomerToken, customerCategoryRouter);
 app.use('/api/admin/customerBrand', customerBrandRouter);
-app.use('/api/user/brands', customerBrandRouter);
+app.use('/api/user/brands', verifyCustomerToken, customerBrandRouter);
 app.use('/api/admin/customerSubCategory', customerSubCategoryRouter);
-app.use('/api/user/subCategories', customerSubCategoryRouter);
+app.use('/api/user/subCategories', verifyCustomerToken, customerSubCategoryRouter);
 app.use('/api/admin/supplierCategory',supplierCategoryRouter);
 
 // Public Catalog Routes
 app.use('/api/public/catalog', publicCatalogRouter);
 app.use('/api/public', publicCatalogRouter);
 app.use('/api/catalog', publicCatalogRouter);
-app.use('/api/user/catalog', publicCatalogRouter);
+app.use('/api/user/catalog', verifyCustomerToken, publicCatalogRouter);
 
 app.use('/api/admin/supplierOrder',supplierOrderRouter);
 app.use('/api/admin/salesExecutive', salesExecutiveRouter);
