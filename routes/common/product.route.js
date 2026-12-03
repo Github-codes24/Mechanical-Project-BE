@@ -7,6 +7,8 @@ const upload = multer({ storage });
  
 const userProductRouter = express.Router()
 const adminProductRouter = express.Router()
+const { applyCustomerIdentityLock } = require('../../middleware/customerAuth.middleware')
+applyCustomerIdentityLock(userProductRouter)
  
 // admin product routes
 adminProductRouter.post('/addProduct', upload.fields([{ name: 'image' }]),addProduct)

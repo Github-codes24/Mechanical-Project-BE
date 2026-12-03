@@ -9,9 +9,9 @@ const {
   downloadInvoicePdf,
 } = require("../../controllers/common/order.controller");
 const paymentRouter = express.Router();
-const { injectCustomerUserId } = require("../../middleware/customerAuth.middleware");
+const { applyCustomerIdentityLock } = require("../../middleware/customerAuth.middleware");
 
-paymentRouter.use(injectCustomerUserId);
+applyCustomerIdentityLock(paymentRouter);
  
 paymentRouter.get("/getAllPendingPayments", getAllPendingPayments);
 paymentRouter.get("/paymentHistory", paymentHistory);

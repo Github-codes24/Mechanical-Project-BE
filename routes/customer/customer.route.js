@@ -24,13 +24,15 @@ const {
 const {
   verifyCustomerToken,
   injectCustomerUserId,
+  applyCustomerIdentityLock,
 } = require("../../middleware/customerAuth.middleware");
 const multer = require("multer");
 const { storage } = require("../../utils/cloudinary");
 const upload = multer({ storage });
 
 const userRouter = express.Router();
-const adminUserRouter = express.Router();   
+const adminUserRouter = express.Router();
+applyCustomerIdentityLock(userRouter);
 
 // Public Customer App Auth Endpoints
 userRouter.post("/register", registerUser);

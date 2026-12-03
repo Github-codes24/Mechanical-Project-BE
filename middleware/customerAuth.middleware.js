@@ -156,26 +156,44 @@ const verifyCustomerToken = async (req, res, next) => {
 };
 
 /**
- * Injects authenticated customer's Mongo _id into req.params.userId and req.body.userId
- * when omitted by the client, keeping legacy :userId URL paths 100% optional.
+ * Enforces authenticated customer's Mongo _id across params.userId, query.userId/customerId,
+ * and body.userId (Option 2: backward-compatible :userId URLs + strict token identity lock).
  */
 const injectCustomerUserId = (req, _res, next) => {
   const authId = req.customer?._id || req.user?._id;
   if (authId) {
     const idStr = authId.toString();
-    if (!req.params.userId) {
-      req.params.userId = idStr;
+    req.params.userId = idStr;
+    if (req.query && typeof req.query === "object") {
+      if ("userId" in req.query) req.query.userId = idStr;
+      if ("customerId" in req.query) req.query.customerId = idStr;
     }
-    if (req.body && typeof req.body === "object" && !req.body.userId) {
+    if (req.body && typeof req.body === "object") {
       req.body.userId = idStr;
     }
   }
   next();
 };
 
+/**
+ * Registers both router.use and router.param("userId") so Express 4 route param matching
+ * can never overwrite req.params.userId with a spoofed URL :userId.
+ */
+const applyCustomerIdentityLock = (router) => {
+  router.use(injectCustomerUserId);
+  router.param("userId", (req, _res, next) => {
+    const authId = req.customer?._id || req.user?._id;
+    if (authId) {
+      req.params.userId = authId.toString();
+    }
+    next();
+  });
+};
+
 module.exports = {
   verifyCustomerToken,
   injectCustomerUserId,
+  applyCustomerIdentityLock,
   extractTokenFromRequest,
   getCustomerAccessSecret,
   getCustomerRefreshSecret,

@@ -3,6 +3,8 @@ const { getAllReviewsByProductId, createOrUpdateReview, deleteReviewByUserId, cr
 
 
 const productReviewRouter = express.Router()
+const { applyCustomerIdentityLock } = require('../../middleware/customerAuth.middleware')
+applyCustomerIdentityLock(productReviewRouter)
 
 productReviewRouter.post('/addReview',createReview)
 productReviewRouter.put('/updateReview/:id',updateReview)

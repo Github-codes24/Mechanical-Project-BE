@@ -24,10 +24,10 @@ const { createOrder, orderHistory, confirmOrder, editOrder, addOrder, getAllOrde
    getDummyOrderById} = require("../../controllers/common/order.controller");
 const userOrderRouter = express.Router();
 const adminOrderRouter = express.Router();
-const { injectCustomerUserId } = require("../../middleware/customerAuth.middleware");
+const { applyCustomerIdentityLock } = require("../../middleware/customerAuth.middleware");
 
-// Make :userId / body.userId optional on Customer App order & ledger routes
-userOrderRouter.use(injectCustomerUserId);
+// Enforce authenticated customer's token ID on all Customer App order & ledger routes
+applyCustomerIdentityLock(userOrderRouter);
  
 userOrderRouter.post("/createOrder", createOrder);
 userOrderRouter.get("/orderHistory", orderHistory);

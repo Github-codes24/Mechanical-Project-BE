@@ -1,11 +1,11 @@
 const express = require("express");
 const {getCart,addProduct, deleteProduct,updateProductQuantity} = require("../../controllers/customer/cart.controller");
-const { injectCustomerUserId } = require("../../middleware/customerAuth.middleware");
+const { applyCustomerIdentityLock } = require("../../middleware/customerAuth.middleware");
  
 const cartRouter = express.Router();
 
-// Make :userId / body.userId optional when authenticated via customer token
-cartRouter.use(injectCustomerUserId);
+// Enforce authenticated customer's token ID on all cart routes (both with and without :userId)
+applyCustomerIdentityLock(cartRouter);
 
 cartRouter.get("/", getCart);
 cartRouter.get("/:userId", getCart);

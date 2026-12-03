@@ -114,7 +114,7 @@ Revokes the active session (`tokenVersion` incremented + `refreshToken` cleared 
 
 Previously these endpoints worked without any `Authorization` header. **Every single one below now requires `Authorization: Bearer <token>`** (or `x-access-token` / `?token=`).
 
-> **`:userId` in URL is now OPTIONAL!** Both `/endpoint/:userId` *(legacy)* and `/endpoint` *(token auto-resolved)* work seamlessly via `injectCustomerUserId`.
+> **`:userId` in URL is OPTIONAL & Token-Locked (Option 2 Security)!** Both `/endpoint/:userId` *(legacy)* and `/endpoint` *(clean token-only)* work seamlessly, and `applyCustomerIdentityLock` always forces `req.params.userId`, `req.query.userId`, and `req.body.userId` to the logged-in customer's token `_id` (preventing cross-customer IDOR spoofing).
 
 | Module | Endpoint Prefix / Examples | Before | Now |
 | :--- | :--- | :--- | :--- |

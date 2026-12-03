@@ -12,6 +12,8 @@ const {
  
 const userNotificationRouter = express.Router();
 const adminNotificationRouter = express.Router();
+const { applyCustomerIdentityLock } = require("../../middleware/customerAuth.middleware");
+applyCustomerIdentityLock(userNotificationRouter);
  
 adminNotificationRouter.post("/send", upload.fields([{ name: 'image' }]), sendNotification);
 userNotificationRouter.get("/getAllNotifications/:userId", getAllNotifications);

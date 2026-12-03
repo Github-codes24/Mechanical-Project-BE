@@ -380,21 +380,24 @@ describe("Customer App Token Auth — Unit Tests", () => {
     assert.equal(capturedUpdate.$inc.tokenVersion, 1);
   });
 
-  it("injectCustomerUserId populates params.userId and body.userId only when omitted", () => {
+  it("injectCustomerUserId enforces authenticated token ID across params, query, and body (blocks IDOR spoofing)", () => {
     const authId = new mongoose.Types.ObjectId();
 
-    const reqOmitted = { customer: { _id: authId }, params: {}, body: {} };
+    const reqOmitted = { customer: { _id: authId }, params: {}, query: {}, body: {} };
     injectCustomerUserId(reqOmitted, {}, () => {});
     assert.equal(reqOmitted.params.userId, authId.toString());
     assert.equal(reqOmitted.body.userId, authId.toString());
 
-    const reqExplicit = {
+    const reqSpoofed = {
       customer: { _id: authId },
-      params: { userId: "explicit_param" },
-      body: { userId: "explicit_body" },
+      params: { userId: "spoofed_other_user_id" },
+      query: { userId: "spoofed_query", customerId: "spoofed_cust" },
+      body: { userId: "spoofed_body" },
     };
-    injectCustomerUserId(reqExplicit, {}, () => {});
-    assert.equal(reqExplicit.params.userId, "explicit_param");
-    assert.equal(reqExplicit.body.userId, "explicit_body");
+    injectCustomerUserId(reqSpoofed, {}, () => {});
+    assert.equal(reqSpoofed.params.userId, authId.toString());
+    assert.equal(reqSpoofed.query.userId, authId.toString());
+    assert.equal(reqSpoofed.query.customerId, authId.toString());
+    assert.equal(reqSpoofed.body.userId, authId.toString());
   });
 });

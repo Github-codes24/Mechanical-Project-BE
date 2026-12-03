@@ -241,14 +241,35 @@ describe("Customer App Token Auth — Express Route Integration Tests", () => {
       },
     };
 
-    stub(User, "findOne", async () => userState);
-    stub(User, "findById", () => ({
+    const chainUser = {
       select: async () => userState,
       lean: async () => userState,
+      populate: () => chainUser,
       then: (resolve, reject) => Promise.resolve(userState).then(resolve, reject),
-    }));
+    };
+    stub(User, "findOne", () => chainUser);
+    stub(User, "findById", () => chainUser);
     stub(User, "updateOne", async () => ({ acknowledged: true }));
     stub(KYC, "findOne", async () => ({ status: "approved" }));
+    const emptyArrChain = {
+      sort: () => emptyArrChain,
+      select: () => emptyArrChain,
+      lean: async () => [],
+      then: (resolve, reject) => Promise.resolve([]).then(resolve, reject),
+    };
+    const DummyOrder = require("../../models/dummyOrder");
+    const Order = require("../../models/orderModel");
+    const Payment = require("../../models/paymentModel");
+    const Cart = require("../../models/cartModel");
+    const Referral = require("../../models/referralModel");
+    stub(DummyOrder, "find", () => emptyArrChain);
+    stub(Order, "find", () => emptyArrChain);
+    stub(Payment, "find", () => emptyArrChain);
+    stub(Cart, "findOne", () => ({
+      populate: async () => null,
+      then: (resolve, reject) => Promise.resolve(null).then(resolve, reject),
+    }));
+    stub(Referral, "findOne", async () => null);
 
     const loginResp = await fetch(`${baseUrl}/api/user/login`, {
       method: "POST",
@@ -277,5 +298,16 @@ describe("Customer App Token Auth — Express Route Integration Tests", () => {
       assert.notEqual(r.status, 401, `Unexpected 401 on ${p}`);
       assert.notEqual(r.status, 404, `Route not found (404) on ${p}`);
     }
+
+    // Spoofed :userId in URL path must be overridden by authenticated token's _id (Option 2 IDOR lock)
+    const spoofedOtherId = new mongoose.Types.ObjectId().toString();
+    const profileSpoofResp = await fetch(
+      `${baseUrl}/api/user/getUserById/${spoofedOtherId}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    const profileSpoofBody = await profileSpoofResp.json();
+    assert.equal(profileSpoofResp.status, 200);
+    assert.equal(profileSpoofBody.data._id, userObjId.toString());
+    assert.notEqual(profileSpoofBody.data._id, spoofedOtherId);
   });
 });
