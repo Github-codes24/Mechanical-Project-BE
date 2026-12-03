@@ -3096,12 +3096,41 @@ const invoice = async (req, res) => {
       withoutTax === "true" ||
       (withoutTax !== "false" && (order.withoutTax === true || order.taxType === "withoutTax"));
 
+    const orderIsNoTax =
+      order.withoutTax === true ||
+      order.taxType === "withoutTax" ||
+      (Array.isArray(order.products) &&
+        order.products.length > 0 &&
+        order.products.every((p) => p?.withoutTax === true));
+    const isSameTaxMode = Boolean(orderIsNoTax) === Boolean(isNoTax);
+
     for (const product of order.products) {
-      const unitRate = isNoTax
-        ? (product.totalAmountWithOutTax || product.amount || 0)
-        : (product.totalAmountWithTax || product.amount || 0);
-      const qty = product.quantity || 1;
-      const productFinalPrice = Number(product.productsTotalAmount) || (unitRate * qty);
+      const qty = Number(product.quantity) || 1;
+      const explicitAmount = Number(product.amount) || 0;
+      const catalogRate =
+        Number(isNoTax ? product.totalAmountWithOutTax : product.totalAmountWithTax) || 0;
+      const rawLineTotal = Number(product.productsTotalAmount) || 0;
+
+      let unitRate;
+      if (isSameTaxMode) {
+        if (rawLineTotal > 0 && qty > 0) {
+          unitRate =
+            explicitAmount > 0 && Math.abs(explicitAmount * qty - rawLineTotal) < 0.5
+              ? explicitAmount
+              : Number((rawLineTotal / qty).toFixed(2));
+        } else if (explicitAmount > 0) {
+          unitRate = explicitAmount;
+        } else {
+          unitRate = catalogRate;
+        }
+      } else {
+        unitRate = catalogRate || explicitAmount;
+      }
+
+      const productFinalPrice =
+        isSameTaxMode && rawLineTotal > 0
+          ? rawLineTotal
+          : Number((unitRate * qty).toFixed(2));
       const hsn = product.hsnCode || "8708";
       const boxCount = product.box || 1;
 

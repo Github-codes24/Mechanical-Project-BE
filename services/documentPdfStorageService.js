@@ -606,7 +606,7 @@ const ensureOrderInvoicePdf = async (
   const isDefaultTaxMatch =
     (order.withoutTax === true || order.taxType === "withoutTax") === Boolean(isNoTax);
 
-  const DELIVERY_MEMO_V2_EPOCH = new Date("2026-12-03T12:00:00Z");
+  const DELIVERY_MEMO_V2_EPOCH = new Date("2026-12-03T12:15:00Z");
   const isStaleDeliveryMemoCache =
     Boolean(isNoTax) &&
     (!order.invoicePdfGeneratedAt ||
