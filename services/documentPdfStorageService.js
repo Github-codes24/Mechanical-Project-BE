@@ -573,7 +573,7 @@ const buildOrderInvoiceDataPayload = (orderDoc, isNoTax) => {
  */
 const ensureOrderInvoicePdf = async (
   orderId,
-  { copyType = "Original", withoutTax, forceRegenerate = false } = {}
+  { copyType = "Original", withoutTax, forceRegenerate = false, customerCopy = false } = {}
 ) => {
   if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
     throw createHttpError(400, "Invalid orderId");
@@ -596,15 +596,19 @@ const ensureOrderInvoicePdf = async (
     throw createHttpError(400, eligibility.reason);
   }
 
+  const orderIsNoTax =
+    order.withoutTax === true ||
+    order.taxType === "withoutTax" ||
+    (Array.isArray(order.products) &&
+      order.products.length > 0 &&
+      order.products.every((p) => p?.withoutTax === true));
+
   const isNoTax =
     withoutTax === "true" ||
     withoutTax === true ||
-    (withoutTax !== "false" &&
-      withoutTax !== false &&
-      (order.withoutTax === true || order.taxType === "withoutTax"));
+    (withoutTax !== "false" && withoutTax !== false && orderIsNoTax);
 
-  const isDefaultTaxMatch =
-    (order.withoutTax === true || order.taxType === "withoutTax") === Boolean(isNoTax);
+  const isDefaultTaxMatch = Boolean(orderIsNoTax) === Boolean(isNoTax);
 
   const DELIVERY_MEMO_V2_EPOCH = new Date("2026-12-03T12:15:00Z");
   const isStaleDeliveryMemoCache =
@@ -612,11 +616,12 @@ const ensureOrderInvoicePdf = async (
     (!order.invoicePdfGeneratedAt ||
       new Date(order.invoicePdfGeneratedAt) < DELIVERY_MEMO_V2_EPOCH);
 
-  // Serve cached PDF if present and standard CopyType & Tax match
+  // Serve cached PDF if present and standard CopyType & Tax match (skip 2-up admin cache when customer requests single Customer Copy of Delivery Memo)
   if (
     order.invoicePdfUrl &&
     !forceRegenerate &&
     !isStaleDeliveryMemoCache &&
+    !(customerCopy && isNoTax) &&
     copyType === "Original" &&
     isDefaultTaxMatch
   ) {
@@ -639,10 +644,15 @@ const ensureOrderInvoicePdf = async (
   }
 
   const orderData = buildOrderInvoiceDataPayload(order, isNoTax);
-  const buffer = await buildInvoicePdf({ companyConfig, orderData, copyType });
+  const buffer = await buildInvoicePdf({
+    companyConfig,
+    orderData,
+    copyType,
+    customerCopy: Boolean(customerCopy),
+  });
 
   let savedUrl = order.invoicePdfUrl || null;
-  if (copyType === "Original" && isDefaultTaxMatch) {
+  if (copyType === "Original" && isDefaultTaxMatch && !(customerCopy && isNoTax)) {
     const uploadResult = await uploadPdfBufferToCloudinary(buffer, {
       folder: "Mechanical-App-Project/invoices",
       publicId: `invoice_${order._id.toString()}`,

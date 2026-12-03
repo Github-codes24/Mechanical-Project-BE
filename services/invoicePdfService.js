@@ -62,8 +62,9 @@ function formatMemoDateShort(rawDate) {
 function buildDeliveryMemoPdf(invoiceData, streamOrRes) {
   return new Promise(async (resolve, reject) => {
     try {
+      const isCustomerCopy = Boolean(invoiceData?.customerCopy);
       const doc = new PDFDocument({
-        size: [841.89, 595.28], // A4 Landscape
+        size: isCustomerCopy ? [595.28, 841.89] : [841.89, 595.28], // Single A4 Portrait for Customer Copy, 2-up A4 Landscape for Admin
         margins: { top: 12, bottom: 12, left: 12, right: 12 },
         autoFirstPage: true,
       });
@@ -405,23 +406,27 @@ function buildDeliveryMemoPdf(invoiceData, streamOrRes) {
         });
       };
 
-      // Draw Left Copy (Original), Center Cut Line, Right Copy (Duplicate)
-      drawSingleCopy(14, 12, 396, 571, "ORIGINAL - RECIPIENT");
+      if (isCustomerCopy) {
+        // Customer side receives only the clean single Customer Copy
+        drawSingleCopy(24, 24, 547.28, 793.89, "CUSTOMER COPY");
+      } else {
+        // Admin side receives 2-up sheet: Left Original (Recipient), Center Cut Line, Right Duplicate (Transporter/Office)
+        drawSingleCopy(14, 12, 396, 571, "ORIGINAL - RECIPIENT");
 
-      // Center Cut Line
-      const midX = 420.95;
-      doc.lineWidth(1.2).dash(4, { space: 3 }).strokeColor(MEMO_RED).moveTo(midX, 14).lineTo(midX, 581).stroke().undash();
-      doc.save();
-      doc.translate(midX, 297.6);
-      doc.rotate(-90);
-      doc.rect(-28, -7, 56, 14).fillAndStroke("#FFFFFF", MEMO_RED);
-      doc.font("Helvetica-Bold").fontSize(6).fillColor(MEMO_RED).text("CUT HERE", -26, -3, {
-        width: 52,
-        align: "center",
-      });
-      doc.restore();
+        const midX = 420.95;
+        doc.lineWidth(1.2).dash(4, { space: 3 }).strokeColor(MEMO_RED).moveTo(midX, 14).lineTo(midX, 581).stroke().undash();
+        doc.save();
+        doc.translate(midX, 297.6);
+        doc.rotate(-90);
+        doc.rect(-28, -7, 56, 14).fillAndStroke("#FFFFFF", MEMO_RED);
+        doc.font("Helvetica-Bold").fontSize(6).fillColor(MEMO_RED).text("CUT HERE", -26, -3, {
+          width: 52,
+          align: "center",
+        });
+        doc.restore();
 
-      drawSingleCopy(431.9, 12, 396, 571, "DUPLICATE - TRANSPORTER / OFFICE");
+        drawSingleCopy(431.9, 12, 396, 571, "DUPLICATE - TRANSPORTER / OFFICE");
+      }
 
       doc.end();
     } catch (err) {

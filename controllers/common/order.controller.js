@@ -866,6 +866,13 @@ const orderHistory = async (req, res) => {
       const formattedPaid = formatIndianCurrency(numericPaid);
       const formattedPending = formatIndianCurrency(numericPending);
       const isConfirmedEligible = isOrderEligibleForInvoice(order, false).ok;
+      const isOrderWithoutTax =
+        order.withoutTax === true ||
+        order.taxType === "withoutTax" ||
+        (Array.isArray(order.products) &&
+          order.products.length > 0 &&
+          order.products.every((p) => p?.withoutTax === true));
+      const resolvedTaxType = isOrderWithoutTax ? "withoutTax" : "withTax";
       return {
         _id: order._id,
         productsName: formatOrderProductsForCustomer(order.products || []),
@@ -887,9 +894,13 @@ const orderHistory = async (req, res) => {
         hasInvoice: isConfirmedEligible,
         invoicePdfGenerated: Boolean(order.invoicePdfUrl),
         invoicePdfUrl: order.invoicePdfUrl || null,
-        invoiceViewUrl: isConfirmedEligible ? `/api/user/orders/invoice-pdf/${order._id}?download=false` : null,
-        invoiceDownloadUrl: isConfirmedEligible ? `/api/user/orders/invoice-pdf/${order._id}?download=true` : null,
-        taxType: order.taxType || "withoutTax",
+        invoiceViewUrl: isConfirmedEligible
+          ? `/api/user/orders/invoice-pdf/${order._id}?download=false&taxType=${resolvedTaxType}&customerCopy=true`
+          : null,
+        invoiceDownloadUrl: isConfirmedEligible
+          ? `/api/user/orders/invoice-pdf/${order._id}?download=true&taxType=${resolvedTaxType}&customerCopy=true`
+          : null,
+        taxType: resolvedTaxType,
         paymentMode: order.paymentMode || "Cash",
         date: new Date(createdDate).toLocaleDateString("en-US", {
           month: "short",
@@ -1017,6 +1028,7 @@ const orderHistory = async (req, res) => {
         const hasMatchingProduct = (order.productsName || []).some((p) =>
           p.name?.toLowerCase().includes(searchTerm)
         );
+        const matchesMongoId = order._id?.toString().toLowerCase().includes(searchTerm);
         const matchesOrderId = order.orderId?.toLowerCase().includes(searchTerm);
         const matchesInvoice = order.invoiceNo?.toLowerCase().includes(searchTerm);
         const matchesStatus = order.status?.toLowerCase().includes(searchTerm);
@@ -1024,7 +1036,7 @@ const orderHistory = async (req, res) => {
         const matchesAmount =
           order.totalAmount?.toString().toLowerCase().includes(searchTerm) ||
           order.numericTotalAmount?.toString().includes(searchTerm);
-        return hasMatchingProduct || matchesOrderId || matchesInvoice || matchesStatus || matchesMode || matchesAmount;
+        return hasMatchingProduct || matchesMongoId || matchesOrderId || matchesInvoice || matchesStatus || matchesMode || matchesAmount;
       });
     }
 
@@ -1362,6 +1374,7 @@ const addOrder = async (req, res) => {
       pendingAmount: roundedPendingAmount,
       deliveryCharge: roundedDeliveryCharge,
       invoiceNo: await generateInvoiceNo(),
+      taxType: taxTypeForPayment,
       orderCreatedBy: "admin",
       orderRemark
     });
@@ -1914,6 +1927,9 @@ const getAllOrders = async (req, res) => {
     const matchStage = {};
     if (searchTitle) {
       matchStage.$or = [
+        ...(mongoose.Types.ObjectId.isValid(searchTitle)
+          ? [{ _id: new mongoose.Types.ObjectId(searchTitle) }]
+          : []),
         { orderId: { $regex: searchTitle, $options: "i" } },
         { invoiceNo: { $regex: searchTitle, $options: "i" } },
         { "deliveryDetails.name": { $regex: searchTitle, $options: "i" } },
@@ -3280,10 +3296,16 @@ const downloadInvoicePdf = async (req, res) => {
     if (req.query.taxType === "withoutTax") effectiveWithoutTax = "true";
     else if (req.query.taxType === "withTax") effectiveWithoutTax = "false";
 
+    const isCustomerRequest =
+      Boolean(req.baseUrl?.includes("/user")) ||
+      req.query.audience === "customer" ||
+      req.query.customerCopy === "true";
+
     const result = await ensureOrderInvoicePdf(orderId, {
-      copyType,
+      copyType: isCustomerRequest ? "Original" : copyType,
       withoutTax: effectiveWithoutTax,
       forceRegenerate: forceRegenerate === "true",
+      customerCopy: isCustomerRequest,
     });
 
     const filename = `Invoice-${result.order?.invoiceNo || result.order?.orderId || orderId}.pdf`;

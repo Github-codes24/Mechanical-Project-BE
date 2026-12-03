@@ -103,9 +103,23 @@ async function runTest() {
   const memoPdfText = memoPdfBuffer.toString("latin1");
   assert(
     memoPdfText.includes("841.89 595.28"),
-    "Delivery Memo PDF should use A4 Landscape page size for 2-up layout"
+    "Admin Delivery Memo PDF should use A4 Landscape page size for 2-up layout"
   );
-  console.log(`✔ Delivery Memo 2-up Landscape PDF generated successfully! Size: ${memoPdfBuffer.length} bytes`);
+  console.log(`✔ Admin Delivery Memo 2-up Landscape PDF generated successfully! Size: ${memoPdfBuffer.length} bytes`);
+
+  // Test Customer Copy Delivery Memo (Single A4 Portrait)
+  const customerMemoBuffer = await buildInvoicePdf({
+    ...memoData,
+    customerCopy: true,
+  });
+  assert(Buffer.isBuffer(customerMemoBuffer), "Customer Copy Delivery Memo must be a Buffer");
+  assert.strictEqual(customerMemoBuffer.slice(0, 5).toString(), "%PDF-");
+  const customerMemoText = customerMemoBuffer.toString("latin1");
+  assert(
+    customerMemoText.includes("595.28 841.89"),
+    "Customer Copy Delivery Memo PDF should use single A4 Portrait page size"
+  );
+  console.log(`✔ Customer Copy Delivery Memo PDF generated successfully! Size: ${customerMemoBuffer.length} bytes`);
 }
 
 runTest().catch((err) => {
