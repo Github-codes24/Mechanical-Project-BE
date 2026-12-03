@@ -3795,11 +3795,18 @@ const updateInvoiceDetails = async (req, res) => {
     }
 
     if (Array.isArray(products) && products.length > 0) {
+      const isNoTaxOrder =
+        order.withoutTax === true ||
+        order.taxType === "withoutTax" ||
+        (Array.isArray(order.products) &&
+          order.products.length > 0 &&
+          order.products.every((item) => item?.withoutTax === true));
+
       let recalcTotal = 0;
       order.products = products.map((p) => {
         const qty = Number(p.quantity) || 1;
         const rate = Number(p.rate || p.amount || p.price || 0);
-        const val = Number(p.value || (qty * rate));
+        const val = Number(p.value || p.productsTotalAmount || qty * rate);
         recalcTotal += val;
 
         return {
@@ -3808,16 +3815,17 @@ const updateInvoiceDetails = async (req, res) => {
           quantity: qty,
           amount: rate,
           productsTotalAmount: val,
-          tax: order.withoutTax ? 0 : (Number(p.tax) || 18),
+          withoutTax: isNoTaxOrder,
+          tax: isNoTaxOrder ? 0 : (Number(p.tax) || 18),
           hsnCode: p.hsnCode || "8708",
           box: Number(p.box) || 1,
         };
       });
 
-      order.totalProductsAmount = recalcTotal;
-      const taxVal = order.withoutTax ? 0 : Math.round(recalcTotal * 0.18 * 100) / 100;
-      order.totalAmount = recalcTotal + taxVal + (order.deliveryCharge || 0);
-      order.pendingAmount = Math.max(0, order.totalAmount - (order.paidAmount || 0));
+      order.totalProductsAmount = Number(recalcTotal.toFixed(2));
+      const taxVal = isNoTaxOrder ? 0 : Math.round(recalcTotal * 0.18 * 100) / 100;
+      order.totalAmount = Number((recalcTotal + taxVal + (Number(order.deliveryCharge) || 0)).toFixed(2));
+      order.pendingAmount = Math.max(0, Number((order.totalAmount - (Number(order.paidAmount) || 0)).toFixed(2)));
     }
 
     await order.save();
