@@ -502,12 +502,42 @@ const buildOrderInvoiceDataPayload = (orderDoc, isNoTax) => {
     gstin: userObj.gstin || orderDoc.deliveryDetails?.gstin || "URP",
   };
 
+  const orderIsNoTax =
+    orderDoc.withoutTax === true ||
+    orderDoc.taxType === "withoutTax" ||
+    (Array.isArray(orderDoc.products) &&
+      orderDoc.products.length > 0 &&
+      orderDoc.products.every((p) => p?.withoutTax === true));
+  const isSameTaxMode = Boolean(orderIsNoTax) === Boolean(isNoTax);
+
   const products = (orderDoc.products || []).map((product) => {
-    const unitRate = isNoTax
-      ? product.totalAmountWithOutTax || product.amount || 0
-      : product.totalAmountWithTax || product.amount || 0;
-    const qty = product.quantity || 1;
-    const productFinalPrice = Number(product.productsTotalAmount) || unitRate * qty;
+    const qty = Number(product.quantity) || 1;
+    const explicitAmount = Number(product.amount) || 0;
+    const catalogRate = Number(
+      isNoTax ? product.totalAmountWithOutTax : product.totalAmountWithTax
+    ) || 0;
+    const rawLineTotal = Number(product.productsTotalAmount) || 0;
+
+    let unitRate;
+    if (isSameTaxMode) {
+      if (rawLineTotal > 0 && qty > 0) {
+        unitRate =
+          explicitAmount > 0 && Math.abs(explicitAmount * qty - rawLineTotal) < 0.5
+            ? explicitAmount
+            : Number((rawLineTotal / qty).toFixed(2));
+      } else if (explicitAmount > 0) {
+        unitRate = explicitAmount;
+      } else {
+        unitRate = catalogRate;
+      }
+    } else {
+      unitRate = catalogRate || explicitAmount;
+    }
+
+    const productFinalPrice =
+      isSameTaxMode && rawLineTotal > 0
+        ? rawLineTotal
+        : Number((unitRate * qty).toFixed(2));
 
     return {
       name: product.name || "Product Item",
@@ -576,10 +606,17 @@ const ensureOrderInvoicePdf = async (
   const isDefaultTaxMatch =
     (order.withoutTax === true || order.taxType === "withoutTax") === Boolean(isNoTax);
 
+  const DELIVERY_MEMO_V2_EPOCH = new Date("2026-12-03T12:15:00Z");
+  const isStaleDeliveryMemoCache =
+    Boolean(isNoTax) &&
+    (!order.invoicePdfGeneratedAt ||
+      new Date(order.invoicePdfGeneratedAt) < DELIVERY_MEMO_V2_EPOCH);
+
   // Serve cached PDF if present and standard CopyType & Tax match
   if (
     order.invoicePdfUrl &&
     !forceRegenerate &&
+    !isStaleDeliveryMemoCache &&
     copyType === "Original" &&
     isDefaultTaxMatch
   ) {
