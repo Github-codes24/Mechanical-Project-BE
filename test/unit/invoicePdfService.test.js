@@ -78,8 +78,34 @@ async function runTest() {
   // Check PDF signature '%PDF-'
   const header = pdfBuffer.slice(0, 5).toString();
   assert.strictEqual(header, "%PDF-", "PDF header must start with %PDF-");
+  const taxPdfText = pdfBuffer.toString("latin1");
+  assert(
+    taxPdfText.includes("595.28 841.89"),
+    "Tax Invoice PDF should use A4 Portrait page size"
+  );
 
-  console.log(`✔ Invoice PDF generated successfully! Size: ${pdfBuffer.length} bytes`);
+  console.log(`✔ Tax Invoice PDF generated successfully! Size: ${pdfBuffer.length} bytes`);
+
+  // Test Delivery Memo (2-up A4 Landscape)
+  const memoData = {
+    ...mockData,
+    orderData: {
+      ...mockData.orderData,
+      withoutTax: true,
+      taxType: "withoutTax",
+      invoiceNo: "DM/2026/101",
+    },
+  };
+  const memoPdfBuffer = await buildInvoicePdf(memoData);
+  assert(Buffer.isBuffer(memoPdfBuffer), "Delivery Memo result must be a Buffer");
+  assert(memoPdfBuffer.length > 1000, "Delivery Memo PDF buffer should be substantial");
+  assert.strictEqual(memoPdfBuffer.slice(0, 5).toString(), "%PDF-");
+  const memoPdfText = memoPdfBuffer.toString("latin1");
+  assert(
+    memoPdfText.includes("841.89 595.28"),
+    "Delivery Memo PDF should use A4 Landscape page size for 2-up layout"
+  );
+  console.log(`✔ Delivery Memo 2-up Landscape PDF generated successfully! Size: ${memoPdfBuffer.length} bytes`);
 }
 
 runTest().catch((err) => {

@@ -576,10 +576,17 @@ const ensureOrderInvoicePdf = async (
   const isDefaultTaxMatch =
     (order.withoutTax === true || order.taxType === "withoutTax") === Boolean(isNoTax);
 
+  const DELIVERY_MEMO_V2_EPOCH = new Date("2026-12-03T10:30:00Z");
+  const isStaleDeliveryMemoCache =
+    Boolean(isNoTax) &&
+    (!order.invoicePdfGeneratedAt ||
+      new Date(order.invoicePdfGeneratedAt) < DELIVERY_MEMO_V2_EPOCH);
+
   // Serve cached PDF if present and standard CopyType & Tax match
   if (
     order.invoicePdfUrl &&
     !forceRegenerate &&
+    !isStaleDeliveryMemoCache &&
     copyType === "Original" &&
     isDefaultTaxMatch
   ) {

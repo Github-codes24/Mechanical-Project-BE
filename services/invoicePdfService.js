@@ -33,7 +33,406 @@ async function getImageBuffer(source) {
   return null;
 }
 
+function formatMemoDateShort(rawDate) {
+  const dt = rawDate ? new Date(rawDate) : new Date();
+  if (isNaN(dt.getTime())) return rawDate ? String(rawDate) : new Date().toLocaleDateString("en-GB");
+  const d = String(dt.getDate()).padStart(2, "0");
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const y = String(dt.getFullYear()).slice(-2);
+  return `${d}/${m}/${y}`;
+}
+
+/**
+ * Generates a 2-up A4 Landscape Red (#B71B36) Delivery Memo PDF
+ * matching the frontend DeliveryMemo.jsx print layout (Original + Duplicate).
+ */
+function buildDeliveryMemoPdf(invoiceData, streamOrRes) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      const doc = new PDFDocument({
+        size: [841.89, 595.28], // A4 Landscape
+        margins: { top: 12, bottom: 12, left: 12, right: 12 },
+        autoFirstPage: true,
+      });
+
+      const buffers = [];
+      if (!streamOrRes || typeof streamOrRes.write !== "function") {
+        doc.on("data", (chunk) => buffers.push(chunk));
+        doc.on("end", () => resolve(Buffer.concat(buffers)));
+      } else {
+        doc.pipe(streamOrRes);
+        doc.on("end", () => resolve(true));
+      }
+
+      doc.on("error", (err) => reject(err));
+
+      const { companyConfig = {}, orderData = {} } = invoiceData;
+      const dmc = companyConfig.deliveryMemoConfig || {};
+      const MEMO_RED = "#B71B36";
+
+      const memoConfig = {
+        memoTitle: dmc.memoTitle || "DELIVERY MEMO",
+        companyName:
+          dmc.companyName ||
+          companyConfig.companyName ||
+          "MAHARASHTRA AUTO SALES CORPORATION",
+        phone: dmc.phone || companyConfig.phone || "+91 9921118893",
+        address:
+          dmc.address ||
+          companyConfig.worksAddress ||
+          "Near Punyai Hall, Ramkrishna Nagar, Dattawadi, Nagpur - 23",
+        email: dmc.email || companyConfig.email || "",
+        website: dmc.website || companyConfig.website || "",
+        note: dmc.note || "Goods Once Sold will not be taken Back",
+        signatoryLabel:
+          dmc.signatoryLabel ||
+          `For ${dmc.companyName || companyConfig.companyName || "MAHARASHTRA AUTO SALES CORPORATION"}`,
+      };
+
+      const [stampBuffer, qrBuffer] = await Promise.all([
+        getImageBuffer(companyConfig.signatureImage || companyConfig.stampUrl),
+        getImageBuffer(dmc.qrCode || companyConfig.qrCode),
+      ]);
+
+      const user = orderData.userDetails || orderData.deliveryDetails || {};
+      const buyer = {
+        name: user.name || user.fullName || "-",
+        address: user.address || "",
+        city: user.city || "",
+        phone: user.phone || "",
+      };
+
+      const memoNo = orderData.invoiceNo || orderData.orderId || "DM/2026/001";
+      const memoDate = formatMemoDateShort(orderData.invoiceDate || orderData.date);
+
+      const rawProducts = Array.isArray(orderData.products) ? orderData.products : [];
+      const parsedProducts = rawProducts.map((item, idx) => {
+        const qty = Number(item.quantity) || 1;
+        const rate = Number(item.rate) || Number(item.amount) || Number(item.price) || 0;
+        const amount =
+          Number(item.value) ||
+          Number(item.totalAmount) ||
+          Number(item.productsTotalAmount) ||
+          rate * qty;
+        return {
+          sr: idx + 1,
+          name: item.productName || item.name || "Product Item",
+          pieces: item.pieces || `${qty} Pic`,
+          box: Number(item.box) || 1,
+          rate,
+          amount,
+          isEmpty: false,
+        };
+      });
+
+      const totalRowsCount = Math.max(10, parsedProducts.length);
+      const rows = [];
+      for (let i = 0; i < totalRowsCount; i++) {
+        if (parsedProducts[i]) {
+          rows.push(parsedProducts[i]);
+        } else {
+          rows.push({
+            sr: i + 1,
+            name: "",
+            pieces: "",
+            box: "",
+            rate: "",
+            amount: "",
+            isEmpty: true,
+          });
+        }
+      }
+
+      const productsTotal = parsedProducts.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      const deliveryCharge = Number(orderData.deliveryCharge) || 0;
+      const grandTotal = productsTotal + deliveryCharge;
+      const grandTotalWords = numberToIndianWords(grandTotal);
+
+      const drawSingleCopy = (cardX, cardY, cardW, cardH, copyLabel) => {
+        const pad = 10;
+        const innerX = cardX + pad;
+        const innerW = cardW - pad * 2;
+
+        // Outer rounded red border
+        doc.lineWidth(1.4).strokeColor(MEMO_RED).roundedRect(cardX, cardY, cardW, cardH, 8).stroke();
+
+        let y = cardY + 9;
+
+        // Top row: Centered pill badge + Top-right mobile
+        const badgeText = `${memoConfig.memoTitle} (${copyLabel})`.toUpperCase();
+        doc.font("Helvetica-Bold").fontSize(7);
+        const badgeTextW = doc.widthOfString(badgeText);
+        const badgeW = Math.min(innerW - 105, badgeTextW + 16);
+        const badgeX = cardX + (cardW - badgeW) / 2;
+        doc.lineWidth(1).strokeColor(MEMO_RED).roundedRect(badgeX, y, badgeW, 15, 4).stroke();
+        doc.fillColor(MEMO_RED).text(badgeText, badgeX + 4, y + 4, {
+          width: badgeW - 8,
+          align: "center",
+          lineBreak: false,
+        });
+
+        doc.font("Helvetica-Bold").fontSize(7).fillColor(MEMO_RED);
+        doc.text(`M. : ${memoConfig.phone}`, innerX + innerW - 102, y + 4, {
+          width: 102,
+          align: "right",
+          lineBreak: false,
+        });
+
+        y += 20;
+
+        // Company Name & Address
+        doc.font("Helvetica-Bold").fontSize(12).fillColor(MEMO_RED);
+        doc.text(memoConfig.companyName.toUpperCase(), innerX, y, {
+          width: innerW,
+          align: "center",
+          lineBreak: false,
+        });
+        y += 15;
+
+        doc.font("Helvetica-Bold").fontSize(6.5).fillColor(MEMO_RED);
+        doc.text(`Add : ${memoConfig.address}`, innerX, y, {
+          width: innerW,
+          align: "center",
+          lineBreak: false,
+        });
+        y += 9;
+
+        if (memoConfig.email) {
+          doc.font("Helvetica").fontSize(6.5).fillColor(MEMO_RED);
+          doc.text(`Email : ${memoConfig.email}`, innerX, y, {
+            width: innerW,
+            align: "center",
+            lineBreak: false,
+          });
+          y += 9;
+        }
+        if (memoConfig.website) {
+          doc.font("Helvetica").fontSize(6.5).fillColor(MEMO_RED);
+          doc.text(`Web : ${memoConfig.website}`, innerX, y, {
+            width: innerW,
+            align: "center",
+            lineBreak: false,
+          });
+          y += 9;
+        }
+
+        y += 3;
+
+        // Meta & Customer Box (Top & Bottom #B71B36 lines)
+        const metaTopY = y;
+        doc.lineWidth(1.2).strokeColor(MEMO_RED).moveTo(innerX, metaTopY).lineTo(innerX + innerW, metaTopY).stroke();
+        y += 5;
+
+        // No. and Date
+        doc.font("Helvetica-Bold").fontSize(7.5).fillColor(MEMO_RED).text("No.", innerX + 2, y);
+        doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#000000").text(String(memoNo), innerX + 22, y, {
+          width: 140,
+          lineBreak: false,
+        });
+        doc.lineWidth(0.5).dash(2, { space: 2 }).strokeColor(MEMO_RED).moveTo(innerX + 20, y + 10).lineTo(innerX + 150, y + 10).stroke().undash();
+
+        const dateLabelX = innerX + innerW - 115;
+        doc.font("Helvetica-Bold").fontSize(7.5).fillColor(MEMO_RED).text("Date", dateLabelX, y);
+        doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#000000").text(memoDate, dateLabelX + 25, y, {
+          width: 88,
+          align: "right",
+          lineBreak: false,
+        });
+        doc.lineWidth(0.5).dash(2, { space: 2 }).strokeColor(MEMO_RED).moveTo(dateLabelX + 24, y + 10).lineTo(innerX + innerW - 2, y + 10).stroke().undash();
+
+        y += 14;
+
+        // M/s. Customer Name
+        doc.font("Helvetica-Bold").fontSize(7.5).fillColor(MEMO_RED).text("M/s.", innerX + 2, y);
+        doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#000000").text(buyer.name, innerX + 26, y, {
+          width: innerW - 28,
+          lineBreak: false,
+        });
+        doc.lineWidth(0.5).dash(2, { space: 2 }).strokeColor(MEMO_RED).moveTo(innerX + 24, y + 10).lineTo(innerX + innerW - 2, y + 10).stroke().undash();
+
+        y += 14;
+
+        // City / Address + Phone
+        const cityAddr = `${buyer.city || buyer.address || "-"}${buyer.phone ? ` (Mob: ${buyer.phone})` : ""}`;
+        doc.font("Helvetica-Bold").fontSize(7).fillColor("#000000").text(cityAddr, innerX + 26, y, {
+          width: innerW - 28,
+          lineBreak: false,
+        });
+        doc.lineWidth(0.5).dash(2, { space: 2 }).strokeColor(MEMO_RED).moveTo(innerX + 24, y + 10).lineTo(innerX + innerW - 2, y + 10).stroke().undash();
+
+        y += 13;
+        doc.lineWidth(1.2).strokeColor(MEMO_RED).moveTo(innerX, y).lineTo(innerX + innerW, y).stroke();
+        y += 6;
+
+        // Table Geometry
+        const colSr = Math.round(innerW * 0.08);
+        const colDesc = Math.round(innerW * 0.44);
+        const colPieces = Math.round(innerW * 0.12);
+        const colQty = Math.round(innerW * 0.11);
+        const colRate = Math.round(innerW * 0.11);
+        const colAmt = innerW - (colSr + colDesc + colPieces + colQty + colRate);
+
+        const cX = [
+          innerX,
+          innerX + colSr,
+          innerX + colSr + colDesc,
+          innerX + colSr + colDesc + colPieces,
+          innerX + colSr + colDesc + colPieces + colQty,
+          innerX + colSr + colDesc + colPieces + colQty + colRate,
+        ];
+
+        const thH = 20;
+        const footerReserve = 128;
+        const availableTableH = cardY + cardH - footerReserve - (y + thH);
+        const rowH = Math.max(13, Math.min(22, Math.floor(availableTableH / rows.length)));
+        const tableTotalH = thH + rowH * rows.length;
+
+        // Table Header Background & Border
+        doc.rect(innerX, y, innerW, thH).fillAndStroke("#FDF2F4", MEMO_RED);
+        doc.font("Helvetica-Bold").fontSize(6.5).fillColor(MEMO_RED);
+        doc.text("Sr.\nNo.", cX[0], y + 2, { width: colSr, align: "center" });
+        doc.text("Product Description", cX[1] + 4, y + 6, { width: colDesc - 8, align: "left" });
+        doc.text("Pieces", cX[2], y + 6, { width: colPieces, align: "center" });
+        doc.text("Qty", cX[3], y + 6, { width: colQty, align: "center" });
+        doc.text("Rate", cX[4], y + 6, { width: colRate - 3, align: "right" });
+        doc.text("Taxable\nAmount", cX[5], y + 2, { width: colAmt - 4, align: "right" });
+
+        let rowY = y + thH;
+        rows.forEach((r) => {
+          doc.lineWidth(0.6).strokeColor(MEMO_RED).moveTo(innerX, rowY + rowH).lineTo(innerX + innerW, rowY + rowH).stroke();
+          if (!r.isEmpty) {
+            doc.font("Helvetica-Bold").fontSize(6.5).fillColor(MEMO_RED);
+            doc.text(String(r.sr), cX[0], rowY + (rowH - 7) / 2, { width: colSr, align: "center" });
+            doc.font("Helvetica-Bold").fontSize(6.5).fillColor("#111827");
+            doc.text(r.name, cX[1] + 4, rowY + (rowH - 7) / 2, { width: colDesc - 8, lineBreak: false });
+            doc.text(String(r.pieces), cX[2], rowY + (rowH - 7) / 2, { width: colPieces, align: "center", lineBreak: false });
+            doc.text(String(r.box), cX[3], rowY + (rowH - 7) / 2, { width: colQty, align: "center", lineBreak: false });
+            doc.text(Number(r.rate).toFixed(2), cX[4], rowY + (rowH - 7) / 2, { width: colRate - 3, align: "right", lineBreak: false });
+            doc.font("Helvetica-Bold").fillColor("#000000");
+            doc.text(Number(r.amount).toFixed(2), cX[5], rowY + (rowH - 7) / 2, { width: colAmt - 4, align: "right", lineBreak: false });
+          } else {
+            doc.font("Helvetica").fontSize(6).fillColor("#E5A3AF");
+            doc.text(String(r.sr), cX[0], rowY + (rowH - 6) / 2, { width: colSr, align: "center" });
+          }
+          rowY += rowH;
+        });
+
+        // Vertical column dividers + Outer Table Border
+        cX.slice(1).forEach((vx) => {
+          doc.lineWidth(0.6).strokeColor(MEMO_RED).moveTo(vx, y).lineTo(vx, y + tableTotalH).stroke();
+        });
+        doc.lineWidth(1.2).strokeColor(MEMO_RED).rect(innerX, y, innerW, tableTotalH).stroke();
+
+        y += tableTotalH + 5;
+
+        // TOTAL Box (Right Aligned)
+        const totalBoxW = 155;
+        const totalBoxH = 19;
+        const totalBoxX = innerX + innerW - totalBoxW;
+        doc.lineWidth(1.2).rect(totalBoxX, y, totalBoxW, totalBoxH).fillAndStroke("#FDF2F4", MEMO_RED);
+        doc.font("Helvetica-Bold").fontSize(8.5).fillColor(MEMO_RED).text("TOTAL", totalBoxX + 6, y + 5);
+        doc.font("Helvetica-Bold").fontSize(9).fillColor("#000000").text(
+          `Rs. ${grandTotal.toFixed(2)} /-`,
+          totalBoxX + 46,
+          y + 4.5,
+          { width: totalBoxW - 52, align: "right", lineBreak: false }
+        );
+
+        y += totalBoxH + 6;
+
+        // Rs. In Words
+        doc.font("Helvetica-Bold").fontSize(7).fillColor(MEMO_RED).text("Rs. In Words :", innerX, y);
+        doc.font("Helvetica-Bold").fontSize(7).fillColor("#000000").text(grandTotalWords, innerX + 58, y, {
+          width: innerW - 58,
+          lineBreak: false,
+        });
+        doc.lineWidth(0.5).dash(2, { space: 2 }).strokeColor(MEMO_RED).moveTo(innerX + 56, y + 10).lineTo(innerX + innerW, y + 10).stroke().undash();
+
+        y += 14;
+
+        // Note
+        doc.font("Helvetica-Bold").fontSize(7).fillColor(MEMO_RED).text(`Note : ${memoConfig.note}`, innerX, y, {
+          width: innerW,
+          lineBreak: false,
+        });
+
+        // Signatures Row anchored at bottom of card
+        const sigLineY = cardY + cardH - 18;
+        doc.lineWidth(0.7).dash(2, { space: 2 }).strokeColor(MEMO_RED).moveTo(innerX, sigLineY).lineTo(innerX + 105, sigLineY).stroke().undash();
+        doc.font("Helvetica-Bold").fontSize(7).fillColor(MEMO_RED).text("Receiver's Signature", innerX, sigLineY + 3, {
+          width: 105,
+          align: "center",
+        });
+
+        if (qrBuffer) {
+          try {
+            const qrX = cardX + cardW / 2 - 20;
+            doc.image(qrBuffer, qrX, sigLineY - 36, { fit: [34, 34], align: "center" });
+            doc.font("Helvetica-Bold").fontSize(5.5).fillColor(MEMO_RED).text("SCAN TO PAY", qrX - 8, sigLineY + 1, {
+              width: 50,
+              align: "center",
+            });
+          } catch (qrErr) {
+            console.warn("PDFKit failed to draw QR code on Delivery Memo:", qrErr.message);
+          }
+        }
+
+        if (stampBuffer) {
+          try {
+            doc.image(stampBuffer, innerX + innerW - 105, sigLineY - 30, {
+              fit: [95, 26],
+              align: "center",
+            });
+          } catch (stampErr) {
+            console.warn("PDFKit failed to draw signature on Delivery Memo:", stampErr.message);
+          }
+        }
+
+        const rightSigW = 145;
+        const rightSigX = innerX + innerW - rightSigW;
+        doc.lineWidth(0.7).dash(2, { space: 2 }).strokeColor(MEMO_RED).moveTo(rightSigX, sigLineY).lineTo(rightSigX + rightSigW, sigLineY).stroke().undash();
+        doc.font("Helvetica-Bold").fontSize(6.5).fillColor(MEMO_RED).text(memoConfig.signatoryLabel, rightSigX, sigLineY + 3, {
+          width: rightSigW,
+          align: "center",
+          lineBreak: false,
+        });
+      };
+
+      // Draw Left Copy (Original), Center Cut Line, Right Copy (Duplicate)
+      drawSingleCopy(14, 12, 396, 571, "ORIGINAL - RECIPIENT");
+
+      // Center Cut Line
+      const midX = 420.95;
+      doc.lineWidth(1.2).dash(4, { space: 3 }).strokeColor(MEMO_RED).moveTo(midX, 14).lineTo(midX, 581).stroke().undash();
+      doc.save();
+      doc.translate(midX, 297.6);
+      doc.rotate(-90);
+      doc.rect(-28, -7, 56, 14).fillAndStroke("#FFFFFF", MEMO_RED);
+      doc.font("Helvetica-Bold").fontSize(6).fillColor(MEMO_RED).text("CUT HERE", -26, -3, {
+        width: 52,
+        align: "center",
+      });
+      doc.restore();
+
+      drawSingleCopy(431.9, 12, 396, 571, "DUPLICATE - TRANSPORTER / OFFICE");
+
+      doc.end();
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
 function buildInvoicePdf(invoiceData, streamOrRes) {
+  const orderData = invoiceData?.orderData || {};
+  const isDeliveryMemo =
+    orderData.withoutTax === true ||
+    orderData.taxType === "withoutTax";
+
+  if (isDeliveryMemo) {
+    return buildDeliveryMemoPdf(invoiceData, streamOrRes);
+  }
+
   return new Promise(async (resolve, reject) => {
     try {
       const doc = new PDFDocument({
