@@ -502,12 +502,35 @@ const buildOrderInvoiceDataPayload = (orderDoc, isNoTax) => {
     gstin: userObj.gstin || orderDoc.deliveryDetails?.gstin || "URP",
   };
 
+  const orderIsNoTax =
+    orderDoc.withoutTax === true || orderDoc.taxType === "withoutTax";
+  const isSameTaxMode = Boolean(orderIsNoTax) === Boolean(isNoTax);
+
   const products = (orderDoc.products || []).map((product) => {
-    const unitRate = isNoTax
-      ? product.totalAmountWithOutTax || product.amount || 0
-      : product.totalAmountWithTax || product.amount || 0;
-    const qty = product.quantity || 1;
-    const productFinalPrice = Number(product.productsTotalAmount) || unitRate * qty;
+    const qty = Number(product.quantity) || 1;
+    const explicitAmount = Number(product.amount) || 0;
+    const catalogRate = Number(
+      isNoTax ? product.totalAmountWithOutTax : product.totalAmountWithTax
+    ) || 0;
+    const rawLineTotal = Number(product.productsTotalAmount) || 0;
+
+    let unitRate;
+    if (isSameTaxMode) {
+      if (explicitAmount > 0) {
+        unitRate = explicitAmount;
+      } else if (rawLineTotal > 0 && qty > 0) {
+        unitRate = Number((rawLineTotal / qty).toFixed(2));
+      } else {
+        unitRate = catalogRate;
+      }
+    } else {
+      unitRate = catalogRate || explicitAmount;
+    }
+
+    const productFinalPrice =
+      isSameTaxMode && rawLineTotal > 0
+        ? rawLineTotal
+        : Number((unitRate * qty).toFixed(2));
 
     return {
       name: product.name || "Product Item",
@@ -576,7 +599,7 @@ const ensureOrderInvoicePdf = async (
   const isDefaultTaxMatch =
     (order.withoutTax === true || order.taxType === "withoutTax") === Boolean(isNoTax);
 
-  const DELIVERY_MEMO_V2_EPOCH = new Date("2026-12-03T10:30:00Z");
+  const DELIVERY_MEMO_V2_EPOCH = new Date("2026-12-03T12:00:00Z");
   const isStaleDeliveryMemoCache =
     Boolean(isNoTax) &&
     (!order.invoicePdfGeneratedAt ||
