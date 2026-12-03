@@ -1566,7 +1566,12 @@ const editOrder = async (req, res) => {
 
     let calculateTotalAmount = 0;
     let products = [];
-    let taxTypeForPayment;
+    let taxTypeForPayment = req.body.withoutTax === true
+      ? "withoutTax"
+      : req.body.withoutTax === false
+      ? "withTax"
+      : order.taxType || "withTax";
+
     if (oldProducts) {
       if (!Array.isArray(oldProducts)) {
         return res.status(400).json({
@@ -1575,18 +1580,28 @@ const editOrder = async (req, res) => {
         });
       }
       for (const product of oldProducts) {
-        const { quantity, amount, withoutTax, remark, totalAmountWithTax, totalAmountWithOutTax, getAllUsersproductsTotalAmountFromPayments } = product;
+        const { quantity, amount, withoutTax, totalAmountWithTax, totalAmountWithOutTax } = product;
         if (withoutTax === true) {
           taxTypeForPayment = "withoutTax";
-        } else {
+        } else if (withoutTax === false) {
           taxTypeForPayment = "withTax";
         }
-        const productFinalPrice = withoutTax
-          ? totalAmountWithOutTax
-          : totalAmountWithTax;
-        const productTotal = productFinalPrice * quantity;
+        const qty = Number(quantity) || 1;
+        const unitRate =
+          Number(amount) > 0
+            ? Number(amount)
+            : Number(withoutTax ? totalAmountWithOutTax : totalAmountWithTax) || 0;
+        const productTotal = Number((unitRate * qty).toFixed(2));
         calculateTotalAmount += productTotal;
-        products.push(product);
+        products.push({
+          ...product,
+          quantity: qty,
+          amount: unitRate,
+          productsTotalAmount:
+            Number(product.productsTotalAmount) > 0
+              ? Number(product.productsTotalAmount)
+              : productTotal,
+        });
       }
     }
 
@@ -1629,17 +1644,20 @@ const editOrder = async (req, res) => {
               success: false,
             });
           }
-          const productFinalPrice = withoutTax
-            ? productDetails.totalAmountWithOutTax
-            : productDetails.totalAmountWithTax;
-          const productTotal = productFinalPrice * quantity;
+          const qty = Number(quantity) || 1;
+          const fallbackRate = withoutTax
+            ? Number(productDetails.totalAmountWithOutTax) || 0
+            : Number(productDetails.totalAmountWithTax) || 0;
+          const unitRate = Number(amount) > 0 ? Number(amount) : fallbackRate;
+          const productTotal = Number((unitRate * qty).toFixed(2));
           calculateTotalAmount += productTotal;
 
           let item = {
             productId,
             name: productDetails.name,
-            amount: amount,
-            productsTotalAmount: productsTotalAmount,
+            amount: unitRate,
+            productsTotalAmount:
+              Number(productsTotalAmount) > 0 ? Number(productsTotalAmount) : productTotal,
             remark,
             points: productDetails.points,
             discount: productDetails.discount,
@@ -1651,7 +1669,7 @@ const editOrder = async (req, res) => {
             totalAmountWithTax: productDetails.totalAmountWithTax,
             totalAmountWithOutTax: productDetails.totalAmountWithOutTax,
             deliveryCharge: productDetails.deliveryCharge,
-            quantity,
+            quantity: qty,
             withoutTax,
           };
           products.push(item);
@@ -1663,24 +1681,33 @@ const editOrder = async (req, res) => {
     }
 
     if (products && products.length > 0) {
-      order.totalAmount = totalAmount;
-      order.totalProductsAmount = calculateTotalAmount;
-      order.pendingAmount = order.totalAmount - order.paidAmount;
+      const normalizedDelivery =
+        deliveryCharge !== undefined && deliveryCharge !== null && deliveryCharge !== ""
+          ? Number(deliveryCharge)
+          : Number(order.deliveryCharge) || 0;
+      order.totalProductsAmount = Number(calculateTotalAmount.toFixed(2));
+      order.totalAmount =
+        totalAmount !== undefined && totalAmount !== null && totalAmount !== ""
+          ? Number(totalAmount)
+          : Number((order.totalProductsAmount + normalizedDelivery).toFixed(2));
+      order.pendingAmount = Math.max(0, Number((order.totalAmount - order.paidAmount).toFixed(2)));
       order.products = products;
+      order.taxType = taxTypeForPayment;
+      order.invoicePdfUrl = null;
+      order.invoicePdfPublicId = null;
     }
 
-    if (deliveryCharge) {
-      if (deliveryCharge < 0) {
+    if (deliveryCharge !== undefined && deliveryCharge !== null && deliveryCharge !== "") {
+      const parsedDelivery = Number(deliveryCharge);
+      if (isNaN(parsedDelivery) || parsedDelivery < 0) {
         return res.status(400).json({
           message: 'deliveryCharge should be a positive number',
           success: false
         });
       }
-      order.deliveryCharge = deliveryCharge;
-      if (order.totalAmount - deliveryCharge !== order.totalProductsAmount) {
-        order.totalAmount = order.totalProductsAmount + deliveryCharge;
-        order.pendingAmount = order.totalAmount - order.paidAmount;
-      }
+      order.deliveryCharge = parsedDelivery;
+      order.totalAmount = Number((order.totalProductsAmount + parsedDelivery).toFixed(2));
+      order.pendingAmount = Math.max(0, Number((order.totalAmount - order.paidAmount).toFixed(2)));
     }
 
     if (totalAmount) {
