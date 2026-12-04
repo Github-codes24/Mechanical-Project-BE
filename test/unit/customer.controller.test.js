@@ -691,4 +691,112 @@ describe('Customer Controllers - Unit Tests', () => {
       }
     });
   });
+
+  describe('Duplicate customer prevention (case-insensitive userId & E11000)', () => {
+    const mockRes = () => {
+      let statusCode = 200;
+      let jsonResponse = null;
+      return {
+        status: (code) => {
+          statusCode = code;
+          return {
+            json: (data) => {
+              jsonResponse = data;
+              return data;
+            },
+          };
+        },
+        getData: () => ({ statusCode, jsonResponse }),
+      };
+    };
+
+    it('registerUser should reject case-variant duplicate userId (e.g. "Swayam" when "swayam" exists)', async () => {
+      const origFindOne = User.findOne;
+      let capturedQuery = null;
+      try {
+        User.findOne = async (query) => {
+          capturedQuery = query;
+          if (query?.userId?.$regex && query.userId.$regex.test('swayam')) {
+            return { _id: '507f1f77bcf86cd799439011', userId: 'swayam' };
+          }
+          return null;
+        };
+
+        const req = { body: { userId: 'Swayam', mpin: '1234' } };
+        const res = mockRes();
+        await customerController.registerUser(req, res);
+        const { statusCode, jsonResponse } = res.getData();
+
+        assert.ok(capturedQuery?.userId?.$regex instanceof RegExp, 'Expected case-insensitive regex query');
+        assert.strictEqual(statusCode, 400);
+        assert.strictEqual(jsonResponse.success, false);
+        assert.strictEqual(jsonResponse.message, 'UserId already exists');
+      } finally {
+        User.findOne = origFindOne;
+      }
+    });
+
+    it('registerUser should return 400 instead of 500 on concurrent E11000 duplicate key error', async () => {
+      const origFindOne = User.findOne;
+      const origSave = User.prototype.save;
+      try {
+        User.findOne = async () => null;
+        User.prototype.save = async function () {
+          const err = new Error('E11000 duplicate key error');
+          err.code = 11000;
+          throw err;
+        };
+
+        const req = { body: { userId: 'swayam1234', mpin: '1234' } };
+        const res = mockRes();
+        await customerController.registerUser(req, res);
+        const { statusCode, jsonResponse } = res.getData();
+
+        assert.strictEqual(statusCode, 400);
+        assert.strictEqual(jsonResponse.success, false);
+        assert.strictEqual(jsonResponse.message, 'UserId already exists');
+      } finally {
+        User.findOne = origFindOne;
+        User.prototype.save = origSave;
+      }
+    });
+
+    it('adminAddUser should reject case-variant duplicate userId (e.g. "SWAYAM")', async () => {
+      const origFindOne = User.findOne;
+      let capturedQuery = null;
+      try {
+        User.findOne = async (query) => {
+          capturedQuery = query;
+          if (query?.userId?.$regex && query.userId.$regex.test('swayam')) {
+            return { _id: '507f1f77bcf86cd799439011', userId: 'swayam' };
+          }
+          return null;
+        };
+
+        const req = {
+          body: {
+            fullName: 'Swayam Traders',
+            userId: 'SWAYAM',
+            mpin: '1234',
+            customerType: 'Retailer',
+            address: 'Main Road',
+            city: 'Nagpur',
+          },
+          files: {
+            shopPhoto: [{ path: 'https://cdn.example.com/shop.jpg' }],
+          },
+        };
+        const res = mockRes();
+        await customerController.adminAddUser(req, res);
+        const { statusCode, jsonResponse } = res.getData();
+
+        assert.ok(capturedQuery?.userId?.$regex instanceof RegExp, 'Expected case-insensitive regex query');
+        assert.strictEqual(statusCode, 400);
+        assert.strictEqual(jsonResponse.success, false);
+        assert.strictEqual(jsonResponse.message, 'UserId already exists');
+      } finally {
+        User.findOne = origFindOne;
+      }
+    });
+  });
 });

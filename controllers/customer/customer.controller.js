@@ -90,6 +90,13 @@ const issueCustomerTokens = async (user) => {
 
  
 
+const escapeRegex = (str = "") => String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const findUserByUserIdCaseInsensitive = (userId) => {
+  const escaped = escapeRegex(String(userId || "").trim());
+  return User.findOne({ userId: { $regex: new RegExp(`^${escaped}$`, "i") } });
+};
+
 // Create User
 exports.registerUser = async (req, res) => {
   try {
@@ -106,7 +113,7 @@ exports.registerUser = async (req, res) => {
       return res.status(400).json({ message: "userId cannot contain spaces", success: false });
     }
   
-    if(userId.length>=10 || userId.length<=4 ){
+    if (userId.length > 10 || userId.length < 5) {
       return res.status(400).json({ message: "userId must be greater than 4 and less than 11 digit", success: false });
     }
    
@@ -114,7 +121,7 @@ exports.registerUser = async (req, res) => {
     if (!mpinRegex.test(mpin)) {
       return res.status(400).json({ message: "mpin must be exactly 4 digits", success: false });
     }
-    const existingUser = await User.findOne({ userId });
+    const existingUser = await findUserByUserIdCaseInsensitive(userId);
     if (existingUser) {
       return res.status(400).json({ success: false, message: "UserId already exists" });
     }
@@ -152,6 +159,9 @@ exports.registerUser = async (req, res) => {
       success: true,
     });
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(400).json({ success: false, message: "UserId already exists" });
+    }
     res.status(500).json({ success: false, message: "Server error", error: error.message });
   }
 };
@@ -676,7 +686,7 @@ exports.adminAddUser = async (req, res) => {
       return res.status(400).json({ message: "Shop Photo is mandatory for KYC", success: false });
     }
 
-    const existingUser = await User.findOne({ userId });
+    const existingUser = await findUserByUserIdCaseInsensitive(userId);
     if (existingUser) {
       return res.status(400).json({ message: "UserId already exists", success: false });
     }
@@ -829,13 +839,10 @@ exports.adminAddUser = async (req, res) => {
         success: true,
       });
   } catch (error) {
-    const { userId } = req.body;
-    if (userId) {
-      const deletedUser = await User.findOneAndDelete({ userId });
-    }
-    const { aadhaarNumber } = req.body;
-    if (aadhaarNumber) {
-      const deletedKYC = await KYC.findOneAndDelete({ aadhaarNumber });
+    if (error?.code === 11000) {
+      return res
+        .status(400)
+        .json({ message: "UserId or mobile number already exists", success: false });
     }
     console.log(error);
     res
@@ -1144,7 +1151,7 @@ exports.adminUpdateUser = async (req, res) => {
         if (/\s/.test(cleanUserId)) {
           return res.status(400).json({ message: "userId cannot contain spaces", success: false });
         }
-        const existingUser = await User.findOne({ userId: cleanUserId });
+        const existingUser = await findUserByUserIdCaseInsensitive(cleanUserId);
 
         if (existingUser && existingUser._id.toString() !== userDocId) {
           return res.status(400).json({ message: 'UserId already exists', success: false });
