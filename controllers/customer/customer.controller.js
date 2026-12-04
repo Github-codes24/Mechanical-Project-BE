@@ -357,6 +357,7 @@ exports.checkCustomerStatus = async (req, res) => {
       _id: freshUser._id,
       userId: freshUser.userId,
       fullName: freshUser.fullName || null,
+      customerType: freshUser.customerType || "Retailer",
       isBlock: Boolean(freshUser.isBlock),
       isBlocked: Boolean(freshUser.isBlock),
       isKycSubmitted: Boolean(freshUser.isKycSubmitted || kyc),
@@ -582,6 +583,7 @@ exports.getUserById = async (req, res) => {
       return res.status(200).json({
         data: user,
         user: user,
+        customerType: user.customerType || "Retailer",
         kyc: kyc || null,
         kycDetails: kyc || null,
         status,
