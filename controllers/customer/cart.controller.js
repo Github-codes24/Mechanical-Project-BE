@@ -60,8 +60,28 @@ const addProduct = async (req, res) => {
         .status(400)
         .json({ message: "Product is currently unavailable", success: false });
     }
+
+    const availableStock = Number(product.stock ?? 0);
+    if (availableStock <= 0) {
+      return res
+        .status(400)
+        .json({ message: `'${product.name}' is currently out of stock`, success: false });
+    }
+
     // Find the user's cart
     let cart = await Cart.findOne({ userId: userObjectId });
+
+    const existingCartQty = cart
+      ? (cart.items.find((item) => item.productId.toString() === productId)?.quantity || 0)
+      : 0;
+    const requestedTotalQty = existingCartQty + Number(quantity);
+    if (requestedTotalQty > availableStock) {
+      return res.status(400).json({
+        message: `Only ${availableStock} units of '${product.name}' available in stock`,
+        availableStock,
+        success: false,
+      });
+    }
 
     if (!cart) {
       // If no cart exists, create a new one
@@ -163,6 +183,8 @@ const getCart = async (req, res) => {
                 averageRating: "$$product.averageRating",
                 reviewCount: "$$product.reviewCount",
                 deliveryCharge: "$$product.deliveryCharge",
+                stock: "$$product.stock",
+                unitPerBox: "$$product.unitPerBox",
                 isVisible: "$$product.isVisible",
                 isAvailable: { $ne: ["$$product.isVisible", false] },
                 quantity: {
@@ -195,21 +217,54 @@ const getCart = async (req, res) => {
 
     // Dynamically resolve product prices and calculate total according to customerType
     let recalculatedTotalPrice = 0;
+    let unavailableCount = 0;
+    let availableCount = 0;
     cart[0].productDetails = (cart[0].productDetails || []).map((prod) => {
       const resolved = resolveProductPrice(prod, customerType, "withTax");
       const qty = Number(prod.quantity) || 1;
+      const stock = Number(prod.stock ?? 0);
+      const isVisible = prod.isVisible !== false;
+      const isOutOfStock = stock <= 0;
+      const isInsufficientStock = !isOutOfStock && qty > stock;
+      const isAvailable = isVisible && !isOutOfStock && !isInsufficientStock;
+
+      let unavailableReason = null;
+      let unavailableMessage = null;
+      if (!isVisible) {
+        unavailableReason = "UNLISTED";
+        unavailableMessage = "This product is currently unavailable";
+      } else if (isOutOfStock) {
+        unavailableReason = "OUT_OF_STOCK";
+        unavailableMessage = "Out of stock";
+      } else if (isInsufficientStock) {
+        unavailableReason = "INSUFFICIENT_STOCK";
+        unavailableMessage = `Only ${stock} available in stock`;
+      }
+
       const itemTotal = Number((resolved.totalAmountWithTax * qty).toFixed(2));
-      recalculatedTotalPrice += itemTotal;
+      if (isAvailable) {
+        recalculatedTotalPrice += itemTotal;
+        availableCount += 1;
+      } else {
+        unavailableCount += 1;
+      }
+
       const itemObj = {
         ...prod,
         ...buildUserProductPriceFields(prod, customerType),
+        stock,
+        unitPerBox: Number(prod.unitPerBox || 1),
         formattedItemTotal: formatIndianCurrency(itemTotal),
         displayItemTotal: formatIndianCurrency(itemTotal),
         itemTotal: formatTwoDecimalString(itemTotal),
         numericItemTotal: itemTotal,
         pricing: resolved.pricing,
-        isVisible: prod.isVisible !== false,
-        isAvailable: prod.isVisible !== false,
+        isVisible,
+        isOutOfStock,
+        isInsufficientStock,
+        isAvailable,
+        unavailableReason,
+        unavailableMessage,
       };
       delete itemObj.wholesalerDeliveryNotePrice;
       delete itemObj.wholesalerDeliveryNoteDiscount;
@@ -224,6 +279,10 @@ const getCart = async (req, res) => {
     cart[0].numericTotalPrice = roundedTotalPrice;
     cart[0].formattedTotalPrice = formatIndianCurrency(roundedTotalPrice);
     cart[0].displayTotalPrice = formatIndianCurrency(roundedTotalPrice);
+    cart[0].hasUnavailableItems = unavailableCount > 0;
+    cart[0].unavailableCount = unavailableCount;
+    cart[0].availableCount = availableCount;
+    cart[0].canCheckout = unavailableCount === 0 && availableCount > 0;
 
     res.status(200).json({
       message: "Cart retrieved successfully",
@@ -365,6 +424,22 @@ const updateProductQuantity = async (req, res) => {
       return res
         .status(400)
         .json({ message: "Product is currently unavailable", success: false });
+    }
+
+    if (quantity > 0) {
+      const availableStock = Number(product.stock ?? 0);
+      if (availableStock <= 0) {
+        return res
+          .status(400)
+          .json({ message: `'${product.name}' is currently out of stock`, success: false });
+      }
+      if (Number(quantity) > availableStock) {
+        return res.status(400).json({
+          message: `Only ${availableStock} units of '${product.name}' available in stock`,
+          availableStock,
+          success: false,
+        });
+      }
     }
  
     // Subtract the old quantity's price from the totalPrice

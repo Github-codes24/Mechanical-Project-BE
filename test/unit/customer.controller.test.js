@@ -499,6 +499,130 @@ describe('Customer Controllers - Unit Tests', () => {
       assert.strictEqual(jsonResponse.success, false);
       assert.strictEqual(jsonResponse.message, 'Invalid input');
     });
+
+    it('should return 400 when addProduct is called for an out-of-stock product', async () => {
+      const Product = require('../../models/productModel');
+      const origUserFindById = User.findById;
+      const origProductFindById = Product.findById;
+      try {
+        User.findById = async () => ({ _id: '507f1f77bcf86cd799439011', customerType: 'Retailer' });
+        Product.findById = async () => ({ _id: '507f1f77bcf86cd799439022', name: 'Spark Plug', isVisible: true, stock: 0 });
+
+        let statusCode = 0;
+        let jsonResponse = null;
+        const req = {
+          body: {
+            userId: '507f1f77bcf86cd799439011',
+            productId: '507f1f77bcf86cd799439022',
+            quantity: 2,
+          },
+        };
+        const res = {
+          status: (code) => {
+            statusCode = code;
+            return {
+              json: (data) => {
+                jsonResponse = data;
+                return data;
+              },
+            };
+          },
+        };
+
+        await cartController.addProduct(req, res);
+        assert.strictEqual(statusCode, 400);
+        assert.strictEqual(jsonResponse.success, false);
+        assert.ok(jsonResponse.message.includes('out of stock'));
+      } finally {
+        User.findById = origUserFindById;
+        Product.findById = origProductFindById;
+      }
+    });
+
+    it('getCart should flag out-of-stock, insufficient-stock, and unlisted items and exclude them from totalPrice', async () => {
+      const origUserFindById = User.findById;
+      const origCartAggregate = Cart.aggregate;
+      try {
+        User.findById = async () => ({ _id: '507f1f77bcf86cd799439011', customerType: 'Retailer' });
+        Cart.aggregate = async () => [
+          {
+            _id: '507f1f77bcf86cd799439099',
+            userId: '507f1f77bcf86cd799439011',
+            totalItems: 3,
+            productDetails: [
+              {
+                _id: '507f1f77bcf86cd799439031',
+                name: 'Available Plug',
+                price: 100,
+                tax: 0,
+                discount: 0,
+                retailerTaxInvoiceAmount: 100,
+                stock: 10,
+                isVisible: true,
+                quantity: 2,
+              },
+              {
+                _id: '507f1f77bcf86cd799439032',
+                name: 'OutOfStock Oil',
+                price: 200,
+                tax: 0,
+                discount: 0,
+                retailerTaxInvoiceAmount: 200,
+                stock: 0,
+                isVisible: true,
+                quantity: 1,
+              },
+              {
+                _id: '507f1f77bcf86cd799439033',
+                name: 'Unlisted Filter',
+                price: 300,
+                tax: 0,
+                discount: 0,
+                retailerTaxInvoiceAmount: 300,
+                stock: 5,
+                isVisible: false,
+                quantity: 1,
+              },
+            ],
+          },
+        ];
+
+        let statusCode = 0;
+        let jsonResponse = null;
+        const req = { params: { userId: '507f1f77bcf86cd799439011' }, query: {} };
+        const res = {
+          status: (code) => {
+            statusCode = code;
+            return {
+              json: (data) => {
+                jsonResponse = data;
+                return data;
+              },
+            };
+          },
+        };
+
+        await cartController.getCart(req, res);
+        assert.strictEqual(statusCode, 200);
+        assert.strictEqual(jsonResponse.success, true);
+        const cartObj = jsonResponse.cart[0];
+        assert.strictEqual(cartObj.numericTotalPrice, 200);
+        assert.strictEqual(cartObj.hasUnavailableItems, true);
+        assert.strictEqual(cartObj.unavailableCount, 2);
+        assert.strictEqual(cartObj.availableCount, 1);
+        assert.strictEqual(cartObj.canCheckout, false);
+
+        assert.strictEqual(cartObj.productDetails[0].isAvailable, true);
+        assert.strictEqual(cartObj.productDetails[0].unavailableReason, null);
+        assert.strictEqual(cartObj.productDetails[1].isOutOfStock, true);
+        assert.strictEqual(cartObj.productDetails[1].unavailableReason, 'OUT_OF_STOCK');
+        assert.strictEqual(cartObj.productDetails[2].isVisible, false);
+        assert.strictEqual(cartObj.productDetails[2].unavailableReason, 'UNLISTED');
+      } finally {
+        User.findById = origUserFindById;
+        Cart.aggregate = origCartAggregate;
+      }
+    });
   });
 
   describe('productReview.controller exports and validation', () => {
