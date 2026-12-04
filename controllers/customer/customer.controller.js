@@ -1520,15 +1520,12 @@ exports.submitKYC = async (req, res) => {
 
       const resolvedInputId = userId || req.customer?._id?.toString() || req.user?._id?.toString() || '';
       const cleanUserId = typeof resolvedInputId === 'string' ? resolvedInputId.trim() : String(resolvedInputId || '').trim();
-      const cleanAadhaar = typeof aadhaarNumber === 'string' ? aadhaarNumber.trim() : String(aadhaarNumber || '').trim();
-      const cleanLocation = typeof location === 'string' ? location.trim() : location;
+      const cleanAadhaar = typeof aadhaarNumber === 'string' ? aadhaarNumber.trim().replace(/\s+/g, '') : String(aadhaarNumber || '').trim().replace(/\s+/g, '');
+      const cleanLocation = typeof location === 'string' ? location.trim() : (location ?? null);
 
       // Check if the user exists
       if (!cleanUserId) {
           return res.status(400).json({ message: 'userId is required', success: false });
-      }
-      if (!cleanAadhaar) {
-          return res.status(400).json({ message: 'Aadhaar number is required', success: false });
       }
 
       let user = null;
@@ -1543,14 +1540,17 @@ exports.submitKYC = async (req, res) => {
           return res.status(404).json({ message: 'User not found', success: false });
       }
 
-      const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
-      if (!AadhaarNumberRegex.test(cleanAadhaar)) {
-          return res.status(400).json({ message: 'Aadhaar number must be exactly 12 digits', success: false });
-      }
+      // OPTIONAL Aadhaar Number (validated only if provided)
+      if (cleanAadhaar) {
+          const AadhaarNumberRegex = /^[0-9]{12}$/; // Exactly 12 digits
+          if (!AadhaarNumberRegex.test(cleanAadhaar)) {
+              return res.status(400).json({ message: 'Aadhaar number must be exactly 12 digits', success: false });
+          }
 
-      const exitsAdharNumber = await KYC.findOne({ aadhaarNumber: cleanAadhaar, userId: { $ne: user._id } });
-      if (exitsAdharNumber) {
-          return res.status(400).json({ message: 'Aadhaar number already exists', success: false });
+          const exitsAdharNumber = await KYC.findOne({ aadhaarNumber: cleanAadhaar, userId: { $ne: user._id } });
+          if (exitsAdharNumber) {
+              return res.status(400).json({ message: 'Aadhaar number already exists', success: false });
+          }
       }
 
       const aadhaarFront = req.files?.aadhaarFront
@@ -1565,8 +1565,9 @@ exports.submitKYC = async (req, res) => {
 
       let existingKYC = await KYC.findOne({ userId: user._id });
 
-      if (!existingKYC && (!aadhaarFront || !aadhaarBack || !shopPhoto)) {
-        return res.status(400).json({ message: 'Please upload all required documents (aadhaarFront, aadhaarBack, shopPhoto)', success: false });
+      // Matching adminAddUser: only shopPhoto is mandatory on first KYC submission
+      if (!existingKYC && !shopPhoto) {
+        return res.status(400).json({ message: 'Shop Photo is mandatory for KYC', success: false });
       }
 
       if (existingKYC) {
@@ -1575,11 +1576,12 @@ exports.submitKYC = async (req, res) => {
         }
         // Update existing KYC record
         if (cleanLocation) existingKYC.location = cleanLocation;
-        existingKYC.aadhaarNumber = cleanAadhaar;
+        if (cleanAadhaar) existingKYC.aadhaarNumber = cleanAadhaar;
         if (aadhaarFront) existingKYC.aadhaarFront = aadhaarFront;
         if (aadhaarBack) existingKYC.aadhaarBack = aadhaarBack;
         if (shopPhoto) existingKYC.shopPhoto = shopPhoto;
         existingKYC.status = 'pending';
+        existingKYC.updatedAt = new Date();
         await existingKYC.save();
 
         await User.findByIdAndUpdate(user._id, { $set: { isKycSubmitted: true } });
@@ -1598,9 +1600,9 @@ exports.submitKYC = async (req, res) => {
           userId: user._id,
           aadhaarFront,
           aadhaarBack,
-          location: cleanLocation,
+          location: cleanLocation || null,
           shopPhoto,
-          aadhaarNumber: cleanAadhaar,
+          aadhaarNumber: cleanAadhaar || null,
           status: 'pending'
       });
 
