@@ -565,4 +565,130 @@ describe('Customer Controllers - Unit Tests', () => {
       assert.strictEqual(jsonResponse.message, 'Invalid User ID');
     });
   });
+
+  describe('submitKYC optional fields matching adminAddUser', () => {
+    const mockRes = () => {
+      let statusCode = 200;
+      let jsonResponse = null;
+      return {
+        status: (code) => {
+          statusCode = code;
+          return {
+            json: (data) => {
+              jsonResponse = data;
+              return data;
+            },
+          };
+        },
+        getData: () => ({ statusCode, jsonResponse }),
+      };
+    };
+
+    it('should return 400 when shopPhoto is missing on first KYC submission', async () => {
+      const origFindById = User.findById;
+      const origKycFindOne = KYC.findOne;
+      try {
+        User.findById = async () => ({ _id: '507f1f77bcf86cd799439011' });
+        KYC.findOne = async () => null;
+
+        const req = {
+          body: { userId: '507f1f77bcf86cd799439011' },
+          files: {},
+        };
+        const res = mockRes();
+        await customerController.submitKYC(req, res);
+        const { statusCode, jsonResponse } = res.getData();
+
+        assert.strictEqual(statusCode, 400);
+        assert.strictEqual(jsonResponse.success, false);
+        assert.strictEqual(jsonResponse.message, 'Shop Photo is mandatory for KYC');
+      } finally {
+        User.findById = origFindById;
+        KYC.findOne = origKycFindOne;
+      }
+    });
+
+    it('should return 400 when optional aadhaarNumber is provided with invalid format', async () => {
+      const origFindById = User.findById;
+      try {
+        User.findById = async () => ({ _id: '507f1f77bcf86cd799439011' });
+
+        const req = {
+          body: { userId: '507f1f77bcf86cd799439011', aadhaarNumber: '12345' },
+          files: { shopPhoto: [{ path: 'https://cdn.example.com/shop.jpg' }] },
+        };
+        const res = mockRes();
+        await customerController.submitKYC(req, res);
+        const { statusCode, jsonResponse } = res.getData();
+
+        assert.strictEqual(statusCode, 400);
+        assert.strictEqual(jsonResponse.success, false);
+        assert.strictEqual(jsonResponse.message, 'Aadhaar number must be exactly 12 digits');
+      } finally {
+        User.findById = origFindById;
+      }
+    });
+
+    it('should succeed (201) with only shopPhoto when aadhaarNumber, aadhaarFront, aadhaarBack, and location are omitted', async () => {
+      const origFindById = User.findById;
+      const origFindByIdAndUpdate = User.findByIdAndUpdate;
+      const origKycFindOne = KYC.findOne;
+      const origKycSave = KYC.prototype.save;
+      try {
+        User.findById = async () => ({ _id: '507f1f77bcf86cd799439011' });
+        User.findByIdAndUpdate = async () => ({ _id: '507f1f77bcf86cd799439011', isKycSubmitted: true });
+        KYC.findOne = async () => null;
+        KYC.prototype.save = async function () {
+          return this;
+        };
+
+        const req = {
+          body: {},
+          customer: { _id: '507f1f77bcf86cd799439011' },
+          files: { shopPhoto: [{ path: 'https://cdn.example.com/shop.jpg' }] },
+        };
+        const res = mockRes();
+        await customerController.submitKYC(req, res);
+        const { statusCode, jsonResponse } = res.getData();
+
+        assert.strictEqual(statusCode, 201);
+        assert.strictEqual(jsonResponse.success, true);
+        assert.strictEqual(jsonResponse.status, 'pending');
+        assert.strictEqual(jsonResponse.kyc.shopPhoto, 'https://cdn.example.com/shop.jpg');
+        assert.strictEqual(jsonResponse.kyc.aadhaarNumber, null);
+        assert.strictEqual(jsonResponse.kyc.aadhaarFront, null);
+        assert.strictEqual(jsonResponse.kyc.aadhaarBack, null);
+        assert.strictEqual(jsonResponse.kyc.location, null);
+      } finally {
+        User.findById = origFindById;
+        User.findByIdAndUpdate = origFindByIdAndUpdate;
+        KYC.findOne = origKycFindOne;
+        KYC.prototype.save = origKycSave;
+      }
+    });
+
+    it('should return 400 when KYC is already approved', async () => {
+      const origFindById = User.findById;
+      const origKycFindOne = KYC.findOne;
+      try {
+        User.findById = async () => ({ _id: '507f1f77bcf86cd799439011' });
+        KYC.findOne = async () => ({ status: 'approved' });
+
+        const req = {
+          body: { userId: '507f1f77bcf86cd799439011' },
+          files: { shopPhoto: [{ path: 'https://cdn.example.com/shop.jpg' }] },
+        };
+        const res = mockRes();
+        await customerController.submitKYC(req, res);
+        const { statusCode, jsonResponse } = res.getData();
+
+        assert.strictEqual(statusCode, 400);
+        assert.strictEqual(jsonResponse.success, false);
+        assert.strictEqual(jsonResponse.message, 'KYC already approved for this user');
+      } finally {
+        User.findById = origFindById;
+        KYC.findOne = origKycFindOne;
+      }
+    });
+  });
 });
