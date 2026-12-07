@@ -14,7 +14,7 @@ const SupplierCategory = require("../../models/supplierCategoryModel");
 const { categories } = require("../../constants/categories");
 const Order = require("../../models/orderModel");
 const cloudinary = require("cloudinary").v2;
-const { calculateFinalAmount, getPricingMatrix, resolveProductPrice, formatIndianCurrency, buildUserProductPriceFields } = require("../../utils/productPricingHelper");
+const { calculateFinalAmount, getPricingMatrix, resolveProductPrice, formatIndianCurrency, buildUserProductPriceFields, formatCustomerProductResponse } = require("../../utils/productPricingHelper");
 
 // Helper to resolve user from string, phone, or ObjectId
 const findUserByIdentifier = async (identifier) => {
@@ -951,20 +951,9 @@ const getProducts = async (req, res) => {
     const products = await Product.aggregate(query);
     // Dynamically map prices to customer's account type (Wholesaler vs Retailer) - Strictly Tax Invoice Only
     const customerType = (user && user.customerType) ? user.customerType : 'retailer';
-    const mappedProducts = products.map((p) => {
-      const prodObj = {
-        ...p,
-        ...buildUserProductPriceFields(p, customerType),
-      };
-      // Internal delivery memo rates are backoffice only, omitted for customer app
-      delete prodObj.wholesalerDeliveryNotePrice;
-      delete prodObj.wholesalerDeliveryNoteDiscount;
-      delete prodObj.wholesalerDeliveryNoteAmount;
-      delete prodObj.retailerDeliveryNotePrice;
-      delete prodObj.retailerDeliveryNoteDiscount;
-      delete prodObj.retailerDeliveryNoteAmount;
-      return prodObj;
-    });
+    const mappedProducts = products.map((p) =>
+      formatCustomerProductResponse(p, customerType)
+    );
 
     // Get total product count using the exact same match condition
     const totalProducts = await Product.countDocuments(combinedMatch);
@@ -1238,20 +1227,9 @@ const getProductsForUser = async (req, res) => {
     const products = await Product.aggregate(query);
     // Dynamically map prices to customer's account type (Wholesaler vs Retailer) - Strictly Tax Invoice Only
     const customerType = (user && user.customerType) ? user.customerType : 'retailer';
-    const mappedProducts = products.map((p) => {
-      const prodObj = {
-        ...p,
-        ...buildUserProductPriceFields(p, customerType),
-      };
-      // Internal delivery memo rates are backoffice only, omitted for customer app
-      delete prodObj.wholesalerDeliveryNotePrice;
-      delete prodObj.wholesalerDeliveryNoteDiscount;
-      delete prodObj.wholesalerDeliveryNoteAmount;
-      delete prodObj.retailerDeliveryNotePrice;
-      delete prodObj.retailerDeliveryNoteDiscount;
-      delete prodObj.retailerDeliveryNoteAmount;
-      return prodObj;
-    });
+    const mappedProducts = products.map((p) =>
+      formatCustomerProductResponse(p, customerType)
+    );
 
     // Get total product count using the exact same match condition
     const totalProducts = await Product.countDocuments(combinedMatch);
@@ -1299,17 +1277,9 @@ const getProductById = async (req, res) => {
         .json({ success: false, message: "Product not found or currently unavailable" });
     }
 
-    const mappedProduct = {
-      ...product,
-      ...buildUserProductPriceFields(product, customerType),
+    const mappedProduct = formatCustomerProductResponse(product, customerType, {
       shareableLink: `https://neargud-be.onrender.com/api/admin/products/getProductById/${id}`,
-    };
-    delete mappedProduct.wholesalerDeliveryNotePrice;
-    delete mappedProduct.wholesalerDeliveryNoteDiscount;
-    delete mappedProduct.wholesalerDeliveryNoteAmount;
-    delete mappedProduct.retailerDeliveryNotePrice;
-    delete mappedProduct.retailerDeliveryNoteDiscount;
-    delete mappedProduct.retailerDeliveryNoteAmount;
+    });
 
     return res.status(200).json({ success: true, data: mappedProduct });
   } catch (error) {
