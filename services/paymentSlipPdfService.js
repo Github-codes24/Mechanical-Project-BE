@@ -38,12 +38,23 @@ const formatReceiptMoney = (val) => {
 };
 
 const formatReceiptDate = (d) => {
+  if (typeof d === "string") {
+    const trimmed = d.trim();
+    const ymdMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (ymdMatch) {
+      return `${ymdMatch[3]}/${ymdMatch[2]}/${ymdMatch[1]}`;
+    }
+  }
   const dt = d ? new Date(d) : new Date();
   if (isNaN(dt.getTime())) return "-";
-  const day = String(dt.getDate()).padStart(2, "0");
-  const month = String(dt.getMonth() + 1).padStart(2, "0");
-  const year = dt.getFullYear();
-  return `${day}/${month}/${year}`;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).formatToParts(dt);
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${map.day}/${map.month}/${map.year}`;
 };
 
 /**

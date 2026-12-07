@@ -9,7 +9,7 @@ const Payment = require("../../models/paymentModel");
 const User = require("../../models/userModel");
 const CompanyInvoiceConfig = require("../../models/companyInvoiceConfigModel");
 const { cloudinary } = require("../../utils/cloudinary");
-const { buildPaymentSlipPdf } = require("../../services/paymentSlipPdfService");
+const { buildPaymentSlipPdf, formatReceiptDate } = require("../../services/paymentSlipPdfService");
 const {
   isOrderEligibleForInvoice,
   isPaymentEligibleForSlip,
@@ -641,5 +641,12 @@ describe("Payment Slip & Invoice PDF Persistence Rules", () => {
       updatedUrlSet.invoicePdfUrl,
       "https://res.cloudinary.com/demo/raw/upload/invoice_edited.pdf"
     );
+  });
+
+  it("formats receipt dates without UTC off-by-one shift for YYYY-MM-DD and IST timestamps", () => {
+    // Explicit YYYY-MM-DD from Admin Receipt Date input
+    assert.equal(formatReceiptDate("2026-12-07"), "07/12/2026");
+    // 07 Dec 2026 01:30 AM IST stored in UTC as 06 Dec 2026 20:00:00.000Z
+    assert.equal(formatReceiptDate("2026-12-06T20:00:00.000Z"), "07/12/2026");
   });
 });
