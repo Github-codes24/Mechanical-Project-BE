@@ -228,6 +228,77 @@ function buildUserProductPriceFields(product = {}, customerType = "retailer") {
   };
 }
 
+/**
+ * Computes the pre-discount tax-inclusive oldPrice from final amount and discount %.
+ * Returns null when discount is 0 or invalid so UI never renders a misleading strikethrough.
+ * Example: amount = 63, discount = 10 -> 70 (since 70 - 10% = 63).
+ *
+ * @param {number} numericAmount
+ * @param {number} discount
+ * @returns {number|null}
+ */
+function computeCustomerOldPrice(numericAmount = 0, discount = 0) {
+  const amt = Number(numericAmount) || 0;
+  const disc = Number(discount) || 0;
+  if (amt <= 0 || disc <= 0 || disc >= 100) return null;
+  return Number((amt / (1 - disc / 100)).toFixed(2));
+}
+
+/**
+ * Clean, minimal product payload for Customer App list & detail endpoints.
+ * Strips internal backoffice, tier-matrix, pre-tax base price, and tax breakdown keys.
+ *
+ * @param {Object} product
+ * @param {string} customerType
+ * @param {Object} extra
+ * @returns {Object}
+ */
+function formatCustomerProductResponse(product = {}, customerType = "retailer", extra = {}) {
+  const resolved = resolveProductPrice(product, customerType, "withTax");
+  const numericAmount = Number((Number(resolved.totalAmountWithTax) || 0).toFixed(2));
+  const discount = Math.max(0, Number(resolved.discount) || 0);
+  const numericOldPrice = computeCustomerOldPrice(numericAmount, discount);
+  const hasDiscount = numericOldPrice !== null && numericOldPrice > numericAmount;
+  const stock = Number(product.stock ?? 0);
+
+  return {
+    _id: product._id,
+    name: product.name || "",
+    description: product.description || "",
+    model: product.model ?? null,
+    category: product.category ?? null,
+    categoryId: product.categoryId ?? null,
+    subCategory: product.subCategory ?? null,
+    subCategoryId: product.subCategoryId ?? null,
+    brand: product.brand ?? null,
+    brandId: product.brandId ?? null,
+    image: Array.isArray(product.image)
+      ? product.image
+      : product.image
+        ? [product.image]
+        : [],
+    unitPerBox: Number(product.unitPerBox || 1),
+    stock,
+    inStock: stock > 0,
+    isVisible: product.isVisible !== false,
+    isTopSelling: Boolean(product.isTopSelling),
+    points: Number(product.points || 0),
+    averageRating: Number(product.averageRating || 0),
+    reviewCount: Number(product.reviewCount || 0),
+    amount: formatTwoDecimalString(numericAmount),
+    numericAmount,
+    formattedAmount: formatIndianCurrency(numericAmount),
+    discount,
+    hasDiscount,
+    oldPrice: hasDiscount ? formatTwoDecimalString(numericOldPrice) : null,
+    numericOldPrice: hasDiscount ? numericOldPrice : null,
+    formattedOldPrice: hasDiscount ? formatIndianCurrency(numericOldPrice) : null,
+    ...(product.createdAt !== undefined ? { createdAt: product.createdAt } : {}),
+    ...(product.updatedAt !== undefined ? { updatedAt: product.updatedAt } : {}),
+    ...(extra.shareableLink ? { shareableLink: extra.shareableLink } : {}),
+  };
+}
+
 module.exports = {
   calculateFinalAmount,
   formatIndianCurrency,
@@ -235,4 +306,6 @@ module.exports = {
   getPricingMatrix,
   resolveProductPrice,
   buildUserProductPriceFields,
+  computeCustomerOldPrice,
+  formatCustomerProductResponse,
 };

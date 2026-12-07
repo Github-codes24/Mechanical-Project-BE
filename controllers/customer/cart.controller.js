@@ -3,7 +3,7 @@ const Cart = require("../../models/cartModel"); // Import the Cart model
 const Product = require("../../models/productModel"); // Import the Product model (if needed)
 const User = require("../../models/userModel"); // Import the Product model (if needed)
 const { ServerDescription } = require("mongodb");
-const { resolveProductPrice, formatIndianCurrency, formatTwoDecimalString, buildUserProductPriceFields } = require("../../utils/productPricingHelper");
+const { resolveProductPrice, formatIndianCurrency, formatTwoDecimalString, buildUserProductPriceFields, computeCustomerOldPrice } = require("../../utils/productPricingHelper");
 
 // Helper to resolve user from string, phone, or ObjectId
 const resolveCartUser = async (rawUserId) => {
@@ -249,9 +249,16 @@ const getCart = async (req, res) => {
         unavailableCount += 1;
       }
 
+      const priceFields = buildUserProductPriceFields(prod, customerType);
+      const numericOldPrice = computeCustomerOldPrice(priceFields.numericAmount, priceFields.discount);
+      const hasDiscount = numericOldPrice !== null && numericOldPrice > priceFields.numericAmount;
       const itemObj = {
         ...prod,
-        ...buildUserProductPriceFields(prod, customerType),
+        ...priceFields,
+        hasDiscount,
+        oldPrice: hasDiscount ? formatTwoDecimalString(numericOldPrice) : null,
+        numericOldPrice: hasDiscount ? numericOldPrice : null,
+        formattedOldPrice: hasDiscount ? formatIndianCurrency(numericOldPrice) : null,
         stock,
         unitPerBox: Number(prod.unitPerBox || 1),
         formattedItemTotal: formatIndianCurrency(itemTotal),

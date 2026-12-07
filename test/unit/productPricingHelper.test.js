@@ -7,6 +7,8 @@ const {
   formatIndianCurrency,
   formatTwoDecimalString,
   buildUserProductPriceFields,
+  computeCustomerOldPrice,
+  formatCustomerProductResponse,
 } = require("../../utils/productPricingHelper");
 
 describe("Product Pricing Helper Unit Tests", () => {
@@ -207,6 +209,97 @@ describe("Product Pricing Helper Unit Tests", () => {
       assert.strictEqual(largeFields.formattedTotalAmountWithTax, "5,000.00");
       assert.strictEqual(largeFields.numericPrice, 5000);
       assert.strictEqual(Number(largeFields.price), 5000);
+    });
+  });
+
+  describe("formatCustomerProductResponse", () => {
+    const sampleProduct = {
+      _id: "6affe32a5ae25eb09d69c2d3",
+      name: "Bosch Spark Plug HH",
+      price: 58,
+      tax: 18,
+      hsnCode: "8708",
+      unitPerBox: 10,
+      model: "HH",
+      category: "bosch spark plug",
+      categoryId: "6affe0e35ae25eb09d69c131",
+      brand: "BOSCH",
+      brandId: "6affe1475ae25eb09d69c18c",
+      subCategory: null,
+      subCategoryId: null,
+      description: "Bosch Spark Plug HH Small Tread",
+      image: ["https://res.cloudinary.com/example.jpg"],
+      discount: 10,
+      totalAmountWithTax: 63,
+      totalAmountWithOutTax: 63,
+      wholesalerTaxInvoicePrice: 51,
+      wholesalerTaxInvoiceDiscount: 0,
+      wholesalerTaxInvoiceAmount: 60,
+      retailerTaxInvoicePrice: 58,
+      retailerTaxInvoiceDiscount: 10,
+      retailerTaxInvoiceAmount: 63,
+      deliveryCharge: 0,
+      supplierProductId: "6affde595ae25eb09d69bcad",
+      isVisible: true,
+      points: 0,
+      stock: 100,
+      damagedStock: 0,
+      minSafetyStock: 10,
+      isConfigured: true,
+      isTopSelling: true,
+      __v: 0,
+    };
+
+    it("returns exact pre-discount oldPrice (70.00 for 63.00 at 10% off) and strips tax/internal/tier fields for retailer", () => {
+      const clean = formatCustomerProductResponse(sampleProduct, "retailer");
+
+      assert.strictEqual(clean.amount, "63.00");
+      assert.strictEqual(clean.numericAmount, 63);
+      assert.strictEqual(clean.formattedAmount, "63.00");
+      assert.strictEqual(clean.discount, 10);
+      assert.strictEqual(clean.hasDiscount, true);
+      assert.strictEqual(clean.oldPrice, "70.00");
+      assert.strictEqual(clean.numericOldPrice, 70);
+      assert.strictEqual(clean.formattedOldPrice, "70.00");
+      assert.strictEqual(clean.inStock, true);
+
+      // Must NOT expose tax, pre-tax base price, tier matrix, or backoffice fields
+      for (const forbidden of [
+        "price",
+        "formattedPrice",
+        "numericPrice",
+        "tax",
+        "hsnCode",
+        "totalAmountWithTax",
+        "totalAmountWithOutTax",
+        "wholesalerTaxInvoicePrice",
+        "wholesalerTaxInvoiceDiscount",
+        "wholesalerTaxInvoiceAmount",
+        "retailerTaxInvoicePrice",
+        "retailerTaxInvoiceDiscount",
+        "retailerTaxInvoiceAmount",
+        "deliveryCharge",
+        "damagedStock",
+        "minSafetyStock",
+        "supplierProductId",
+        "isConfigured",
+        "__v",
+      ]) {
+        assert.strictEqual(Object.prototype.hasOwnProperty.call(clean, forbidden), false, `Forbidden key leaked: ${forbidden}`);
+      }
+    });
+
+    it("returns null oldPrice and hasDiscount=false when wholesaler discount is 0%", () => {
+      const clean = formatCustomerProductResponse(sampleProduct, "wholesaler");
+
+      assert.strictEqual(clean.amount, "60.00");
+      assert.strictEqual(clean.numericAmount, 60);
+      assert.strictEqual(clean.formattedAmount, "60.00");
+      assert.strictEqual(clean.discount, 0);
+      assert.strictEqual(clean.hasDiscount, false);
+      assert.strictEqual(clean.oldPrice, null);
+      assert.strictEqual(clean.numericOldPrice, null);
+      assert.strictEqual(clean.formattedOldPrice, null);
     });
   });
 });
