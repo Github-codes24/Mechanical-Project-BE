@@ -182,7 +182,7 @@ describe("Flexible Catalog & Top Selling Unit Tests", () => {
       return false;
     };
 
-    it("should filter isTopSelling:true when req.topSellingOnlyDefault is true", async () => {
+    it("should NOT force isTopSelling:true when req.topSellingOnlyDefault is true (returns all visible products)", async () => {
       let capturedCountMatch = null;
       let capturedAggMatch = null;
       stub(Product, "countDocuments", (filter) => {
@@ -205,11 +205,11 @@ describe("Flexible Catalog & Top Selling Unit Tests", () => {
       await productController.getProducts(req, res);
 
       assert.strictEqual(res.statusCode, 200);
-      assert.strictEqual(hasTopSellingClause(capturedCountMatch), true);
-      assert.strictEqual(hasTopSellingClause(capturedAggMatch), true);
+      assert.strictEqual(hasTopSellingClause(capturedCountMatch), false);
+      assert.strictEqual(hasTopSellingClause(capturedAggMatch), false);
     });
 
-    it("should filter isTopSelling:true by default in getProducts when no taxonomy/search filter is given", async () => {
+    it("should NOT force isTopSelling:true by default in getProducts when no taxonomy/search filter is given", async () => {
       let capturedCountMatch = null;
       stub(Product, "countDocuments", (filter) => {
         capturedCountMatch = filter;
@@ -223,7 +223,7 @@ describe("Flexible Catalog & Top Selling Unit Tests", () => {
       await productController.getProducts(req, res);
 
       assert.strictEqual(res.statusCode, 200);
-      assert.strictEqual(hasTopSellingClause(capturedCountMatch), true);
+      assert.strictEqual(hasTopSellingClause(capturedCountMatch), false);
     });
 
     it("should NOT force isTopSelling:true when browsing a specific brandId in getProducts", async () => {

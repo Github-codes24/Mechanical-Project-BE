@@ -762,12 +762,7 @@ const getProducts = async (req, res) => {
     );
 
     const explicitTopTrue = isTopSelling === "true" || topSellingOnly === "true";
-    const explicitTopFalse =
-      isTopSelling === "false" || topSellingOnly === "false" || includeAll === "true";
-    if (
-      explicitTopTrue ||
-      (!explicitTopFalse && (req.topSellingOnlyDefault || !hasAnyCatalogOrSearchFilter))
-    ) {
+    if (explicitTopTrue) {
       matchConditions.push({ isTopSelling: true });
     }
 
@@ -1071,12 +1066,7 @@ const getProductsForUser = async (req, res) => {
     );
 
     const explicitTopTrue = isTopSelling === "true" || topSellingOnly === "true";
-    const explicitTopFalse =
-      isTopSelling === "false" || topSellingOnly === "false" || includeAll === "true";
-    if (
-      explicitTopTrue ||
-      (!explicitTopFalse && (req.topSellingOnlyDefault || !hasAnyCatalogOrSearchFilter))
-    ) {
+    if (explicitTopTrue) {
       matchConditions.push({ isTopSelling: true });
     }
 
