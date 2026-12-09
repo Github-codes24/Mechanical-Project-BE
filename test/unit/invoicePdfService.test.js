@@ -102,8 +102,8 @@ async function runTest() {
   assert.strictEqual(memoPdfBuffer.slice(0, 5).toString(), "%PDF-");
   const memoPdfText = memoPdfBuffer.toString("latin1");
   assert(
-    memoPdfText.includes("841.89 595.28"),
-    "Admin Delivery Memo PDF should use A4 Landscape page size for 2-up layout"
+    memoPdfText.includes("595.28 841.89"),
+    "Admin Delivery Memo PDF should use A4 Portrait page size for single copy layout"
   );
   console.log(`✔ Admin Delivery Memo 2-up Landscape PDF generated successfully! Size: ${memoPdfBuffer.length} bytes`);
 
