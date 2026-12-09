@@ -292,6 +292,10 @@ function buildDeliveryMemoPdf(invoiceData, streamOrRes) {
         const thH = 20;
         const footerReserve = 128;
         const availableTableH = cardY + cardH - footerReserve - (y + thH);
+        const targetRowCount = Math.max(rows.length, Math.floor(availableTableH / 22));
+        while (rows.length < targetRowCount) {
+          rows.push({ sr: rows.length + 1, isEmpty: true });
+        }
         const rowH = Math.max(13, Math.min(22, Math.floor(availableTableH / rows.length)));
         const tableTotalH = thH + rowH * rows.length;
 
