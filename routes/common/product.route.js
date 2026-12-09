@@ -1,6 +1,6 @@
 const express = require('express')
-const { addProduct, makeProductVisibleOrHiddenForApp, toggleTopSellingProduct, getProducts, getProductById, updateProduct, deleteProduct, getAdminProducts, getAdminProductById, 
-    getProductsForUser, getCategoriesForAdmin,  getCategories, addProductForSupplier, getAdminProductsForSupplier,getAdminProductByIdForSupplier, updateProductForSupplier, deleteProductForSupplier, getCategoriesForSupplier, transferSupplierProductToCustomer } = require('../../controllers/common/product.controller')
+const { addProduct, makeProductVisibleOrHiddenForApp, toggleTopSellingProduct, getProducts, getProductById, updateProduct, deleteProduct, getAdminProducts, getAdminProductById,
+    getProductsForUser, getCategoriesForAdmin,  getCategories, addProductForSupplier, getAdminProductsForSupplier,getAdminProductByIdForSupplier, updateProductForSupplier, deleteProductForSupplier, getCategoriesForSupplier, transferSupplierProductToCustomer, bulkUpdateProducts } = require('../../controllers/common/product.controller')
 const multer = require("multer");
 const { storage } = require("../../utils/cloudinary");
 const upload = multer({ storage });
@@ -17,6 +17,7 @@ adminProductRouter.put('/toggleTopSelling/:id', toggleTopSellingProduct)
 adminProductRouter.put('/updateProduct/:id',upload.fields([{ name: 'image' }]),updateProduct)
 adminProductRouter.delete('/deleteProduct/:id',deleteProduct)
 adminProductRouter.get('/getProducts',getAdminProducts)
+adminProductRouter.put('/bulkUpdate', bulkUpdateProducts)
 
 // admin supplier product routes
 adminProductRouter.post('/addProductForSupplier', upload.fields([{ name: 'image' }]), addProductForSupplier)

@@ -2343,8 +2343,100 @@ const transferSupplierProductToCustomer = async (req, res) => {
   }
 };
 
+// Bulk update products - update brand, category, subCategory for multiple products
+const bulkUpdateProducts = async (req, res) => {
+  try {
+    const { productIds, brand, brandId, category, categoryId, subCategory, subCategoryId } = req.body;
+
+    // Validate required fields
+    if (!productIds || !Array.isArray(productIds) || productIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "productIds array is required and cannot be empty",
+      });
+    }
+
+    // Brand is mandatory
+    if (!brand || !brand.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Brand is required for bulk update",
+      });
+    }
+
+    // Validate all product IDs
+    const validProductIds = productIds.filter(id => mongoose.Types.ObjectId.isValid(id));
+    if (validProductIds.length !== productIds.length) {
+      return res.status(400).json({
+        success: false,
+        message: "One or more invalid product IDs provided",
+      });
+    }
+
+    // Convert to ObjectIds
+    const objectIds = validProductIds.map(id => new mongoose.Types.ObjectId(id));
+
+    // Prepare update object
+    const updateData = {
+      brand: brand.trim(),
+      brandId: brandId && mongoose.Types.ObjectId.isValid(brandId) ? brandId : null,
+    };
+
+    // If category is provided, update it; otherwise remove existing category
+    if (category !== undefined && category !== "" && category !== "null") {
+      updateData.category = category.toLowerCase();
+      updateData.categoryId = categoryId && mongoose.Types.ObjectId.isValid(categoryId) ? categoryId : null;
+    } else {
+      // Remove category and subCategory when only brand is provided
+      updateData.category = null;
+      updateData.categoryId = null;
+      updateData.subCategory = null;
+      updateData.subCategoryId = null;
+    }
+
+    // If subCategory is provided (and category is also provided), update it
+    if (subCategory !== undefined && subCategory !== "" && subCategory !== "null" && updateData.category) {
+      updateData.subCategory = subCategory.trim();
+      updateData.subCategoryId = subCategoryId && mongoose.Types.ObjectId.isValid(subCategoryId) ? subCategoryId : null;
+    } else if (!updateData.category) {
+      // If no category, ensure subCategory is also removed
+      updateData.subCategory = null;
+      updateData.subCategoryId = null;
+    }
+
+    // Perform bulk update
+    const result = await Product.updateMany(
+      { _id: { $in: objectIds } },
+      { $set: updateData }
+    );
+
+    // Fetch updated products for response
+    const updatedProducts = await Product.find({ _id: { $in: objectIds } })
+      .select("_id name brand category subCategory brandId categoryId subCategoryId")
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      message: `Successfully updated ${result.modifiedCount} product(s)`,
+      data: {
+        matchedCount: result.matchedCount,
+        modifiedCount: result.modifiedCount,
+        products: updatedProducts,
+      },
+    });
+  } catch (error) {
+    console.error("bulkUpdateProducts Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while bulk updating products",
+      error: error.message,
+    });
+  }
+};
+
 module.exports = {
   transferSupplierProductToCustomer,
+  bulkUpdateProducts,
   //admin functions for customer products
   addProduct,
   makeProductVisibleOrHiddenForApp,
