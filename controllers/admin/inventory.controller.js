@@ -129,6 +129,8 @@ const getInventoryList = async (req, res) => {
 
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     const category = typeof req.query.category === "string" ? req.query.category.trim() : "";
+    const brand = typeof req.query.brand === "string" ? req.query.brand.trim() : "";
+    const subCategory = typeof req.query.subCategory === "string" ? req.query.subCategory.trim() : "";
     const statusFilter = typeof req.query.status === "string" ? req.query.status.trim() : "";
 
     const andConditions = [];
@@ -140,14 +142,26 @@ const getInventoryList = async (req, res) => {
           { name: { $regex: search, $options: "i" } },
           { model: { $regex: search, $options: "i" } },
           { category: { $regex: search, $options: "i" } },
+          { brand: { $regex: search, $options: "i" } },
+          { subCategory: { $regex: search, $options: "i" } },
         ],
       });
     }
 
-    // 2. Category filter
+    // 2. Category, Brand & Sub-Category filters
     if (category) {
       andConditions.push({
         category: { $regex: new RegExp(`^${category}$`, "i") },
+      });
+    }
+    if (brand) {
+      andConditions.push({
+        brand: { $regex: new RegExp(`^${brand}$`, "i") },
+      });
+    }
+    if (subCategory) {
+      andConditions.push({
+        subCategory: { $regex: new RegExp(`^${subCategory}$`, "i") },
       });
     }
 
@@ -336,7 +350,9 @@ const getInventoryList = async (req, res) => {
         _id: p._id,
         name: p.name || "",
         image: Array.isArray(p.image) && p.image.length > 0 ? p.image[0] : null,
+        brand: p.brand || "",
         category: p.category || "",
+        subCategory: p.subCategory || "",
         price: Number(p.price || 0),
         formattedPrice: formatCurrency(p.price),
         purchasePrice: Number(purchasePrice.toFixed(2)),
@@ -933,18 +949,26 @@ const getInventoryCategories = async (req, res) => {
 const getInventoryProductsDropdown = async (req, res) => {
   try {
     const category = typeof req.query.category === "string" ? req.query.category.trim() : "";
+    const brand = typeof req.query.brand === "string" ? req.query.brand.trim() : "";
+    const subCategory = typeof req.query.subCategory === "string" ? req.query.subCategory.trim() : "";
     const unconfiguredOnly = req.query.unconfiguredOnly === "true";
 
     const query = {};
     if (category) {
       query.category = { $regex: new RegExp(`^${category}$`, "i") };
     }
+    if (brand) {
+      query.brand = { $regex: new RegExp(`^${brand}$`, "i") };
+    }
+    if (subCategory) {
+      query.subCategory = { $regex: new RegExp(`^${subCategory}$`, "i") };
+    }
     if (unconfiguredOnly) {
       query.$or = [{ isConfigured: false }, { isConfigured: null }, { minSafetyStock: null }];
     }
 
     const products = await Product.find(query)
-      .select("_id name category price stock minSafetyStock isConfigured image supplierProductId")
+      .select("_id name brand category subCategory price stock minSafetyStock isConfigured image supplierProductId")
       .sort({ name: 1 })
       .lean();
 
@@ -955,7 +979,9 @@ const getInventoryProductsDropdown = async (req, res) => {
         return {
           _id: p._id,
           name: p.name,
-          category: p.category,
+          brand: p.brand || "",
+          category: p.category || "",
+          subCategory: p.subCategory || "",
           price: p.price,
           stock: supplierInwardQty > 0 ? supplierInwardQty : currentStock,
           supplierInwardQty,
