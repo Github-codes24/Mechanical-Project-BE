@@ -21,11 +21,7 @@ const {
   unassignExecutiveFromWholesaler,
   getAvailableExecutivesForWholesaler,
 } = require("../../controllers/customer/customer.controller");
-const {
-  verifyCustomerToken,
-  injectCustomerUserId,
-  applyCustomerIdentityLock,
-} = require("../../middleware/customerAuth.middleware");
+const { verifyCustomerToken, injectCustomerUserId, applyCustomerIdentityLock } = require("../../middleware/customerAuth.middleware");
 const multer = require("multer");
 const { storage } = require("../../utils/cloudinary");
 const upload = multer({ storage });
@@ -43,44 +39,59 @@ userRouter.post("/refresh-token", refreshCustomerToken);
 userRouter.get("/check-status", verifyCustomerToken, checkCustomerStatus);
 userRouter.get("/kyc-status", verifyCustomerToken, checkCustomerStatus);
 userRouter.post("/logout", verifyCustomerToken, logoutCustomer);
-userRouter.put("/update", verifyCustomerToken, injectCustomerUserId, upload.fields([{ name: 'image' }]), updateUser);
-userRouter.put("/update/:userId", verifyCustomerToken, injectCustomerUserId, upload.fields([{ name: 'image' }]), updateUser);
-userRouter.put("/profile", verifyCustomerToken, injectCustomerUserId, upload.fields([{ name: 'image' }]), updateUser);
+userRouter.put("/update", verifyCustomerToken, injectCustomerUserId, upload.fields([{ name: "image" }]), updateUser);
+userRouter.put("/update/:userId", verifyCustomerToken, injectCustomerUserId, upload.fields([{ name: "image" }]), updateUser);
+userRouter.put("/profile", verifyCustomerToken, injectCustomerUserId, upload.fields([{ name: "image" }]), updateUser);
 userRouter.get("/getUserById", verifyCustomerToken, injectCustomerUserId, getUserById);
 userRouter.get("/getUserById/:userId", verifyCustomerToken, injectCustomerUserId, getUserById);
 userRouter.get("/profile", verifyCustomerToken, injectCustomerUserId, getUserById);
-userRouter.post("/createKYC", verifyCustomerToken, injectCustomerUserId, upload.fields([
-    { name: 'aadhaarFront', maxCount: 1 },
-    { name: 'aadhaarBack', maxCount: 1 },
-    { name: 'shopPhoto', maxCount: 1 }
-]),submitKYC);
-adminUserRouter.get("/getAllUsersWithSpecificFields",getAllUsersWithSpecificFields);
+userRouter.post(
+  "/createKYC",
+  verifyCustomerToken,
+  injectCustomerUserId,
+  upload.fields([
+    { name: "aadhaarFront", maxCount: 1 },
+    { name: "aadhaarBack", maxCount: 1 },
+    { name: "shopPhoto", maxCount: 1 },
+  ]),
+  submitKYC,
+);
+adminUserRouter.get("/getAllUsersWithSpecificFields", getAllUsersWithSpecificFields);
 
-adminUserRouter.get("/getAllUsers",getAllUsers);
-adminUserRouter.get("/getUserById/:userId",getAdminUserById);
+adminUserRouter.get("/getAllUsers", getAllUsers);
+adminUserRouter.get("/getUserById/:userId", getAdminUserById);
 
-adminUserRouter.post("/addUser",upload.fields([
-    { name: 'image', maxCount: 1 },
-    { name: 'aadhaarFront', maxCount: 1 },
-    { name: 'aadhaarBack', maxCount: 1 },
-    { name: 'shopPhoto', maxCount: 1 }]), adminAddUser);
-
+adminUserRouter.post(
+  "/addUser",
+  upload.fields([
+    { name: "image", maxCount: 1 },
+    { name: "aadhaarFront", maxCount: 1 },
+    { name: "aadhaarBack", maxCount: 1 },
+    { name: "shopPhoto", maxCount: 1 },
+  ]),
+  adminAddUser,
+);
 
 // getCustomerTypes is used to fetch the customer types for the user registration form
 adminUserRouter.get("/getCustomerTypes", getCustomerTypes);
 
-adminUserRouter.put("/update/:userDocId",upload.fields([
-    { name: 'image', maxCount: 1 },
-    { name: 'aadhaarFront', maxCount: 1 },
-    { name: 'aadhaarBack', maxCount: 1 },
-    { name: 'shopPhoto', maxCount: 1 }]),adminUpdateUser);
-adminUserRouter.delete("/delete/:userId",deleteUser);    
-adminUserRouter.put("/blockUnblock/:userId",adminUserBlockUnblock);  
-adminUserRouter.get("/getAllUsersList",getAllUsersList);
+adminUserRouter.put(
+  "/update/:userDocId",
+  upload.fields([
+    { name: "image", maxCount: 1 },
+    { name: "aadhaarFront", maxCount: 1 },
+    { name: "aadhaarBack", maxCount: 1 },
+    { name: "shopPhoto", maxCount: 1 },
+  ]),
+  adminUpdateUser,
+);
+adminUserRouter.delete("/delete/:userId", deleteUser);
+adminUserRouter.put("/blockUnblock/:userId", adminUserBlockUnblock);
+adminUserRouter.get("/getAllUsersList", getAllUsersList);
 
 // Executive Assignment Routes for Wholesalers
 adminUserRouter.get("/:userId/available-executives", getAvailableExecutivesForWholesaler);
 adminUserRouter.post("/:userId/executives", assignExecutivesToWholesaler);
 adminUserRouter.delete("/:userId/executives/:executiveId", unassignExecutiveFromWholesaler);
 
-module.exports = {userRouter,adminUserRouter};
+module.exports = { userRouter, adminUserRouter };
