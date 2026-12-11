@@ -1657,12 +1657,11 @@ const addProductForSupplier = async (req, res) => {
     // Validate required fields
     if (
       !name ||
-      !category ||
       !price 
     ) {
       return res
         .status(400)
-        .json({ success: false, message: "Missing required fields name, category and price are required" });
+        .json({ success: false, message: "Missing required fields name and price are required" });
     }
  
     // Handle image upload
@@ -2002,7 +2001,7 @@ const updateProductForSupplier = async (req, res) => {
         product.totalAmountWithTax = Math.max(0, Number((priceValue + gstAmt - discAmt + deliveryVal).toFixed(2)));
     }
     
-    if(category) product.category = category.toLowerCase()
+    if (category !== undefined) product.category = category ? category.toLowerCase() : null
     
     if(model) product.model = model
 
