@@ -1722,11 +1722,94 @@ const addProductForSupplier = async (req, res) => {
     });
  
     await product.save();
- 
+
+    let customerProduct = null;
+    const shouldPublish = req.body.publishToCustomer === true || req.body.publishToCustomer === "true";
+    if (shouldPublish) {
+      if (!(req.body.brand || "").trim()) {
+        return res.status(400).json({ success: false, message: "Brand is required when publishing to Customer Products" });
+      }
+      const retailerPrice = req.body.retailerTaxInvoicePrice !== undefined && req.body.retailerTaxInvoicePrice !== ""
+        ? Math.max(0, parseFloat(req.body.retailerTaxInvoicePrice) || 0)
+        : priceNumber;
+      const retailerDisc = req.body.retailerTaxInvoiceDiscount !== undefined && req.body.retailerTaxInvoiceDiscount !== ""
+        ? Math.max(0, Math.min(100, parseFloat(req.body.retailerTaxInvoiceDiscount) || 0))
+        : discountNumber;
+      const wholesalerPrice = req.body.wholesalerTaxInvoicePrice !== undefined && req.body.wholesalerTaxInvoicePrice !== ""
+        ? Math.max(0, parseFloat(req.body.wholesalerTaxInvoicePrice) || 0)
+        : priceNumber;
+      const wholesalerDisc = req.body.wholesalerTaxInvoiceDiscount !== undefined && req.body.wholesalerTaxInvoiceDiscount !== ""
+        ? Math.max(0, Math.min(100, parseFloat(req.body.wholesalerTaxInvoiceDiscount) || 0))
+        : discountNumber;
+
+      const calcAmt = (p, d, t, del, isDeliv) => {
+        const discAmt = (p * d) / 100;
+        const gstAmt = isDeliv ? 0 : (p * t) / 100;
+        return Math.max(0, Number((p + gstAmt - discAmt + del).toFixed(2)));
+      };
+
+      const rTaxAmt = calcAmt(retailerPrice, retailerDisc, taxNumber, deliveryChargeNumber, false);
+      const rDelivAmt = calcAmt(retailerPrice, retailerDisc, 0, deliveryChargeNumber, true);
+      const wTaxAmt = calcAmt(wholesalerPrice, wholesalerDisc, taxNumber, deliveryChargeNumber, false);
+      const wDelivAmt = calcAmt(wholesalerPrice, wholesalerDisc, 0, deliveryChargeNumber, true);
+
+      const targetCategory = (req.body.targetCategory || req.body.category || "").trim() || "General";
+      const targetCategoryId = req.body.categoryId && mongoose.Types.ObjectId.isValid(req.body.categoryId) ? req.body.categoryId : null;
+      const targetBrand = (req.body.brand || "").trim() || null;
+      const targetBrandId = req.body.brandId && mongoose.Types.ObjectId.isValid(req.body.brandId) ? req.body.brandId : null;
+      const targetSubCategory = (req.body.subCategory || "").trim() || null;
+      const targetSubCategoryId = req.body.subCategoryId && mongoose.Types.ObjectId.isValid(req.body.subCategoryId) ? req.body.subCategoryId : null;
+
+      customerProduct = new Product({
+        supplierProductId: product._id,
+        name: product.name,
+        price: retailerPrice || priceNumber,
+        tax: taxNumber,
+        model: product.model || null,
+        category: targetCategory.toLowerCase(),
+        categoryId: targetCategoryId,
+        brand: targetBrand,
+        brandId: targetBrandId,
+        subCategory: targetSubCategory,
+        subCategoryId: targetSubCategoryId,
+        description: product.description || "",
+        image: imageUrl,
+        discount: retailerDisc,
+        totalAmountWithTax: rTaxAmt,
+        totalAmountWithOutTax: rDelivAmt,
+        wholesalerTaxInvoicePrice: wholesalerPrice,
+        wholesalerTaxInvoiceDiscount: wholesalerDisc,
+        wholesalerTaxInvoiceAmount: wTaxAmt,
+        wholesalerDeliveryNotePrice: wholesalerPrice,
+        wholesalerDeliveryNoteDiscount: wholesalerDisc,
+        wholesalerDeliveryNoteAmount: wDelivAmt,
+        retailerTaxInvoicePrice: retailerPrice,
+        retailerTaxInvoiceDiscount: retailerDisc,
+        retailerTaxInvoiceAmount: rTaxAmt,
+        retailerDeliveryNotePrice: retailerPrice,
+        retailerDeliveryNoteDiscount: retailerDisc,
+        retailerDeliveryNoteAmount: rDelivAmt,
+        deliveryCharge: deliveryChargeNumber,
+        points: pointsNumber,
+        hsnCode: product.hsnCode,
+        unitPerBox: product.unitPerBox,
+        stock: quantityNumber,
+        totalQuantity: quantityNumber,
+        damagedStock: 0,
+        minSafetyStock: 10,
+        isConfigured: true,
+        isVisible: true,
+      });
+      await customerProduct.save();
+    }
+
     res.status(201).json({
       success: true,
-      message: "Supplier Product added successfully",
+      message: shouldPublish
+        ? "Supplier Product added and published to Customer Products successfully"
+        : "Supplier Product added successfully",
       data: product,
+      customerProduct,
     });
   } catch (error) {
     console.error("Error adding product:", error);
@@ -2433,8 +2516,103 @@ const bulkUpdateProducts = async (req, res) => {
   }
 };
 
+const bulkTransferSupplierProductsToCustomer = async (req, res) => {
+  try {
+    const { productIds, brand, brandId, category, categoryId, subCategory, subCategoryId } = req.body;
+    if (!Array.isArray(productIds) || productIds.length === 0) {
+      return res.status(400).json({ success: false, message: "Please select at least one supplier product" });
+    }
+    if (!(brand || "").trim()) {
+      return res.status(400).json({ success: false, message: "Brand is required for bulk transfer" });
+    }
+
+    const validIds = productIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
+    const supplierProds = await SupplierProduct.find({ _id: { $in: validIds } }).lean();
+
+    let transferredCount = 0;
+    let skippedCount = 0;
+
+    const targetBrand = brand.trim();
+    const targetBrandId = brandId && mongoose.Types.ObjectId.isValid(brandId) ? brandId : null;
+    const targetCategoryId = categoryId && mongoose.Types.ObjectId.isValid(categoryId) ? categoryId : null;
+    const targetSubCategory = (subCategory || "").trim() || null;
+    const targetSubCategoryId = subCategoryId && mongoose.Types.ObjectId.isValid(subCategoryId) ? subCategoryId : null;
+
+    for (const sp of supplierProds) {
+      const exists = await Product.findOne({ supplierProductId: sp._id }).select("_id").lean();
+      if (exists) {
+        skippedCount++;
+        continue;
+      }
+
+      const unitPrice = Number(sp.price || 0);
+      const taxNum = Number(sp.tax || 0);
+      const discNum = Number(sp.discount || 0);
+      const delivNum = Number(sp.deliveryCharge || 0);
+      const gstAmt = (unitPrice * taxNum) / 100;
+      const discAmt = (unitPrice * discNum) / 100;
+      const withTax = Math.max(0, Number((unitPrice + gstAmt - discAmt + delivNum).toFixed(2)));
+      const withoutTax = Math.max(0, Number((unitPrice - discAmt + delivNum).toFixed(2)));
+      const targetCat = (category || sp.category || "General").trim().toLowerCase();
+
+      await Product.create({
+        supplierProductId: sp._id,
+        name: sp.name,
+        price: unitPrice,
+        tax: taxNum,
+        model: sp.model || null,
+        category: targetCat,
+        categoryId: targetCategoryId,
+        brand: targetBrand,
+        brandId: targetBrandId,
+        subCategory: targetSubCategory,
+        subCategoryId: targetSubCategoryId,
+        description: sp.description || "",
+        image: Array.isArray(sp.image) ? sp.image : (sp.image ? [sp.image] : []),
+        discount: discNum,
+        totalAmountWithTax: withTax,
+        totalAmountWithOutTax: withoutTax,
+        wholesalerTaxInvoicePrice: unitPrice,
+        wholesalerTaxInvoiceDiscount: discNum,
+        wholesalerTaxInvoiceAmount: withTax,
+        wholesalerDeliveryNotePrice: unitPrice,
+        wholesalerDeliveryNoteDiscount: discNum,
+        wholesalerDeliveryNoteAmount: withoutTax,
+        retailerTaxInvoicePrice: unitPrice,
+        retailerTaxInvoiceDiscount: discNum,
+        retailerTaxInvoiceAmount: withTax,
+        retailerDeliveryNotePrice: unitPrice,
+        retailerDeliveryNoteDiscount: discNum,
+        retailerDeliveryNoteAmount: withoutTax,
+        deliveryCharge: delivNum,
+        points: Number(sp.points || 0),
+        hsnCode: sp.hsnCode || "8708",
+        unitPerBox: sp.unitPerBox || 1,
+        stock: Number(sp.quantity || 0),
+        totalQuantity: Number(sp.quantity || 0),
+        damagedStock: 0,
+        minSafetyStock: 10,
+        isConfigured: true,
+        isVisible: true,
+      });
+      transferredCount++;
+    }
+
+    return res.status(200).json({
+      success: true,
+      transferredCount,
+      skippedCount,
+      message: `${transferredCount} product(s) transferred${skippedCount ? `, ${skippedCount} already existed (skipped)` : ""}`,
+    });
+  } catch (error) {
+    console.error("Error in bulkTransferSupplierProductsToCustomer:", error);
+    return res.status(500).json({ success: false, message: "Internal server error", error: error.message });
+  }
+};
+
 module.exports = {
   transferSupplierProductToCustomer,
+  bulkTransferSupplierProductsToCustomer,
   bulkUpdateProducts,
   //admin functions for customer products
   addProduct,
