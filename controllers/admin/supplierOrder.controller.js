@@ -123,6 +123,81 @@ const createOrder = async (req, res) => {
 
         await order.save();
 
+        // Sync inventory delta when products are added, removed, or quantity changed
+        if (products && Array.isArray(products)) {
+            const toKey = (p) => {
+                const pid = p.productId ? String(p.productId) : "";
+                if (pid && mongoose.Types.ObjectId.isValid(pid)) return `id:${pid}`;
+                return `name:${(p.productName || "").trim().toLowerCase()}`;
+            };
+
+            const oldMap = new Map();
+            for (const p of oldProductsSnapshot) {
+                const k = toKey(p);
+                const prev = oldMap.get(k) || { productId: p.productId, productName: p.productName, qty: 0 };
+                prev.qty += Number(p.quantity) || 0;
+                oldMap.set(k, prev);
+            }
+
+            const newMap = new Map();
+            for (const p of order.products || []) {
+                const k = toKey(p);
+                const prev = newMap.get(k) || { productId: p.productId ? String(p.productId) : "", productName: (p.productName || "").trim(), qty: 0 };
+                prev.qty += Number(p.quantity) || 0;
+                newMap.set(k, prev);
+            }
+
+            const allKeys = new Set([...oldMap.keys(), ...newMap.keys()]);
+            for (const k of allKeys) {
+                try {
+                    const oldEntry = oldMap.get(k);
+                    const newEntry = newMap.get(k);
+                    const delta = (newEntry?.qty || 0) - (oldEntry?.qty || 0);
+                    if (delta === 0) continue;
+
+                    const prodId = newEntry?.productId || oldEntry?.productId;
+                    const prodName = newEntry?.productName || oldEntry?.productName || "";
+                    let customerProduct = null;
+
+                    if (prodId && mongoose.Types.ObjectId.isValid(prodId)) {
+                        customerProduct = await Product.findOne({ supplierProductId: prodId });
+                    }
+                    if (!customerProduct && prodName) {
+                        const escapedName = prodName.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
+                        customerProduct = await Product.findOne({
+                            name: { $regex: new RegExp(`^${escapedName}$`, "i") },
+                        });
+                    }
+
+                    if (customerProduct) {
+                        const prevStock = Number(customerProduct.stock || 0);
+                        const newStock = Math.max(0, prevStock + delta);
+                        customerProduct.stock = newStock;
+                        if (customerProduct.totalQuantity !== undefined) {
+                            customerProduct.totalQuantity = Math.max(0, Number(customerProduct.totalQuantity || 0) + delta);
+                        }
+                        await customerProduct.save();
+
+                        await InventoryAdjustmentLog.create({
+                            productId: customerProduct._id,
+                            productName: customerProduct.name,
+                            correctionType: delta > 0 ? "Stock In" : "Stock Out",
+                            actionType: delta > 0 ? "addition" : "deduction",
+                            quantity: Math.abs(delta),
+                            previousStock: prevStock,
+                            newStock: newStock,
+                            previousDamagedStock: Number(customerProduct.damagedStock || 0),
+                            newDamagedStock: Number(customerProduct.damagedStock || 0),
+                            remarks: `Supplier Order #${order.orderId} Edited (${delta > 0 ? "+" : ""}${delta})`,
+                            adjustedByName: req.admin?.userName || "Admin (Supplier Order Edit)",
+                        });
+                    }
+                } catch (syncErr) {
+                    console.error("Error syncing supplier order edit inventory delta:", syncErr);
+                }
+            }
+        }
+
         // Inward stock into customer Product catalog if matching product exists
         if (validatedProducts && validatedProducts.length > 0) {
             for (const prod of validatedProducts) {
@@ -434,8 +509,13 @@ const updateOrderById = async (req, res) => {
             return res.status(404).json({ message: 'Order not found', success: false });
         }
 
-        // Store the old outstanding amount to calculate the difference
+        // Store the old outstanding amount and products to calculate differences
         const oldOutstandingAmount = order.outstandingAmount;
+        const oldProductsSnapshot = (order.products || []).map((p) => ({
+            productId: p.productId ? String(p.productId) : "",
+            productName: (p.productName || "").trim(),
+            quantity: Number(p.quantity) || 0,
+        }));
 
         if (orderId) {
             // Check if the new orderId already exists for a different order
@@ -544,6 +624,81 @@ const updateOrderById = async (req, res) => {
         }
 
         await order.save();
+
+        // Sync inventory delta when products are added, removed, or quantity changed
+        if (products && Array.isArray(products)) {
+            const toKey = (p) => {
+                const pid = p.productId ? String(p.productId) : "";
+                if (pid && mongoose.Types.ObjectId.isValid(pid)) return `id:${pid}`;
+                return `name:${(p.productName || "").trim().toLowerCase()}`;
+            };
+
+            const oldMap = new Map();
+            for (const p of oldProductsSnapshot) {
+                const k = toKey(p);
+                const prev = oldMap.get(k) || { productId: p.productId, productName: p.productName, qty: 0 };
+                prev.qty += Number(p.quantity) || 0;
+                oldMap.set(k, prev);
+            }
+
+            const newMap = new Map();
+            for (const p of order.products || []) {
+                const k = toKey(p);
+                const prev = newMap.get(k) || { productId: p.productId ? String(p.productId) : "", productName: (p.productName || "").trim(), qty: 0 };
+                prev.qty += Number(p.quantity) || 0;
+                newMap.set(k, prev);
+            }
+
+            const allKeys = new Set([...oldMap.keys(), ...newMap.keys()]);
+            for (const k of allKeys) {
+                try {
+                    const oldEntry = oldMap.get(k);
+                    const newEntry = newMap.get(k);
+                    const delta = (newEntry?.qty || 0) - (oldEntry?.qty || 0);
+                    if (delta === 0) continue;
+
+                    const prodId = newEntry?.productId || oldEntry?.productId;
+                    const prodName = newEntry?.productName || oldEntry?.productName || "";
+                    let customerProduct = null;
+
+                    if (prodId && mongoose.Types.ObjectId.isValid(prodId)) {
+                        customerProduct = await Product.findOne({ supplierProductId: prodId });
+                    }
+                    if (!customerProduct && prodName) {
+                        const escapedName = prodName.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
+                        customerProduct = await Product.findOne({
+                            name: { $regex: new RegExp(`^${escapedName}$`, "i") },
+                        });
+                    }
+
+                    if (customerProduct) {
+                        const prevStock = Number(customerProduct.stock || 0);
+                        const newStock = Math.max(0, prevStock + delta);
+                        customerProduct.stock = newStock;
+                        if (customerProduct.totalQuantity !== undefined) {
+                            customerProduct.totalQuantity = Math.max(0, Number(customerProduct.totalQuantity || 0) + delta);
+                        }
+                        await customerProduct.save();
+
+                        await InventoryAdjustmentLog.create({
+                            productId: customerProduct._id,
+                            productName: customerProduct.name,
+                            correctionType: delta > 0 ? "Stock In" : "Stock Out",
+                            actionType: delta > 0 ? "addition" : "deduction",
+                            quantity: Math.abs(delta),
+                            previousStock: prevStock,
+                            newStock: newStock,
+                            previousDamagedStock: Number(customerProduct.damagedStock || 0),
+                            newDamagedStock: Number(customerProduct.damagedStock || 0),
+                            remarks: `Supplier Order #${order.orderId} Edited (${delta > 0 ? "+" : ""}${delta})`,
+                            adjustedByName: req.admin?.userName || "Admin (Supplier Order Edit)",
+                        });
+                    }
+                } catch (syncErr) {
+                    console.error("Error syncing supplier order edit inventory delta:", syncErr);
+                }
+            }
+        }
 
         // Find the supplier to update totalOrdersPendingAmount
         const supplier = await Supplier.findById(order.supplierId);
