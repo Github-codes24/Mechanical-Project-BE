@@ -298,6 +298,7 @@ const getAllOrders = async (req, res) => {
             page = 1,
             limit = 10,
             searchTitle = '',
+            search = '',
             sortBy = 'date',
             sortOrder = 'asc',
             taxType,
@@ -336,13 +337,15 @@ const getAllOrders = async (req, res) => {
         }
 
         // Search filter
-        if (searchTitle && searchTitle.trim()) {
+        const effectiveSearch = (searchTitle || search || "").trim();
+        if (effectiveSearch) {
             query.$or = [
-                { supplierName: { $regex: searchTitle.trim(), $options: 'i' } },
-                { invoiceNumber: { $regex: searchTitle.trim(), $options: 'i' } },
-                { orderId: { $regex: searchTitle.trim(), $options: 'i' } },
-                { supplierMobile: { $regex: searchTitle.trim(), $options: 'i' } },
-                { supplierEmail: { $regex: searchTitle.trim(), $options: 'i' } }
+                { supplierName: { $regex: effectiveSearch, $options: 'i' } },
+                { invoiceNumber: { $regex: effectiveSearch, $options: 'i' } },
+                { orderId: { $regex: effectiveSearch, $options: 'i' } },
+                { supplierMobile: { $regex: effectiveSearch, $options: 'i' } },
+                { supplierEmail: { $regex: effectiveSearch, $options: 'i' } },
+                { "products.productName": { $regex: effectiveSearch, $options: 'i' } }
             ];
         }
 
