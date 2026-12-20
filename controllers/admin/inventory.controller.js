@@ -1333,15 +1333,33 @@ const getMovementHistory = async (req, res) => {
     }
 
     if (correctionType && correctionType.toLowerCase() !== "all") {
-      andConditions.push({
-        correctionType: { $regex: new RegExp(`^${correctionType}$`, "i") },
-      });
+      if (correctionType.toLowerCase() === "stock in" && req.query.includeSupplierReversals === "true") {
+        andConditions.push({
+          $or: [
+            { correctionType: { $regex: new RegExp(`^${correctionType}$`, "i") } },
+            { correctionType: "Stock Out", remarks: { $regex: /^Supplier Order/i } },
+          ],
+        });
+      } else {
+        andConditions.push({
+          correctionType: { $regex: new RegExp(`^${correctionType}$`, "i") },
+        });
+      }
     }
 
     if (actionType && actionType.toLowerCase() !== "all") {
-      andConditions.push({
-        actionType: { $regex: new RegExp(`^${actionType}$`, "i") },
-      });
+      if (actionType.toLowerCase() === "addition" && req.query.includeSupplierReversals === "true") {
+        andConditions.push({
+          $or: [
+            { actionType: { $regex: new RegExp(`^${actionType}$`, "i") } },
+            { correctionType: "Stock Out", remarks: { $regex: /^Supplier Order/i } },
+          ],
+        });
+      } else {
+        andConditions.push({
+          actionType: { $regex: new RegExp(`^${actionType}$`, "i") },
+        });
+      }
     }
 
     if (startDate || endDate) {
