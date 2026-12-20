@@ -12,6 +12,7 @@ const {
   triggerLowStockCheck,
   getStockStatement,
   getMovementHistory,
+  getMonthlyPLReport,
 } = require("../../controllers/admin/inventory.controller");
 
 const inventoryRouter = express.Router();
@@ -23,6 +24,7 @@ const inventoryRouter = express.Router();
 // GET /api/admin/inventory/list
 inventoryRouter.get("/", getInventoryList);
 inventoryRouter.get("/list", getInventoryList);
+inventoryRouter.get("/monthly-pl-report", getMonthlyPLReport);
 
 // ==========================================
 // 2. STOCK ADJUSTMENT (Screen 1 Modal)

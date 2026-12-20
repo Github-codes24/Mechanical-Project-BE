@@ -31,6 +31,7 @@ const supplierCategoryRouter = require('./routes/admin/supplierCategory.route');
 const supplierOrderRouter = require('./routes/admin/supplierOrder.route');
 const salesExecutiveRouter = require('./routes/admin/salesExecutive.route');
 const inventoryRouter = require('./routes/admin/inventory.route');
+const financialYearRouter = require('./routes/admin/financialYear.route');
 
 // Sales Routes
 const salesAuthRouter = require('./routes/sales/salesAuth.route');
@@ -135,6 +136,7 @@ app.use('/api/admin/salesExecutive', salesExecutiveRouter);
 app.use('/api/admin/sales-orders', adminSalesOrderRouter);
 app.use('/api/admin/orders/sales-orders', adminSalesOrderRouter);
 app.use('/api/admin/inventory', inventoryRouter);
+app.use('/api/admin/financial-year', financialYearRouter);
 app.use('/api/sales/executive', salesExecutiveRouter);
 app.use('/api/sales/auth', salesAuthRouter);
 app.use('/api/sales/account', salesAccountRouter);

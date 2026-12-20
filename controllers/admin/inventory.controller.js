@@ -1458,7 +1458,225 @@ const getMovementHistory = async (req, res) => {
   }
 };
 
+const getMonthlyPLReport = async (req, res) => {
+  try {
+    const Order = require("../../models/orderModel");
+    const now = new Date();
+    const defaultStartYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+    const fyParam = (req.query.fy || `${defaultStartYear}-${defaultStartYear + 1}`).trim();
+    const [fyStartStr, fyEndStr] = fyParam.split("-");
+    const fyStartYear = parseInt(fyStartStr, 10) || defaultStartYear;
+    const fyEndYear = parseInt(fyEndStr, 10) || fyStartYear + 1;
+
+    const monthParam = req.query.month || "all";
+    let periodStart, periodEnd;
+    if (monthParam !== "all") {
+      const m = parseInt(monthParam, 10);
+      const yr = m >= 4 ? fyStartYear : fyEndYear;
+      periodStart = new Date(Date.UTC(yr, m - 1, 1, 0, 0, 0, 0));
+      periodEnd = new Date(Date.UTC(yr, m, 0, 23, 59, 59, 999));
+    } else {
+      periodStart = new Date(Date.UTC(fyStartYear, 3, 1, 0, 0, 0, 0));
+      periodEnd = new Date(Date.UTC(fyEndYear, 2, 31, 23, 59, 59, 999));
+    }
+
+    const brandFilter = (req.query.brand || "all").trim().toLowerCase();
+    const searchFilter = (req.query.search || "").trim().toLowerCase();
+    const taxType = req.query.taxType === "withoutTax" ? "withoutTax" : "withTax";
+
+    const productQuery = {};
+    if (brandFilter && brandFilter !== "all") {
+      productQuery.brand = { $regex: new RegExp(`^${brandFilter.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")}$`, "i") };
+    }
+    if (searchFilter) {
+      productQuery.$or = [
+        { name: { $regex: searchFilter, $options: "i" } },
+        { hsnCode: { $regex: searchFilter, $options: "i" } },
+        { brand: { $regex: searchFilter, $options: "i" } },
+      ];
+    }
+
+    const orderQuery =
+      taxType === "withoutTax"
+        ? {
+            createdAt: { $lte: periodEnd },
+            $or: [{ orderType: "delivery_note" }, { withoutTax: true }],
+          }
+        : {
+            createdAt: { $lte: periodEnd },
+            orderType: { $ne: "delivery_note" },
+            withoutTax: { $ne: true },
+          };
+
+    const [products, supplierOrders, customerOrders] = await Promise.all([
+      Product.find(productQuery).select("_id name brand hsnCode price tax stock supplierProductId").lean(),
+      SupplierOrder.find({ date: { $lte: periodEnd } }).select("date products").lean(),
+      Order.find(orderQuery).select("createdAt products").lean(),
+    ]);
+
+    const byId = new Map();
+    const byName = new Map();
+    const bySupplierId = new Map();
+
+    const rowsMap = new Map();
+    for (const p of products) {
+      const pid = String(p._id);
+      const row = {
+        productId: pid,
+        name: p.name,
+        brand: p.brand || "-",
+        hsnCode: p.hsnCode || "8708",
+        costPrice: Number(p.price || 0),
+        taxRate: Number(p.tax || 18),
+        openingQty: 0,
+        purchaseQty: 0,
+        purchaseTaxable: 0,
+        purchaseGst: 0,
+        salesQty: 0,
+        salesTaxable: 0,
+        salesGst: 0,
+      };
+      rowsMap.set(pid, row);
+      byId.set(pid, row);
+      if (p.name) byName.set(p.name.trim().toLowerCase(), row);
+      if (p.supplierProductId) bySupplierId.set(String(p.supplierProductId), row);
+    }
+
+    const matchRow = (prodId, prodName) => {
+      if (prodId) {
+        const s = String(prodId);
+        if (byId.has(s)) return byId.get(s);
+        if (bySupplierId.has(s)) return bySupplierId.get(s);
+      }
+      if (prodName) {
+        const k = String(prodName).trim().toLowerCase();
+        if (byName.has(k)) return byName.get(k);
+      }
+      return null;
+    };
+
+    // Aggregate With-Tax Purchases
+    for (const so of supplierOrders) {
+      const d = new Date(so.date || so.createdAt);
+      const isBefore = d < periodStart;
+      const isInPeriod = d >= periodStart && d <= periodEnd;
+      for (const item of so.products || []) {
+        if (taxType === "withTax" && item.withoutTax === true) continue;
+        if (taxType === "withoutTax" && item.withoutTax !== true) continue;
+        const row = matchRow(item.productId, item.productName);
+        if (!row) continue;
+        const qty = Number(item.quantity) || 0;
+        const totalAmt = Number(item.productsTotalAmount) || qty * (Number(item.amount) || row.costPrice);
+        const taxPct = Number(item.taxPercentage ?? row.taxRate) || 0;
+        const taxable = taxPct > 0 ? totalAmt / (1 + taxPct / 100) : totalAmt;
+        const gst = totalAmt - taxable;
+
+        if (isBefore) {
+          row.openingQty += qty;
+        } else if (isInPeriod) {
+          row.purchaseQty += qty;
+          row.purchaseTaxable += taxable;
+          row.purchaseGst += gst;
+        }
+      }
+    }
+
+    // Aggregate With-Tax Sales
+    for (const co of customerOrders) {
+      const d = new Date(co.createdAt);
+      const isBefore = d < periodStart;
+      const isInPeriod = d >= periodStart && d <= periodEnd;
+      for (const item of co.products || []) {
+        const row = matchRow(item.id || item.productId, item.name || item.productName);
+        if (!row) continue;
+        const qty = Number(item.quantity) || 0;
+        const totalAmt =
+          Number(item.ProductTotalAmount) ||
+          Number(item.totalAmount) ||
+          Number(item.finalAmount) ||
+          qty * (Number(item.total) || Number(item.price) || Number(item.amount) || row.costPrice);
+        const taxPct = Number(row.taxRate) || 0;
+        const taxable = taxPct > 0 ? totalAmt / (1 + taxPct / 100) : totalAmt;
+        const gst = totalAmt - taxable;
+
+        if (isBefore) {
+          row.openingQty = Math.max(0, row.openingQty - qty);
+        } else if (isInPeriod) {
+          row.salesQty += qty;
+          row.salesTaxable += taxable;
+          row.salesGst += gst;
+        }
+      }
+    }
+
+    const report = [];
+    const summary = {
+      totalPurchaseTaxable: 0,
+      totalPurchaseGst: 0,
+      totalSalesTaxable: 0,
+      totalSalesGst: 0,
+      totalClosingValue: 0,
+      totalGrossProfit: 0,
+    };
+
+    for (const row of rowsMap.values()) {
+      const avgCost =
+        row.purchaseQty > 0
+          ? row.purchaseTaxable / row.purchaseQty
+          : row.costPrice;
+      const openingValue = Number((row.openingQty * avgCost).toFixed(2));
+      const closingQty = Math.max(0, row.openingQty + row.purchaseQty - row.salesQty);
+      const closingValue = Number((closingQty * avgCost).toFixed(2));
+      const cogs = Number((row.salesQty * avgCost).toFixed(2));
+      const grossProfit = Number((row.salesTaxable - cogs).toFixed(2));
+      const grossMarginPct =
+        row.salesTaxable > 0 ? Number(((grossProfit / row.salesTaxable) * 100).toFixed(2)) : 0;
+
+      const entry = {
+        ...row,
+        avgCost: Number(avgCost.toFixed(2)),
+        openingValue,
+        purchaseTaxable: Number(row.purchaseTaxable.toFixed(2)),
+        purchaseGst: Number(row.purchaseGst.toFixed(2)),
+        salesTaxable: Number(row.salesTaxable.toFixed(2)),
+        salesGst: Number(row.salesGst.toFixed(2)),
+        closingQty,
+        closingValue,
+        cogs,
+        grossProfit,
+        grossMarginPct,
+      };
+      report.push(entry);
+
+      summary.totalPurchaseTaxable += entry.purchaseTaxable;
+      summary.totalPurchaseGst += entry.purchaseGst;
+      summary.totalSalesTaxable += entry.salesTaxable;
+      summary.totalSalesGst += entry.salesGst;
+      summary.totalClosingValue += entry.closingValue;
+      summary.totalGrossProfit += entry.grossProfit;
+    }
+
+    for (const k of Object.keys(summary)) {
+      summary[k] = Number(summary[k].toFixed(2));
+    }
+
+    return res.status(200).json({
+      success: true,
+      fy: fyParam,
+      month: monthParam,
+      periodStart,
+      periodEnd,
+      summary,
+      data: report,
+    });
+  } catch (error) {
+    console.error("Error generating monthly P&L report:", error);
+    return res.status(500).json({ success: false, message: "Internal server error", error: error.message });
+  }
+};
+
 module.exports = {
+  getMonthlyPLReport,
   calculateSupplierInwardQuantity,
   getStockStatement,
   getMovementHistory,
