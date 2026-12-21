@@ -182,7 +182,7 @@ const createOrder = async (req, res) => {
                             productId: customerProduct._id,
                             productName: customerProduct.name,
                             correctionType: delta > 0 ? "Stock In" : "Stock Out",
-                            actionType: delta > 0 ? "addition" : "deduction",
+                            actionType: delta > 0 ? "addition" : "reduction",
                             quantity: Math.abs(delta),
                             previousStock: prevStock,
                             newStock: newStock,
@@ -687,7 +687,7 @@ const updateOrderById = async (req, res) => {
                             productId: customerProduct._id,
                             productName: customerProduct.name,
                             correctionType: delta > 0 ? "Stock In" : "Stock Out",
-                            actionType: delta > 0 ? "addition" : "deduction",
+                            actionType: delta > 0 ? "addition" : "reduction",
                             quantity: Math.abs(delta),
                             previousStock: prevStock,
                             newStock: newStock,
@@ -779,6 +779,52 @@ const deleteOrderById = async (req, res) => {
         const deletedPayments = await SupplierPayment.deleteMany({ 
           orderId: order.orderId,
         });
+
+        // Reverse inventory stock for deleted order products
+        for (const prod of order.products || []) {
+            try {
+                const qty = Number(prod.quantity) || 0;
+                if (qty <= 0) continue;
+                const prodName = (prod.productName || "").trim();
+                let customerProduct = null;
+
+                if (prod.productId && mongoose.Types.ObjectId.isValid(prod.productId)) {
+                    customerProduct = await Product.findOne({ supplierProductId: prod.productId });
+                }
+                if (!customerProduct && prodName) {
+                    const escapedName = prodName.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
+                    customerProduct = await Product.findOne({
+                        name: { $regex: new RegExp(`^${escapedName}$`, "i") },
+                    });
+                }
+
+                if (customerProduct) {
+                    const prevStock = Number(customerProduct.stock || 0);
+                    const newStock = Math.max(0, prevStock - qty);
+                    customerProduct.stock = newStock;
+                    if (customerProduct.totalQuantity !== undefined) {
+                        customerProduct.totalQuantity = Math.max(0, Number(customerProduct.totalQuantity || 0) - qty);
+                    }
+                    await customerProduct.save();
+
+                    await InventoryAdjustmentLog.create({
+                        productId: customerProduct._id,
+                        productName: customerProduct.name,
+                        correctionType: "Stock Out",
+                        actionType: "reduction",
+                        quantity: qty,
+                        previousStock: prevStock,
+                        newStock: newStock,
+                        previousDamagedStock: Number(customerProduct.damagedStock || 0),
+                        newDamagedStock: Number(customerProduct.damagedStock || 0),
+                        remarks: `Supplier Order #${order.orderId} Deleted`,
+                        adjustedByName: req.admin?.userName || "Admin (Supplier Order Delete)",
+                    });
+                }
+            } catch (revErr) {
+                console.error("Error reversing stock on supplier order delete:", revErr);
+            }
+        }
 
         // Delete the order
         await SupplierOrder.findByIdAndDelete(id);
