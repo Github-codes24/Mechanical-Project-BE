@@ -5,6 +5,7 @@ const SupplierPayment = require('../../models/supplierPaymentModel');
 const generateSupplierOrderId = require('../../utils/generateSupplierOrderId');
 const Product = require('../../models/productModel');
 const InventoryAdjustmentLog = require('../../models/inventoryAdjustmentLogModel');
+const { getFYFromDate, isFYLocked } = require('../../utils/financialYearHelper');
 
 // Create a new order
 const createOrder = async (req, res) => {
@@ -12,6 +13,11 @@ const createOrder = async (req, res) => {
         const { invoiceNumber, date, supplierId, supplierName, supplierMobile, supplierEmail, supplierAddress, gstNumber, products, totalAmount, amountPaid, outstandingAmount, orderRemark } = req.body;
         if (!supplierId || !supplierName) {
             return res.status(400).json({ message: 'Supplier ID and Name are required', success: false });
+        }
+
+        const orderFY = getFYFromDate(date || new Date());
+        if (await isFYLocked(orderFY.yearCode)) {
+            return res.status(403).json({ message: `${orderFY.displayName} is locked for audit. Cannot create orders.`, success: false });
         }
         if (!mongoose.Types.ObjectId.isValid(supplierId)) {
             return res.status(400).json({ message: 'Invalid Supplier ID', success: false });
@@ -457,6 +463,10 @@ const getOrderById = async (req, res) => {
         if (!order) {
             return res.status(404).json({ message: 'Order not found', success: false });
         }
+        const orderFY = getFYFromDate(order.date || order.createdAt);
+        if (await isFYLocked(orderFY.yearCode)) {
+            return res.status(403).json({ message: `${orderFY.displayName} is locked for audit. Cannot delete orders.`, success: false });
+        }
 
         const supplier = await Supplier.findById(order.supplierId);
 
@@ -511,8 +521,16 @@ const updateOrderById = async (req, res) => {
         if (!order) {
             return res.status(404).json({ message: 'Order not found', success: false });
         }
+        const orderFY = getFYFromDate(order.date || order.createdAt);
+        if (await isFYLocked(orderFY.yearCode)) {
+            return res.status(403).json({ message: `${orderFY.displayName} is locked for audit. Cannot delete orders.`, success: false });
+        }
 
         // Store the old outstanding amount and products to calculate differences
+        const editOrderFY = getFYFromDate(order.date || order.createdAt);
+        if (await isFYLocked(editOrderFY.yearCode)) {
+            return res.status(403).json({ message: `${editOrderFY.displayName} is locked for audit. Cannot edit orders.`, success: false });
+        }
         const oldOutstandingAmount = order.outstandingAmount;
         const oldProductsSnapshot = (order.products || []).map((p) => ({
             productId: p.productId ? String(p.productId) : "",
@@ -755,6 +773,10 @@ const deleteOrderById = async (req, res) => {
         const order = await SupplierOrder.findById(id);
         if (!order) {
             return res.status(404).json({ message: 'Order not found', success: false });
+        }
+        const orderFY = getFYFromDate(order.date || order.createdAt);
+        if (await isFYLocked(orderFY.yearCode)) {
+            return res.status(403).json({ message: `${orderFY.displayName} is locked for audit. Cannot delete orders.`, success: false });
         }
 
         // Find the supplier
